@@ -1989,7 +1989,7 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 		d.failRun(ctx, q, fmt.Sprintf("load config: %v", err))
 		return
 	}
-logging.Infof("run %s claimed: agent=%s role=%s goal=%q (%s)", q.RunID, q.AgentID, runRole, title, q.GoalID)
+	logging.Infof("run %s claimed: agent=%s role=%s goal=%q (%s)", q.RunID, q.AgentID, runRole, title, q.GoalID)
 	// The agent's model config may be a BARE name while the runtime probe
 	// reported provider-qualified ids — qualify it here so the executor's
 	// session/set_config_option actually lands (bare names are rejected by
