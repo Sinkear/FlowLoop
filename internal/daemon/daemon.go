@@ -172,6 +172,10 @@ type Daemon struct {
 	// deliverWaitForRuns — both would otherwise run two merges on the same
 	// goal branch at once. goalID → struct{}; the zero value is ready to use.
 	deliverInFlight sync.Map
+	// modelWarned dedupes the user-visible model-ambiguity comment per
+	// (agentID, configured model): the fallback is a config problem, and a
+	// comment on every dispatch would bury the goal feed. Zero value ready.
+	modelWarned sync.Map
 	// sessionPool is the persistent (agent, goal) session pool (决策 6-21).
 	// Its own mutex (sessionMu) guards it — see session_pool.go.
 	msgBuffers  map[string]*msgBuffer          // runID → aggregated text row (persistEvent)
@@ -1867,8 +1871,12 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 	// session/set_config_option actually lands (bare names are rejected by
 	// CLIs with qualified catalogs and the run silently rides the agent
 	// default). Ambiguous/no-match cases keep the bare id — see
-	// resolveModel for the safety rules.
-	agentModel = resolveModel(agentModel, parseRuntimeModels(rtModelsJSON))
+	// resolveModel for the safety rules; the ambiguous case is also reported
+	// to the goal feed so the fallback is not daemon-log-only.
+	configuredModel := agentModel
+	modelRes := resolveModel(configuredModel, parseRuntimeModels(rtModelsJSON))
+	d.reportModelResolution(ctx, q.GoalID, q.RunID, q.AgentID, configuredModel, modelRes)
+	agentModel = modelRes.ID
 	// The GOAL title/description survive the sub-goal override below — the
 	// fixed context block always names the goal; the wake line names the work
 	// item.

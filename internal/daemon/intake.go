@@ -51,8 +51,13 @@ func (d *Daemon) runIntakeTask(ctx context.Context, q *service.ClaimedRow, promp
 	}
 	d.ensureWorker(agentID, maxConcurrent)
 	// Qualify a BARE agent.model against the runtime probe's model ids —
-	// same rules as the run dispatch path (see resolveModel).
-	agentModel = resolveModel(agentModel, parseRuntimeModels(rtModelsJSON))
+	// same rules as the run dispatch path (see resolveModel). Intake runs can
+	// carry an empty GoalID, in which case the ambiguity note has no goal
+	// feed to land on and is log-only.
+	configuredModel := agentModel
+	modelRes := resolveModel(configuredModel, parseRuntimeModels(rtModelsJSON))
+	d.reportModelResolution(ctx, q.GoalID, q.RunID, q.AgentID, configuredModel, modelRes)
+	agentModel = modelRes.ID
 
 	var args []string
 	_ = json.Unmarshal([]byte(argsJSON), &args)
