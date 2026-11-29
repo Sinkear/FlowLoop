@@ -177,6 +177,11 @@ type Daemon struct {
 	// deliverWaitForRuns — both would otherwise run two merges on the same
 	// goal branch at once. goalID → struct{}; the zero value is ready to use.
 	deliverInFlight sync.Map
+	// modelWarned dedupes the user-visible model-ambiguity comment per
+	// (goal, agentID, configured model): the fallback is a config problem, and
+	// a comment on every dispatch would bury the goal feed, but every affected
+	// goal's feed should still see the warning once. Zero value ready.
+	modelWarned sync.Map
 	// sessionPool is the persistent (agent, goal) session pool (决策 6-21).
 	// Its own mutex (sessionMu) guards it — see session_pool.go.
 	msgBuffers  map[string]*msgBuffer          // runID → aggregated text row (persistEvent)
@@ -1942,12 +1947,12 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 		return
 	}
 	var title, desc, handoff, domainID, gitURL, defaultBranch, domainType, domainName, systemPrompt, argsJSON, rtEnvJSON, sourceRef, gitCredentials, gitIdentity, runtimeMachineID string
-	var agentName, agentModel, triggerAuthorName string
+	var agentName, agentModel, rtModelsJSON, triggerAuthorName string
 	var triggerAuthor, triggerCommentID, triggerCommentContent, runRole, subGoalID, wakeNote, wakeAnchorID, reviewRequest string
 	var maxConcurrent, maxRunDuration int
 	err := d.st.DB().QueryRowContext(ctx,
 		`SELECT g.title, g.description, g.handoff_note, d.id, d.git_url, d.default_branch, COALESCE(d.type,''), COALESCE(d.name,''), a.system_prompt, a.name, a.model, d.git_identity,
-		        r.args, r.env, COALESCE(r.machine_id,''), a.max_concurrent, d.max_run_duration,
+		        r.args, r.env, COALESCE(r.models,'[]'), COALESCE(r.machine_id,''), a.max_concurrent, d.max_run_duration,
 		        g.source_ref, d.git_credentials, COALESCE(g.review_request,''),
 		        r2.trigger_comment_id, COALESCE(c.author_type, ''), COALESCE(c.content, ''), COALESCE(ca.name,''), r2.role, r2.sub_goal_id, r2.wake_note, COALESCE(r2.wake_anchor,'')
 		 FROM run r2
@@ -1958,7 +1963,7 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 		 LEFT JOIN comment c ON c.id = r2.trigger_comment_id
 		 LEFT JOIN agent ca ON ca.id = c.author_id
 		 WHERE r2.id = ?`, q.RunID).
-		Scan(&title, &desc, &handoff, &domainID, &gitURL, &defaultBranch, &domainType, &domainName, &systemPrompt, &agentName, &agentModel, &gitIdentity, &argsJSON, &rtEnvJSON, &runtimeMachineID, &maxConcurrent, &maxRunDuration, &sourceRef, &gitCredentials, &reviewRequest, &triggerCommentID, &triggerAuthor, &triggerCommentContent, &triggerAuthorName, &runRole, &subGoalID, &wakeNote, &wakeAnchorID)
+		Scan(&title, &desc, &handoff, &domainID, &gitURL, &defaultBranch, &domainType, &domainName, &systemPrompt, &agentName, &agentModel, &gitIdentity, &argsJSON, &rtEnvJSON, &rtModelsJSON, &runtimeMachineID, &maxConcurrent, &maxRunDuration, &sourceRef, &gitCredentials, &reviewRequest, &triggerCommentID, &triggerAuthor, &triggerCommentContent, &triggerAuthorName, &runRole, &subGoalID, &wakeNote, &wakeAnchorID)
 	// Claim visibility: which run, which agent, which role — the panel's
 	// answer to "who is doing what right now". The TITLE travels with the
 	// id: ids are for the system, humans read titles. Emitted AFTER the Scan
@@ -1986,6 +1991,17 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 		return
 	}
 	logging.Infof("run %s claimed: agent=%s role=%s goal=%q (%s)", q.RunID, q.AgentID, runRole, title, q.GoalID)
+	// The agent's model config may be a BARE name while the runtime probe
+	// reported provider-qualified ids — qualify it here so the executor's
+	// session/set_config_option actually lands (bare names are rejected by
+	// CLIs with qualified catalogs and the run silently rides the agent
+	// default). Ambiguous/no-match cases keep the bare id — see
+	// resolveModel for the safety rules; the ambiguous case is also reported
+	// to the goal feed so the fallback is not daemon-log-only.
+	configuredModel := agentModel
+	modelRes := resolveModel(configuredModel, parseRuntimeModels(rtModelsJSON))
+	d.reportModelResolution(ctx, q.GoalID, q.RunID, q.AgentID, configuredModel, modelRes)
+	agentModel = modelRes.ID
 	// The GOAL title/description survive the sub-goal override below — the
 	// fixed context block always names the goal; the wake line names the work
 	// item.

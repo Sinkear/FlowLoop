@@ -354,10 +354,12 @@ type RunDispatchParams struct {
 
 	// Runtime spawn config (from the machine-owned runtime row).
 	ACPSpawn []string `json:"acp_spawn"` // argv of the ACP stdio server
-	// Model: the agent's configured model id (agent.model) — the executor
-	// applies it to the ACP session it opens (config option when the agent
-	// advertises one, session/set_model otherwise). '' = no selection: the
-	// agent CLI's default model.
+	// Model: the model id the executor selects on the ACP session — usually
+	// agent.model, or the runtime catalog's provider-qualified id when the
+	// configured value was a bare name with a unique qualified sibling. The
+	// executor applies it (config option when the agent advertises one,
+	// session/set_model otherwise). '' = no selection: the agent CLI's
+	// default model.
 	Model string `json:"model,omitempty"`
 	// ProjectSkillsDir: the run's CLI's project-level skills directory
 	// (from the machine's probe report) — the executor stages the agent's
