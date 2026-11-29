@@ -137,7 +137,7 @@ func TestParseRuntimeModels(t *testing.T) {
 }
 
 // TestReportModelResolutionPostsOneCommentOnAmbiguity: the ambiguous-model
-// fallback must be visible to the human exactly once per (agent, model) —
+// fallback must be visible to the human exactly once per (goal, agent, model) —
 // not on every dispatch, and not at all when the catalog simply has no
 // match (a stale probe is not a configuration error the user must fix).
 func TestReportModelResolutionPostsOneCommentOnAmbiguity(t *testing.T) {

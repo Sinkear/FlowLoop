@@ -178,8 +178,9 @@ type Daemon struct {
 	// goal branch at once. goalID → struct{}; the zero value is ready to use.
 	deliverInFlight sync.Map
 	// modelWarned dedupes the user-visible model-ambiguity comment per
-	// (agentID, configured model): the fallback is a config problem, and a
-	// comment on every dispatch would bury the goal feed. Zero value ready.
+	// (goal, agentID, configured model): the fallback is a config problem, and
+	// a comment on every dispatch would bury the goal feed, but every affected
+	// goal's feed should still see the warning once. Zero value ready.
 	modelWarned sync.Map
 	// sessionPool is the persistent (agent, goal) session pool (决策 6-21).
 	// Its own mutex (sessionMu) guards it — see session_pool.go.

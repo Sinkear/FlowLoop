@@ -124,14 +124,14 @@ func (d *Daemon) reportModelResolution(ctx context.Context, goalID, runID, agent
 }
 
 // postModelAmbiguityComment tells the human why the selected model is not
-// being honored. One comment per (agent, configured model) per daemon
-// lifetime: the fallback is a configuration problem, not a per-run event,
-// and a comment on every dispatch would bury the feed.
+// being honored. One comment per (goal, agent, configured model) per daemon
+// lifetime: the fallback is a configuration problem, not a per-run event, so
+// repeats within a goal are spam — but every affected goal sees it once.
 func (d *Daemon) postModelAmbiguityComment(ctx context.Context, goalID, runID, agentID, configured string, candidates []string) {
 	if goalID == "" || d.commentSvc == nil {
 		return
 	}
-	key := agentID + "\x00" + configured
+	key := goalID + "\x00" + agentID + "\x00" + configured
 	if _, loaded := d.modelWarned.LoadOrStore(key, struct{}{}); loaded {
 		return
 	}
