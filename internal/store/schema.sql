@@ -531,6 +531,31 @@ CREATE TABLE IF NOT EXISTS consult_request (
 CREATE INDEX IF NOT EXISTS idx_consult_request_guest ON consult_request(guest_run_id);
 CREATE INDEX IF NOT EXISTS idx_consult_request_goal ON consult_request(goal_id, created_at);
 
+-- mention_intent: a mention that could NOT start its own turn (issue #44).
+-- When a comment mentions an agent that already has a queued/running run for
+-- the goal, enqueueing a second executor turn is the "double run" defect —
+-- but silently dropping the ask loses the instruction (the in-flight run's
+-- prompt was frozen at claim and never reads new comments). The intent parks
+-- the comment here; when the in-flight run finishes, the run service delivers
+-- ALL pending intents of that (goal, agent) as ONE follow-up run whose prompt
+-- carries them, so the ask is never lost and never forks a parallel turn.
+-- status: pending (waiting for the live run) | delivered (attached to run_id,
+-- its prompt includes the comment) | dropped (goal went terminal first).
+CREATE TABLE IF NOT EXISTS mention_intent (
+    id           TEXT PRIMARY KEY,
+    goal_id      TEXT NOT NULL REFERENCES goal(id),
+    agent_id     TEXT NOT NULL,
+    comment_id   TEXT NOT NULL REFERENCES comment(id),
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'dropped')),
+    run_id       TEXT NOT NULL DEFAULT '', -- the follow-up run that delivers it
+    created_at   TEXT NOT NULL,
+    resolved_at  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_mention_intent_pending ON mention_intent(goal_id, agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_mention_intent_run ON mention_intent(run_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mention_intent_comment ON mention_intent(comment_id, agent_id);
+
 -- gate_decision: checkpoint decision audit + the health-learning data source
 -- (per-gate approve/reject ratios feed the "suggest dropping/ tightening a
 -- gate" loop, DESIGN.md §13). Append-only.

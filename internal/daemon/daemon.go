@@ -469,6 +469,16 @@ func (d *Daemon) Run(ctx context.Context) error {
 	} else if n > 0 {
 		logging.Infof("daemon: replayed reconcile for %d unreconciled terminal run(s)", n)
 	}
+	// Issue #44: mention intents parked behind a run that finished while the
+	// daemon was down (or behind a goal that went terminal while they waited)
+	// are settled from DB truth: deliverable ones become a follow-up run, the
+	// rest are dropped. Finish delivers synchronously in the normal path; this
+	// closes the crash window between the terminal stamp and that delivery.
+	if n, err := d.runSvc.DeliverAllPendingMentionIntents(ctx); err != nil {
+		logging.Errorf("daemon: deliver pending mention intents: %v", err)
+	} else if n > 0 {
+		logging.Infof("daemon: settled %d pending mention-intent group(s)", n)
+	}
 	// P0-3 (决策 6-13): latch events lost in a crash (their transactions
 	// committed but the publish never ran) are re-armed from DB truth —
 	// ReconcileGoal is idempotent, so re-deriving every active goal's
@@ -3238,6 +3248,20 @@ func (d *Daemon) assemblePrompt(ctx context.Context, q *service.ClaimedRow, in p
 			if s := strings.TrimSpace(parentContent); s != "" {
 				extras.WriteString(fmt.Sprintf("\nYour previous comment (comment %s — the user is replying to this; pull `flowloop goal comments --after %s` for the full thread if needed):\n> %s\n",
 					parentID, parentID, s))
+			}
+		}
+	}
+	// Mention intents (issue #44): this follow-up run was enqueued on the
+	// finish of the run it superseded. Its trigger comment is the oldest ask;
+	// the rest of the parked comments ride here so ONE run answers all of them
+	// (the in-flight run's prompt was frozen and could never read them).
+	if d.runSvc != nil && q.RunID != "" {
+		if more, err := d.runSvc.SupplementalMentionContents(ctx, q.RunID, in.triggerCommentID); err == nil && len(more) > 0 {
+			extras.WriteString("\nSupplementary instructions that arrived while you were working — they are part of this ask, apply them:\n")
+			for _, s := range more {
+				if t := strings.TrimSpace(s); t != "" {
+					extras.WriteString("> " + strings.ReplaceAll(t, "\n", "\n> ") + "\n")
+				}
 			}
 		}
 	}
