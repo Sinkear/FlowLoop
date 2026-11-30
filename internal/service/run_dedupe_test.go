@@ -111,8 +111,10 @@ func TestClaimAllowsParallelMutatingRunsWithMaxConcurrent(t *testing.T) {
 // TestMentionDedupeSkipsRedundantConsult: a mention for an agent that already
 // has a queued/running run on the goal must NOT enqueue a second executor
 // turn. The comment itself is kept (it is the feed's record of the ask) and
-// activity_log records action=dedupe_consult with the existing run id. Once
-// that run finishes, the same mention dispatches normally again.
+// the ask is PARKED as a pending mention_intent (issue #44) — activity_log
+// records action=dedupe_consult with the existing run id. When that run
+// finishes, the parked ask is delivered as one follow-up run instead of being
+// lost.
 func TestMentionDedupeSkipsRedundantConsult(t *testing.T) {
 	gs, rs, cs, st := newTestCluster(t)
 	ctx := context.Background()
@@ -163,6 +165,17 @@ func TestMentionDedupeSkipsRedundantConsult(t *testing.T) {
 	}
 	if detail["agent_id"] != agentA || detail["existing_run_id"] != owner.ID {
 		t.Fatalf("dedupe detail = %v, want agent_id=%s existing_run_id=%s", detail, agentA, owner.ID)
+	}
+
+	// Issue #44: the ask is parked, not swallowed.
+	var intentStatus, intentRunID string
+	if err := st.DB().QueryRowContext(ctx,
+		`SELECT status, run_id FROM mention_intent WHERE goal_id=? AND agent_id=? AND comment_id=?`,
+		g.ID, agentA, created.ID).Scan(&intentStatus, &intentRunID); err != nil {
+		t.Fatalf("dedupe must park a mention_intent, got: %v", err)
+	}
+	if intentStatus != "pending" || intentRunID != "" {
+		t.Fatalf("intent = (%q,%q), want (pending,'')", intentStatus, intentRunID)
 	}
 
 	// Same mention on an agent with NO live run dispatches normally. Use a
