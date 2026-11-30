@@ -61,7 +61,8 @@ func TestWatchdogOpenToolBelowBudgetIsSilent(t *testing.T) {
 
 	cancelSent := time.Time{}
 	idleNotified := false
-	stop := d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified)
+	sessionNotified := false
+	stop := d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified, &sessionNotified)
 	if stop {
 		t.Error("idle tick must not stop the watchdog")
 	}
@@ -86,7 +87,8 @@ func TestWatchdogOpenToolPastBudgetNotifiesOnce(t *testing.T) {
 
 	cancelSent := time.Time{}
 	idleNotified := false
-	stop := d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified)
+	sessionNotified := false
+	stop := d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified, &sessionNotified)
 	if stop {
 		t.Error("long-tool notify tick must not stop the watchdog")
 	}
@@ -102,7 +104,7 @@ func TestWatchdogOpenToolPastBudgetNotifiesOnce(t *testing.T) {
 	}
 
 	// Second tick: no second comment (per-run once).
-	d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified)
+	d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified, &sessionNotified)
 	if cs := watchdogSystemComments(t, st, goalID, runID); len(cs) != 1 {
 		t.Fatalf("long-tool notify must fire once, got %d comments", len(cs))
 	}
@@ -132,7 +134,8 @@ func TestWatchdogToolResultKeepsIdleNotify(t *testing.T) {
 
 	cancelSent := time.Time{}
 	idleNotified := false
-	d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified)
+	sessionNotified := false
+	d.machineWatchdogTick(runID, "m1", time.Now(), &cancelSent, &idleNotified, &sessionNotified)
 	if !idleNotified {
 		t.Fatal("closed tool + 3min silence must still notify")
 	}
@@ -163,7 +166,8 @@ func TestWatchdogMaxDurationUnchanged(t *testing.T) {
 	// Already idle-notified: the max_run_duration branch must still fire in the
 	// same tick, proving the tool-aware idle path did not disturb it.
 	idleNotified := true
-	stop := d.machineWatchdogTick(runID, "m1", time.Now().Add(-3*time.Hour), &cancelSent, &idleNotified)
+	sessionNotified := false
+	stop := d.machineWatchdogTick(runID, "m1", time.Now().Add(-3*time.Hour), &cancelSent, &idleNotified, &sessionNotified)
 	if stop {
 		t.Error("first max_run_duration tick should not stop (sends cancel, waits grace)")
 	}

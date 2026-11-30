@@ -357,6 +357,17 @@ func (d *Daemon) IngestRunClaimed(ctx context.Context, mid string, p link.RunCla
 	if status != "running" {
 		return nil // late ack from a stale exec — the run is already decided
 	}
+	// Issue #42: persist the session the exec opened (it opens the ACP session
+	// before acking). The pointer used to land only at run.finished, so a run
+	// killed mid-execution left nothing to resume and the platform had to wait
+	// for the idle timeout to call it stuck. Persisting here makes the live
+	// run self-describing. Old executors send neither field — the
+	// run.finished fallback (IngestRunFinished) still covers them.
+	if p.SessionID != "" || p.WorkDir != "" {
+		if err := d.runSvc.MarkSession(ctx, p.RunID, p.SessionID, p.WorkDir); err != nil {
+			logging.Infof("machine: run %s: persist claimed session: %v", p.RunID, err)
+		}
+	}
 	// The claim IS the delivery ack for the pull queue: retire the pending
 	// entry (a lost poll response re-serves; this stops the re-serving),
 	// arm the watchdog's activity stamp, and start the watchdog — execution
@@ -751,24 +762,64 @@ func (d *Daemon) runMachineWatchdog(runID, machineID string) {
 	start := time.Now()
 	cancelSent := time.Time{}
 	idleNotified := false
+	sessionNotified := false
 	for {
 		<-tick.C
-		if d.machineWatchdogTick(runID, machineID, start, &cancelSent, &idleNotified) {
+		if d.machineWatchdogTick(runID, machineID, start, &cancelSent, &idleNotified, &sessionNotified) {
 			return
 		}
 	}
 }
 
+// sessionReportGrace is how long after the claim ack may go by without a
+// reported ACP session before the watchdog calls it out (issue #42). The exec
+// opens the session BEFORE acking, so the ack normally carries it; the grace
+// only needs to outlast a slow link, and must stay below the first watchdog
+// tick (idleWindow/2) so the warning lands on that tick.
+const sessionReportGrace = 45 * time.Second
+
 // machineWatchdogTick is one watchdog iteration. Returns true to stop the
 // watchdog (run terminal or max_run_duration grace exhausted). Mutates
-// cancelSent and idleNotified in place across ticks.
-func (d *Daemon) machineWatchdogTick(runID, machineID string, start time.Time, cancelSent *time.Time, idleNotified *bool) bool {
+// cancelSent, idleNotified and sessionNotified in place across ticks.
+func (d *Daemon) machineWatchdogTick(runID, machineID string, start time.Time, cancelSent *time.Time, idleNotified, sessionNotified *bool) bool {
 	// Terminal? The run's state is the truth — the watchdog dies when
 	// its run is no longer running.
-	var status string
+	var status, sessionID, goalID string
 	if err := d.st.DB().QueryRowContext(context.Background(),
-		`SELECT status FROM run WHERE id=?`, runID).Scan(&status); err != nil || status != "running" {
+		`SELECT status, COALESCE(session_id,''), COALESCE(goal_id,'') FROM run WHERE id=?`, runID).
+		Scan(&status, &sessionID, &goalID); err != nil || status != "running" {
 		return true
+	}
+
+	// Issue #42: a claimed run that never reported an agent session got stuck
+	// BEFORE a model turn started. The historical idle alarm cannot see this
+	// (it needs an event, and none will ever come), so the run looked
+	// identical to a live one. Name the failure: one visible system comment,
+	// never a cancel — a slow spawn may still recover.
+	if !*sessionNotified {
+		switch {
+		case sessionID != "":
+			*sessionNotified = true // reported — the healthy shape
+		case time.Since(start) < sessionReportGrace:
+			// Still inside the claim window; check again next tick.
+		case goalID == "":
+			*sessionNotified = true // processor run: no goal feed to warn on
+		default:
+			content := fmt.Sprintf("Run claimed %s ago but no agent session has been reported — execution likely stalled before the model turn started (issue #42). The platform will not auto-cancel; stop it manually if it does not recover.",
+				time.Since(start).Round(time.Second))
+			if _, err := d.commentSvc.CreateNoDispatch(context.Background(), service.Comment{
+				GoalID:     goalID,
+				AuthorType: "system",
+				Content:    content,
+				RunID:      runID,
+			}); err != nil {
+				logging.Infof("machine: watchdog session-notify comment for run %s: %v", runID, err)
+			} else {
+				*sessionNotified = true // only lock after a successful post
+				logging.Infof("machine: watchdog session-notify for run %s (no session %s after claim)",
+					runID, time.Since(start).Round(time.Second))
+			}
+		}
 	}
 
 	// Idle signal: notify once, never cancel. Two shapes:
