@@ -1026,6 +1026,17 @@ func (s *RunService) Finish(ctx context.Context, runID, status, summary string) 
 			"run_id": rc.RunID, "goal_id": rc.GoalID, "status": rc.Status,
 		}})
 	}
+	// Issue #44: this run may have been the reason a mention was parked. Now
+	// that it is terminal, deliver the parked asks as ONE follow-up run. Done
+	// after the reconcile (the goal may have gone terminal — delivery then
+	// drops them) and before returning so the successor exists before the
+	// caller's next dispatch tick. A delivery failure is logged, not fatal:
+	// the startup sweep re-settles pending intents.
+	if rc.GoalID != "" && rc.AgentID != "" {
+		if err := s.DeliverMentionIntents(ctx, rc.GoalID, rc.AgentID); err != nil {
+			logging.Infof("run: deliver mention intents after %s: %v", runID, err)
+		}
+	}
 	return nil
 }
 
