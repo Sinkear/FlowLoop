@@ -25,6 +25,7 @@ import { useBlueprints, useDeleteBlueprint, useSquads } from "@/lib/queries";
 import type { Blueprint } from "@/lib/types";
 import { relTime } from "@/lib/utils";
 import { useCreateDialog } from "@/components/create/create-dialog";
+import { PracticeSection } from "@/components/practice/practice-section";
 import { DASH, fmtInt } from "@/components/training/format";
 
 const LEGACY = "__legacy__";
@@ -374,6 +375,9 @@ export default function WorkflowsPage() {
           </div>
         )}
       </SectionCard>
+
+      {/* 实践区：上半是这里的工作流列表，下半是工作流实践（JSON 包导入）。 */}
+      <PracticeSection target="workflow" />
 
       {deleting && (
         <ConfirmDialog

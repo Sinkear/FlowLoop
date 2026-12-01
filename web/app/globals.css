@@ -1,40 +1,53 @@
 @import "tailwindcss";
 
 /* ══════════════════════════════════════════════════════════════
-   flowloop — Terminal Studio theme (dark IDE)
+   flowloop — Studio Paper / Terminal Studio
 
    Design tokens: the single source of truth. Components use
    semantic classes (bg-surface-1, text-ink-2, border-line) instead
    of raw palette values, so the theme can be retuned in one file.
 
-   Accent policy: ONE accent (run-green). Green means "alive /
-   actionable" — active nav, running state, primary action, focus.
-   Everything else is neutral slate.
+   两套主题：默认是浅色的 Studio Paper（:root[data-theme="light"]），
+   深色 Terminal Studio 是上面 @theme 里的默认值，由 layout 的启动脚本
+   按 localStorage 切换。语义 token 两套同名校准，组件不需要知道主题。
+
+   Accent policy: ONE accent —— 青（teal）。它只表示「可点 / 当前」：
+   主按钮、激活的导航、焦点环、进度。状态色另有五个槽位
+   （ok/warn/err/info/review），不复用 accent。
    ══════════════════════════════════════════════════════════════ */
 
 @theme {
   /* ── Surfaces (dark → light, bottom of the stack first) ──
-     舒适暗色档：保持蓝黑族但整体提亮约一档（相当于 GitHub dimmed 的明度），
-     长时间盯屏不压眼，卡片与底仍有清晰分层。 */
-  --color-surface-0: #131c2e; /* page background */
-  --color-surface-1: #1a2539; /* panels / cards */
-  --color-surface-2: #232f49; /* raised fill, hover, inputs */
-  --color-surface-3: #2c3a58; /* active / hover-strong */
+     LoopForge 冷调中性灰：不用蓝黑，也不用暖灰，卡片与底靠 2–4 个明度档
+     分层，长时间盯屏不刺眼。 */
+  --color-surface-0: #101014; /* page background */
+  --color-surface-1: #17171b; /* panels / cards */
+  --color-surface-2: #1f1f25; /* raised fill, hover, inputs */
+  --color-surface-3: #292931; /* active / hover-strong */
 
   /* ── Ink (light text on dark, primary → muted) ── */
-  --color-ink: #f1f5fb;
-  --color-ink-2: #b3c2da;
-  --color-ink-3: #8b9cbc;
+  --color-ink: #f5f5f7;
+  --color-ink-2: #b7b7c2;
+  --color-ink-3: #8a8a97;
 
   /* ── Lines ── */
-  --color-line: #2b3854;
-  --color-line-strong: #3d4f72;
+  --color-line: #26262d;
+  --color-line-strong: #34343d;
 
-  /* ── Accent: run-green, used sparingly ── */
-  --color-accent: #22c55e; /* on it: accent-ink text */
-  --color-accent-dim: #16a34a;
-  --color-accent-ink: #052e16;
-  --color-accent-soft: rgba(34, 197, 94, 0.12); /* tint bg */
+  /* ── Accent: 青（teal）。深底用亮青，深字压上去 ── */
+  --color-accent: #5eead4; /* 深底上的字色 / 强调 */
+  --color-accent-dim: #2dd4bf;
+  --color-accent-ink: #062822; /* text ON accent buttons */
+  --color-accent-soft: rgba(94, 234, 212, 0.14); /* tint bg */
+
+  /* ── Tone: 起步卡/类型图标的六档色调。浅色下用深档、深色下用亮档，
+        组件只写 bg-tone-teal/10 text-tone-teal 这类语义类。 ── */
+  --color-tone-teal: #5eead4;
+  --color-tone-blue: #93c5fd;
+  --color-tone-green: #6ee7b7;
+  --color-tone-amber: #fcd34d;
+  --color-tone-sky: #7dd3fc;
+  --color-tone-rose: #fda4af;
 
   /* ── Status (dark-tuned; dots use the 400/500 stops directly) ── */
   --color-ok: #34d399;
@@ -43,10 +56,24 @@
   --color-info: #7dd3fc;
   --color-review: #c4b5fd;
 
-  /* ── Motion tokens ── */
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  /* ── Motion tokens (LoopForge 的 ease 曲线) ── */
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-fast: 150ms;
   --duration-enter: 250ms;
+
+  /* ── Radius scale: LoopForge 的 9–17px 圆角，比 Tailwind 默认大一档 ── */
+  --radius-sm: 0.375rem; /* 6px  */
+  --radius-md: 0.5rem;   /* 8px  */
+  --radius-lg: 0.625rem; /* 10px */
+  --radius-xl: 0.875rem; /* 14px */
+  --radius-2xl: 1.125rem; /* 18px */
+
+  /* ── Shadows: 极淡的冷灰投影，只用来说明「浮起来」 ── */
+  --shadow-xs: 0 1px 2px rgba(18, 18, 27, 0.04);
+  --shadow-sm: 0 1px 2px rgba(18, 18, 27, 0.05), 0 1px 1px rgba(18, 18, 27, 0.03);
+  --shadow-md: 0 2px 8px rgba(18, 18, 27, 0.05), 0 1px 2px rgba(18, 18, 27, 0.04);
+  --shadow-lg: 0 8px 28px rgba(18, 18, 27, 0.07);
+  --shadow-xl: 0 18px 48px rgba(18, 18, 27, 0.1);
 }
 
 /* Fonts resolve at runtime from next/font variables on <html>. */
@@ -70,30 +97,34 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces: warm paper → white cards, hairline separation. */
-  --color-surface-0: #fafaf9; /* page background */
+  /* Surfaces: 冷白画布 → 纯白卡片，发丝级描边分隔（LoopForge 的 #fafafb 族）。 */
+  --color-surface-0: #f7f7fa; /* page background */
   --color-surface-1: #ffffff; /* panels / cards */
-  --color-surface-2: #f4f4f2; /* raised fill, hover, inputs */
-  --color-surface-3: #e9e9e6; /* active / hover-strong */
+  --color-surface-2: #f3f3f7; /* raised fill, hover, inputs */
+  --color-surface-3: #e9e9f1; /* active / hover-strong */
 
-  --color-ink: #1c1c1a;
-  --color-ink-2: #4a4a45;
-  /* Muted metadata: darkened from #8f8f88 → #6a6a63 → #5c5c56. Small mono
-     timestamps/hints (10–11px) need the extra step: AA at 11px on paper
-     still read as "字色太淡". */
-  --color-ink-3: #5c5c56;
+  --color-ink: #1d1d22;
+  --color-ink-2: #4c4c57;
+  /* Muted metadata: 11px 的等宽时间戳/提示要在白底上够读。 */
+  --color-ink-3: #6d6d79;
 
-  --color-line: #e9e9e6;
-  --color-line-strong: #d6d6d1;
+  --color-line: #ececf1;
+  --color-line-strong: #dcdce5;
 
-  /* Accent: 深绿 — 三个面都要过 14px 的 4.5:1：白字压它 6.1:1、纸上正文
-     5.9:1、以及「text-accent 压在 bg-accent/10 的淡绿底上」5.4:1。green-600
-     (#16a34a) 只有 3.3:1（主按钮发灰），green-700 (#15803d) 在白字上够但压
-     淡绿底只有 4.2:1——所以再压一档到 #15703b。 */
-  --color-accent: #15703b;
-  --color-accent-dim: #166534;
-  --color-accent-ink: #ffffff; /* text ON green buttons */
-  --color-accent-soft: rgba(22, 163, 74, 0.1);
+  /* Accent: 青。主色取 teal-700 #0f766e——白字压它约 5.2:1，14px 主按钮
+     过 AA；再亮一档（teal-600 #0d9488）就只有 3.3:1，白字会糊。 */
+  --color-accent: #0f766e;
+  --color-accent-dim: #115e59;
+  --color-accent-ink: #ffffff; /* text ON accent buttons */
+  --color-accent-soft: rgba(15, 118, 110, 0.10);
+
+  /* Tone 的浅色档：同一个名字，换一套深到能在白底上读的色。 */
+  --color-tone-teal: #0f766e;
+  --color-tone-blue: #1d4ed8;
+  --color-tone-green: #047857;
+  --color-tone-amber: #b45309;
+  --color-tone-sky: #0369a1;
+  --color-tone-rose: #be123c;
 
   /* Semantic status (dark-enough for white). */
   --color-ok: #059669;
@@ -286,4 +317,86 @@ body {
   button:disabled {
     cursor: not-allowed;
   }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   AI 工作台（LoopForge 风格）
+   —— 只在工作台/新建对话这类"首页"上用，普通页面仍是干净的面板。
+   ══════════════════════════════════════════════════════════════ */
+
+/* 画布：顶部一层极淡的青色晕，往下化进画布色。用 color-mix 跟随主题，
+   不需要第二套变量。 */
+.workbench-canvas {
+  background:
+    radial-gradient(
+      90% 30% at 50% 0%,
+      color-mix(in srgb, var(--color-accent) 5%, transparent) 0%,
+      transparent 72%
+    ),
+    var(--color-surface-0);
+}
+
+/* 标题的渐变扫光：LoopForge 用 SVG 轨道 + 渐变字；这里用 background-clip
+   做同一种"光从左扫到右"的观感，且动画结束停在常态，不循环抢注意力。 */
+.hero-sheen {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-ink) 0%,
+    var(--color-ink) 38%,
+    var(--color-accent) 50%,
+    var(--color-ink) 62%,
+    var(--color-ink) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hero-sheen 5.2s var(--ease-out-soft) 0.15s both;
+}
+@keyframes hero-sheen {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+/* 输入卡片：描边 + 一层很淡的投影；focus-within 才亮起青色描边。 */
+.composer-card {
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface-1);
+  /* 一个圆角家族：卡片 14px、内部按钮 10px。之前卡片 18px + 按钮 14px +
+     3px 焦点环叠三种形状，看上去"方形套半圆"。 */
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--duration-fast) var(--ease-out-soft),
+    box-shadow var(--duration-fast) var(--ease-out-soft);
+}
+.composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-line-strong));
+  box-shadow: var(--shadow-md);
+}
+
+/* 输入卡里的 textarea 不要自己的焦点框：焦点由外层 .composer-card 统一表达，
+   否则打字时卡片里会浮出一个矩形描边，和卡片的圆角打架。 */
+.composer-card textarea:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* 起步卡片：hover 时轻微上浮 + 描边染色。 */
+.starter-card {
+  transition:
+    transform 220ms var(--ease-out-soft),
+    border-color 220ms var(--ease-out-soft),
+    box-shadow 220ms var(--ease-out-soft),
+    background-color 220ms var(--ease-out-soft);
+}
+.starter-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+.starter-card .starter-arrow {
+  transition: transform 220ms var(--ease-out-soft);
+}
+.starter-card:hover .starter-arrow {
+  transform: translateX(2px);
 }

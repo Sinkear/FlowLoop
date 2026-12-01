@@ -9,11 +9,18 @@ import type { TemplateSummary, ApplyItem, ApplySquadOverrides, SquadTemplateSpec
 
 // 小队模板 apply 弹窗：列表 → 选模板 → 预览（YAML + 将创建摘要）→ 覆盖表单 → 结果。
 // 行为对齐 AI_Shell_WEB/SquadTemplateDialog.vue。
-export function SquadTemplateDialog({ onClose }: { onClose: () => void }) {
+export function SquadTemplateDialog({
+  onClose,
+  initialId,
+}: {
+  onClose: () => void;
+  /** 从实践卡片点进来时预选好模板，直接看到预览。 */
+  initialId?: string;
+}) {
   const { data: templates, isLoading: loadingList } = useTemplates("squad");
   const refresh = useRefreshTemplates();
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(initialId ?? "");
   const [showYaml, setShowYaml] = useState(false);
 
   const detail = useTemplate("squad", selectedId, !!selectedId);

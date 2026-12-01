@@ -1,15 +1,20 @@
 "use client";
 
-// 全局「新建」入口：只负责把上下文带到一个独立页面。
+// 全局「新建」入口。
 //
-// 2026-11-25 用户明确要求：新建是单独页面，不要弹窗；页面里再用 chat
-// 描述要建什么。这里保留 useCreateDialog() 的调用形态，避免散落在十几个
-// 页面里的按钮同时改签名，但实现已经退化为“导航”。真正的创建界面在
-// web/app/goals/new/page.tsx。
+// 两个入口、两种形态（2026-12 用户要求）：
+// - openMenu()（侧栏「新建」按钮）：去新建页 /goals/new——那里是完整的 AI 工作台
+//   （推荐顺序 + 页内 新建/对话 两档）。
+// - open(kind, context)（列表页 / 详情页的「AI 创建」）：在当前页弹一个对话框，
+//   不打断用户所在的位置。对话框与新建页共用 new-goal-chat store 与 CreateThread。
 
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { setWorkbenchView } from "@/lib/workbench-view";
+import { AiCreateDialog } from "@/components/workbench/ai-create-dialog";
+
+import type { CreateKind as WbCreateKind } from "@/lib/task-template";
 
 export type CreateKind = "task" | "project" | "squad" | "agent" | "schedule" | "workflow";
 
@@ -23,13 +28,14 @@ export type CreateOptions = {
 type CreateContextValue = {
   /** 打开空白新建页（侧栏「新建」）。 */
   openMenu: () => void;
-  /** 带着上下文进入新建页（项目详情、小队工作流等入口）。 */
+  /** 在当前页弹 AI 创建对话框（带项目/版本/小队上下文时先给表单）。 */
   open: (kind: CreateKind, options?: CreateOptions) => void;
 };
 
 const CreateContext = createContext<CreateContextValue | null>(null);
 
-const KIND_QUERY: Record<CreateKind, string> = {
+/** 列表页用的类型名 → 新建页/管家用的类型名。 */
+const WB_KIND: Record<CreateKind, WbCreateKind> = {
   task: "goal",
   project: "project",
   squad: "squad",
@@ -46,24 +52,34 @@ export function useCreateDialog() {
 
 export function CreateDialogProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const [dialog, setDialog] = useState<{ kind: CreateKind; options: CreateOptions } | null>(null);
 
+  // 所有「新建」入口都先拨到 create 视图：上一次可能停在对话视图，
+  // 只 push URL 不会让已挂载的页面重跑挂载副作用。
   const openMenu = useCallback(() => {
+    setWorkbenchView("create");
     router.push("/goals/new");
   }, [router]);
 
-  const open = useCallback(
-    (kind: CreateKind, options: CreateOptions = {}) => {
-      const params = new URLSearchParams();
-      params.set("kind", KIND_QUERY[kind]);
-      if (options.projectId) params.set("project", options.projectId);
-      if (options.squadId) params.set("squad", options.squadId);
-      if (options.blueprintVersionId) params.set("blueprint", options.blueprintVersionId);
-      if (options.templateKey) params.set("template", options.templateKey);
-      router.push(`/goals/new?${params.toString()}`);
-    },
-    [router]
-  );
+  const open = useCallback((kind: CreateKind, options: CreateOptions = {}) => {
+    setDialog({ kind, options });
+  }, []);
 
   const value = useMemo(() => ({ openMenu, open }), [openMenu, open]);
-  return <CreateContext.Provider value={value}>{children}</CreateContext.Provider>;
+  return (
+    <CreateContext.Provider value={value}>
+      {children}
+      {dialog && (
+        <AiCreateDialog
+          kind={WB_KIND[dialog.kind]}
+          context={{
+            projectId: dialog.options.projectId,
+            squadId: dialog.options.squadId,
+            blueprintVersionId: dialog.options.blueprintVersionId,
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </CreateContext.Provider>
+  );
 }

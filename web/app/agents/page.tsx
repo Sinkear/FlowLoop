@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAgents, useRuntimes, useDeleteAgent, useAgentDeleteImpact, usePinnedAgents, useSetAgentPin, useGoalEvents } from "@/lib/queries";
 import { AgentForm } from "@/components/agent-form";
+import { useCreateDialog } from "@/components/create/create-dialog";
 import { ChatPanel } from "@/components/chat-panel";
 import {
   Button,
@@ -30,6 +31,7 @@ export default function AgentsPage() {
   const del = useDeleteAgent();
   const toggle = useSetAgentPin();
   const [showForm, setShowForm] = useState(false);
+  const { open } = useCreateDialog();
   const [editing, setEditing] = useState<Agent | null>(null);
   const [chatting, setChatting] = useState<Agent | null>(null);
   // 待删除的 agent：打开确认弹窗（先拉 delete-impact，再决定删不删）。
@@ -69,7 +71,18 @@ export default function AgentsPage() {
       <PageHeader
         title="智能体"
         desc="每个智能体是一名可复用的执行者：绑定运行时、模型与技能，固定后可从左侧快捷栏直接开聊。"
-        action={<Button onClick={() => setShowForm(true)}>新建智能体</Button>}
+        action={
+          <div className="flex items-center gap-2">
+            {/* 主路径是 AI 创建：说清这名执行者负责什么，管家补齐运行时/模型/技能。 */}
+            <Button onClick={() => open("agent")} className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              新建智能体
+            </Button>
+            <Button variant="ghost" onClick={() => setShowForm(true)} className="gap-1 text-xs">
+              手动填写
+            </Button>
+          </div>
+        }
       />
 
       <StatStrip

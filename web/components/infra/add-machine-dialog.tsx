@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
 import { Button, Dialog } from "@/components/ui";
 import { copyText } from "./shared";
-
-const CONNECT_CMD = "flowloop connect";
+import { bootstrapCommand } from "@/components/workbench/connect-command";
 
 // “添加机器”没有后端注册端点：机器是通过在主机上运行 connect 命令完成
 // 自注册的。所以这个弹窗给的是唯一可复制的命令 + 执行步骤，不伪造表单。
 export function AddMachineDialog({ onClose }: { onClose: () => void }) {
+  const CONNECT_CMD = bootstrapCommand();
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   const timer = useRef<number | null>(null);
@@ -43,8 +43,9 @@ export function AddMachineDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="text-sm leading-relaxed text-ink-2">
-        机器由主机侧主动注册：在目标主机上安装 flowloop CLI，然后执行下面这条命令并保持进程运行。
-        连接成功后这台机器会自动出现在左侧列表，探测到的 agent CLI 会自动注册成运行时。
+        机器由主机侧主动注册：在目标主机上粘贴下面这一行即可——脚本会取回与本平台同版本的
+        flowloop CLI、注册机器，并在后台常驻心跳。连接成功后这台机器自动出现在左侧列表，
+        探测到的 agent CLI 自动注册成运行时。
       </p>
 
       <div className="flex items-center gap-2 rounded-md border border-line bg-surface-0 px-3 py-2">
@@ -76,16 +77,16 @@ export function AddMachineDialog({ onClose }: { onClose: () => void }) {
       <ol className="space-y-1.5 text-xs leading-relaxed text-ink-3">
         <li className="flex gap-2">
           <span className="font-mono text-ink-3">1.</span>
-          在主机安装与平台一致版本的 flowloop（安装后 <code className="font-mono">flowloop</code>{" "}
-          在 PATH 上）。
+          在目标主机粘贴上面那一行（<code className="font-mono">sh</code> 即可，无需预装任何东西）。
         </li>
         <li className="flex gap-2">
           <span className="font-mono text-ink-3">2.</span>
-          在主机执行 <code className="font-mono">flowloop connect</code>，保持进程常驻；心跳丢失后机器会标记为离线。
+          脚本把 CLI 放到 <code className="font-mono">~/.flowloop/bin/flowloop</code> 并后台启动
+          connect；日志在 <code className="font-mono">~/.flowloop/connect.log</code>。
         </li>
         <li className="flex gap-2">
           <span className="font-mono text-ink-3">3.</span>
-          回到本页刷新：机器出现在左侧，点开即可添加运行时、查看模型目录。平台暂不支持在这里远程重启机器。
+          回到本页刷新：机器出现在左侧，点开即可查看运行时与模型目录。心跳丢 90s 会标记离线，重连自动恢复。
         </li>
       </ol>
 

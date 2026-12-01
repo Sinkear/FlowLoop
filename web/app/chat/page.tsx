@@ -1,7 +1,8 @@
-// 「对话」页本体已上移为全局保活层（components/chat-layer.tsx，挂在 layout）：
-// ChatWorkbench 常驻、切走只隐藏不卸载——否则路由切换会关闭 WS、daemon 端
-// 随即杀掉机器侧 chat CLI，正在生成的回复就被截断了。这里保留一个可路由的
-// 空页：进入 /chat 时层自然显示在 main 区域之上，什么都不用渲染。
+import { redirect } from "next/navigation";
+
+// 「对话」已并入 AI 工作台（/goals/new?view=chat），旧地址只做跳转。
+// 视图切换本身由 lib/workbench-view 的 store 驱动，保活层
+// （components/chat-layer.tsx）订阅它显示，切换不会卸载 ACP 会话。
 export default function ChatPage() {
-  return null;
+  redirect("/goals/new?view=chat");
 }

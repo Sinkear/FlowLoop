@@ -258,7 +258,14 @@ export function useRefreshRuntimeModels() {
   });
 }
 export function useMachines() {
-  return useQuery({ queryKey: qk.machines, queryFn: listMachines, refetchInterval: 10000 });
+  // 机器在线状态是全局共享的（侧栏管家门、运行环境页），轮询要有但要轻：
+  // 后台标签页不轮询，间隔给到 15s——够快看出掉线，不至于每 10s 拖一次列表。
+  return useQuery({
+    queryKey: qk.machines,
+    queryFn: listMachines,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  });
 }
 export function useSkills() {
   return useQuery({ queryKey: qk.skills, queryFn: listSkills });

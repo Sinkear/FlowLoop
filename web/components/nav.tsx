@@ -7,9 +7,7 @@ import {
   Bot,
   FolderGit2,
   LayoutDashboard,
-  LayoutTemplate,
   Menu,
-  MessageSquare,
   MessagesSquare,
   Plus,
   ScrollText,
@@ -33,9 +31,12 @@ import { useCreateDialog } from "@/components/create/create-dialog";
 import { cn } from "@/lib/utils";
 
 // 一级入口只回答“我平时在哪干活”：工作台 / 项目 / 小队 / 智能体 / 资源 / 运行环境 / 设置。
-// 智能体是公共执行者，紧跟“小队”之后；工作流不在全局导航里（它归小队）；技能、Hooks、实践库退到“资源”下；
-// IM 渠道属于运行环境的接入配置；日志压到左下角。任务板不出现在侧栏：它是项目、工作台和“新建任务”
-// 共同的落点——从工作台「待我处理 / 进行中」清单、项目页或左上角「新建」进入。
+// 「新建」按钮本身就是 AI 工作台（/goals/new）：用一句话创建对象 + 继续对话 + 历史会话，
+// 原「对话」页与「新建」页在 2026-12 合并成这一页，页内在「新建 / 对话」两档之间切换，
+// 所以侧栏不再单列「AI 工作台」或「对话」——入口只有一个「新建」。
+// 工作流不在全局导航里（它归小队）；技能、Hooks 退到“资源”下——实践库已拆除，
+// 实践改为直接挂在项目/小队/工作流页里；IM 渠道属于运行环境的接入配置；
+// 日志压到左下角。任务板不出现在侧栏：它是项目、工作台和「新建」共同的落点。
 type NavItem = {
   href: string;
   label: string;
@@ -44,20 +45,18 @@ type NavItem = {
 };
 
 const MAIN_ITEMS: NavItem[] = [
-  { href: "/", label: "工作台", icon: LayoutDashboard },
+  { href: "/dashboard", label: "工作台", icon: LayoutDashboard },
   { href: "/projects", label: "项目", icon: FolderGit2 },
   { href: "/squads", label: "小队", icon: Users },
   { href: "/agents", label: "智能体", icon: Bot },
 ];
 
 const RESOURCE_ITEMS: NavItem[] = [
-  { href: "/templates", label: "实践库", icon: LayoutTemplate },
   { href: "/skills", label: "技能", icon: Sparkles },
   { href: "/hooks", label: "Hooks", icon: Webhook },
 ];
 
 const SYSTEM_ITEMS: NavItem[] = [
-  { href: "/chat", label: "对话", icon: MessageSquare },
   { href: "/logs", label: "日志", icon: ScrollText },
   { href: "/settings", label: "设置", icon: Settings },
 ];
@@ -104,7 +103,7 @@ export function Nav() {
 
 
   const isActive = (item: NavItem) => {
-    if (item.href === "/") return pathname === "/";
+    if (item.href === "/dashboard") return pathname === "/dashboard";
     // 工作流归小队：/workflows 与 /workflows/<id> 都应把小队列为当前区。
     if (item.href === "/squads") {
       return pathname === "/squads" || pathname.startsWith("/squads/")
@@ -114,13 +113,16 @@ export function Nav() {
   };
 
   const recentProjects = (domains ?? []).slice(0, 3);
+  // 「对话」就在新建页里（页内第二档），所以“正在回复”的呼吸点挂在「新建」按钮上。
 
   return (
     <nav className="sticky top-0 z-50 flex h-12 w-full shrink-0 items-center border-b border-line bg-surface-1/95 backdrop-blur md:h-screen md:w-60 md:flex-col md:items-stretch md:overflow-y-auto md:border-b-0 md:border-r md:p-3">
       <div className="flex w-full items-center gap-2 px-3 md:hidden">
-        <Link href="/" className="flex min-w-0 items-center gap-2">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
-          <span className="font-mono text-sm font-semibold tracking-tight text-ink">flowloop</span>
+        <Link href="/goals/new" className="flex min-w-0 items-center gap-2">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
+            f
+          </span>
+          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
         </Link>
         <div className="ml-auto flex items-center gap-1">
           <button
@@ -135,6 +137,9 @@ export function Nav() {
             )}
           >
             <Plus className="h-3.5 w-3.5" /> 新建
+            {chatBusy && (
+              <span title="对话正在回复" className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+            )}
           </button>
           <button
             type="button"
@@ -153,7 +158,7 @@ export function Nav() {
           <MobileGroup
             title="常用"
             items={[
-              { href: "/", label: "工作台", badge: unseenCount },
+              { href: "/dashboard", label: "工作台", badge: unseenCount },
               { href: "/projects", label: "项目" },
               { href: "/squads", label: "小队" },
               { href: "/agents", label: "智能体" },
@@ -180,7 +185,6 @@ export function Nav() {
             items={SYSTEM_ITEMS.map((item) => ({
               href: item.href,
               label: item.label,
-              busy: item.href === "/chat" && chatBusy,
             }))}
             onNavigate={() => setMobileOpen(false)}
           />
@@ -190,12 +194,14 @@ export function Nav() {
       <div className="hidden min-h-0 flex-1 flex-col md:flex">
       <div className="mb-4">
         <Link
-          href="/"
-          title="返回工作台"
+          href="/goals/new"
+          title="回到新建"
           className="flex items-center gap-2 rounded-md px-3 pb-3 pt-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
-          <span className="font-mono text-sm font-semibold tracking-tight text-ink">flowloop</span>
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
+            f
+          </span>
+          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
         </Link>
 
         <button
@@ -212,6 +218,9 @@ export function Nav() {
           <span className="flex items-center gap-2">
             <Plus className="h-4 w-4" />
             新建
+            {chatBusy && (
+              <span title="对话正在回复" className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+            )}
           </span>
         </button>
       </div>
@@ -268,7 +277,6 @@ export function Nav() {
           {SYSTEM_ITEMS.map((item) => {
             const active = isActive(item);
             const Icon = item.icon;
-            const busy = item.href === "/chat" && chatBusy;
             return (
               <Link
                 key={item.href}
@@ -281,12 +289,6 @@ export function Nav() {
               >
                 <Icon className={cn("h-4 w-4", active && "text-accent")} />
                 {item.label}
-                {busy && (
-                  <span
-                    title="正在回复"
-                    className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-accent animate-pulse"
-                  />
-                )}
               </Link>
             );
           })}
@@ -303,7 +305,7 @@ function MobileGroup({
   onNavigate,
 }: {
   title: string;
-  items: { href: string; label: string; badge?: number; busy?: boolean }[];
+  items: { href: string; label: string; badge?: number }[];
   onNavigate: () => void;
 }) {
   return (
@@ -317,15 +319,7 @@ function MobileGroup({
             onClick={onNavigate}
             className="flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <span className="flex items-center gap-1.5">
-              {item.label}
-              {item.busy && (
-                <span
-                  title="正在回复"
-                  className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse"
-                />
-              )}
-            </span>
+            <span className="flex items-center gap-1.5">{item.label}</span>
             {item.badge ? <AttentionBadge n={item.badge} /> : null}
           </Link>
         ))}
@@ -334,17 +328,24 @@ function MobileGroup({
   );
 }
 
-function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badge?: number }) {
+function NavLink({
+  item,
+  active,
+  badge,
+}: {
+  item: NavItem;
+  active: boolean;
+  badge?: number;
+}) {
   const Icon = item.icon;
   return (
     <Link
       href={item.href}
       className={cn(
-        "group relative flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm transition-colors duration-150",
-        active ? "bg-surface-3 text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+        "group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition-colors duration-150",
+        active ? "bg-accent/10 font-medium text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
       )}
     >
-      {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-full bg-accent" />}
       <Icon className={cn("h-4 w-4 shrink-0", active ? "text-accent" : "text-ink-3 group-hover:text-ink-2")} />
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {badge ? <AttentionBadge n={badge} /> : null}

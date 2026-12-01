@@ -30,7 +30,7 @@ export type CreateKind = "goal" | "project" | "squad" | "agent" | "workflow" | "
 export const CREATE_TEMPLATES: Record<CreateKind, string> = {
   goal: "创建一个任务：<要做什么>。\n负责人：<agent 或小队>；项目：<项目名>；验收级别：HITL 人工验收 / HOOTL 自动验收。",
   project:
-    "创建一个项目：名称「XX」，仓库地址 <https://…>，默认分支 main，验收级别 HITL / HOOTL / 暂不设置。",
+    "创建一个项目：名称「XX」，做 <什么事>；仓库 <有就写地址，没有就写无仓库>；验收级别 HITL / HOOTL / 暂不设置。",
   squad: "创建一个小队：名称「XX」，负责人 <智能体名>，成员 <…>，负责 <…>。",
   agent:
     "创建智能体：名称「XX」，使用运行时 <运行时名>，加入小队 <小队名>（可选），职责 <…>。",
