@@ -2116,7 +2116,7 @@ func (s *GoalService) gatesForGoal(ctx context.Context, tx *sql.Tx, rc goalRunCo
 //
 //	approve  → record the gate_decision, keep the goal in review, publish
 //	           goal:approved — the daemon runs the deliver step (merge +
-//	           re-verify + push) and closes with MarkDelivered.
+//	           push) and closes with MarkDelivered.
 //	reject/redirect → record the gate_decision, bump human_iterations (the
 //	           reject counter, SEPARATE from run.attempt), move the goal back
 //	           to active with the reason as handoff_note, and enqueue a new
@@ -3490,7 +3490,7 @@ func (s *GoalService) GateStats(ctx context.Context) ([]GateStat, error) {
 }
 
 // MarkDelivered closes the deliver step (DESIGN.md §7), called by the
-// daemon after its deterministic merge + re-verify + push:
+// daemon after its deterministic merge + push:
 //
 //	success → review → done (handoff_note cleared)
 //	failure → stays in review with the reason annotated (review_request),

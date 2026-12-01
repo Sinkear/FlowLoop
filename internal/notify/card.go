@@ -202,7 +202,7 @@ func buildProcessedCard(goalID, decision string, scratch, authorizePark bool) (s
 		case scratch:
 			body = "任务完成——按汇报验收（产物在项目目录，无合入步骤）。"
 		default:
-			body = "平台正在自动合入（merge + 复验 + push）。"
+			body = "平台正在自动合入（merge + push）。"
 		}
 	}
 	template := card.CardColorRed

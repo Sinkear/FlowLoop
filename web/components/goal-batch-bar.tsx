@@ -148,7 +148,7 @@ export function GoalBatchBar({
     const list = titleList(ids);
     switch (action) {
       case "approve":
-        return `将对 ${list} 执行「批准并自动合入」：平台会逐个 merge + 复验 + push（scratch 项目按汇报验收完成）。这是重量级操作（产生真实合并），请确认。`;
+        return `将对 ${list} 执行「批准并自动合入」：平台会逐个 merge + push（scratch 项目按汇报验收完成）。这是重量级操作（产生真实合并），请确认。`;
       case "activate":
         return `将激活 ${list}：backlog → active，并入队 owner run。`;
       case "cancel":

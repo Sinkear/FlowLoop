@@ -64,8 +64,8 @@ func TestReconcileParksInReviewWithGates(t *testing.T) {
 
 // TestReviewApproveKeepsGoalParkedUntilDeliver: approve records the
 // gate_decision and publishes goal:approved; the goal STAYS in review — the
-// daemon's deliver step (merge+re-verify+push) is the only mover, closing
-// with MarkDelivered.
+// daemon's deliver step (merge+push) is the only mover, closing with
+// MarkDelivered.
 func TestReviewApproveKeepsGoalParkedUntilDeliver(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()

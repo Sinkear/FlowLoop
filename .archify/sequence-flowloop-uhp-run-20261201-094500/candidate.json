@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "flowloop 起 run → HarnessRouter：HTTP/SSE 与响应回收",
+    "locale": "zh-CN",
+    "output": ".archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.html",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "flow",
+      "type": "backend",
+      "label": "flowloop 执行器",
+      "sublabel": "uhpbackend · HTTP/SSE",
+      "icon": "backend"
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "flowloop 状态库",
+      "sublabel": "run · event · result",
+      "icon": "database"
+    },
+    {
+      "id": "hr",
+      "type": "backend",
+      "label": "HarnessRouter 网关",
+      "sublabel": "UHP API · 响应存储",
+      "icon": "cloud"
+    },
+    {
+      "id": "runner",
+      "type": "cloud",
+      "label": "Harness Runner",
+      "sublabel": "沙箱 · agent · workspace",
+      "icon": "active"
+    }
+  ],
+  "segments": [
+    { "from": 150, "to": 370, "label": "① 起 run：HTTP + SSE" },
+    { "from": 380, "to": 620, "label": "② 执行：SSE 状态流" },
+    { "from": 630, "to": 890, "label": "③ 终态 + 文件回收" },
+    { "from": 900, "to": 1110, "label": "④ 异常：GET 对账" }
+  ],
+  "messages": [
+    {
+      "from": "flow",
+      "to": "hr",
+      "y": 170,
+      "label": "POST /v1/responses (stream:true)",
+      "variant": "emphasis",
+      "note": "幂等键=runID；metadata.harness_id；首轮无 previous_response_id"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 240,
+      "label": "200 text/event-stream",
+      "variant": "return",
+      "note": "同一 HTTP 连接：请求只上行一次，之后服务器单向推送"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 300,
+      "label": "SSE response.created：resp_id + session_id",
+      "variant": "emphasis",
+      "note": "落库锚点：断线 / 重启后靠它回读"
+    },
+    {
+      "from": "flow",
+      "to": "store",
+      "y": 360,
+      "label": "persist 锚点 + running",
+      "variant": "dashed"
+    },
+    {
+      "from": "hr",
+      "to": "runner",
+      "y": 400,
+      "label": "启动 harness / 沙箱",
+      "variant": "emphasis"
+    },
+    {
+      "from": "runner",
+      "to": "hr",
+      "y": 440,
+      "label": "in_progress",
+      "variant": "return"
+    },
+    {
+      "from": "runner",
+      "to": "hr",
+      "y": 480,
+      "label": "events：item / text.delta / tool_call",
+      "variant": "dashed",
+      "note": "sequence_number 严格 +1；事件是增量"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 540,
+      "label": "转发 SSE（HTTP 响应体）",
+      "variant": "emphasis",
+      "note": "持续推送；keep-alive 注释 ≤30s"
+    },
+    {
+      "from": "flow",
+      "to": "store",
+      "y": 600,
+      "label": "append 事件 + seq + 进度",
+      "variant": "dashed"
+    },
+    {
+      "from": "runner",
+      "to": "hr",
+      "y": 640,
+      "label": "终态：completed / failed / incomplete",
+      "variant": "emphasis"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 680,
+      "label": "SSE response.completed：完整 response",
+      "variant": "emphasis",
+      "note": "终态事件带完整对象；以它为准，不拼 delta"
+    },
+    {
+      "from": "flow",
+      "to": "store",
+      "y": 740,
+      "label": "落终态 + usage + Output",
+      "variant": "emphasis"
+    },
+    {
+      "from": "flow",
+      "to": "hr",
+      "y": 790,
+      "label": "GET /v1/sessions/{id}/files/archive",
+      "variant": "default",
+      "note": "工作产物不在 response 里"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 840,
+      "label": "archive（workspace 文件）",
+      "variant": "return"
+    },
+    {
+      "from": "flow",
+      "to": "store",
+      "y": 875,
+      "label": "存产物引用 / diff",
+      "variant": "dashed"
+    },
+    {
+      "from": "flow",
+      "to": "hr",
+      "y": 915,
+      "label": "GET /v1/responses/{id}",
+      "variant": "dashed",
+      "note": "主路径已结束；此段替代终态前断线 / 重启 / seq 跳号"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 975,
+      "label": "response：in_progress 或终态",
+      "variant": "return"
+    },
+    {
+      "from": "flow",
+      "to": "store",
+      "y": 1015,
+      "label": "对账：补事件 / 落终态",
+      "variant": "dashed"
+    },
+    {
+      "from": "flow",
+      "to": "hr",
+      "y": 1055,
+      "label": "poll GET（退避 1s→2s→5s）",
+      "variant": "default"
+    },
+    {
+      "from": "hr",
+      "to": "flow",
+      "y": 1095,
+      "label": "终态 response",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    { "participant": "flow", "from": 165, "to": 370, "type": "backend" },
+    { "participant": "hr", "from": 165, "to": 370, "type": "backend" },
+    { "participant": "store", "from": 350, "to": 365, "type": "database" },
+    { "participant": "hr", "from": 395, "to": 745, "type": "backend" },
+    { "participant": "runner", "from": 395, "to": 645, "type": "cloud" },
+    { "participant": "flow", "from": 535, "to": 605, "type": "backend" },
+    { "participant": "store", "from": 595, "to": 605, "type": "database" },
+    { "participant": "flow", "from": 675, "to": 745, "type": "backend" },
+    { "participant": "store", "from": 735, "to": 745, "type": "database" },
+    { "participant": "flow", "from": 785, "to": 880, "type": "backend" },
+    { "participant": "hr", "from": 785, "to": 845, "type": "backend" },
+    { "participant": "store", "from": 870, "to": 880, "type": "database" },
+    { "participant": "flow", "from": 910, "to": 1100, "type": "backend" },
+    { "participant": "hr", "from": 910, "to": 1080, "type": "backend" },
+    { "participant": "store", "from": 1010, "to": 1020, "type": "database" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "HTTP 与 SSE 的分工",
+      "items": [
+        "POST /v1/responses 是普通 HTTP；200 后响应体变成 text/event-stream",
+        "SSE 只下行：请求已发完，事件单向 server→client",
+        "cancel / answer / files 都另开 HTTP 请求，不能塞进这条流",
+        "keep-alive 注释 ≤30s；客户端用 inactivity 超时，不设总超时"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "状态怎么映射",
+      "items": [
+        "in_progress → running；completed → completed",
+        "incomplete + input_required → awaiting_input（需新增状态）",
+        "incomplete + max_steps / timeout → aborted",
+        "failed + status=cancelled → cancelled；其余 failed → failed"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "响应怎么保证拿到",
+      "items": [
+        "SSE 增量只做 UI；终态 response 才是权威",
+        "resp_id 先落库；断线 / 重启 GET /responses/{id} 回读",
+        "seq 跳号或长时间无事件 → GET 对账 + 退避轮询",
+        "长任务用 background:true 先拿 id，再 GET / events 跟随，避免重试阻塞"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "取消、提问与 resume",
+      "items": [
+        "取消：POST /responses/{id}/cancel；终态 failed + status=cancelled",
+        "提问：incomplete + input_request；答案用 previous_response_id + input_response 新开 turn",
+        "resume：interrupted + resume item；effects_may_repeat，副作用必须幂等"
+      ]
+    }
+  ]
+}

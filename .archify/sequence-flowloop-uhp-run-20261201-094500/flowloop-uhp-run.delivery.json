@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "47e4b3f8-293b-45fd-87f7-00b95b5c603e",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/candidate.json",
+  "output": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.html",
+  "specification": {
+    "sha256": "8faafeb0f0a49715a0ca5aad89cefbbabacac0d20c26535e1614f3005adc6f8a",
+    "bytes": 7513
+  },
+  "artifact": {
+    "sha256": "ed998b6d63b883bfa2125db9ab739b2e6566dea4eca14d14eab4809ba565228d",
+    "bytes": 826602
+  }
+}

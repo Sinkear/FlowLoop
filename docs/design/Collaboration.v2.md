@@ -107,6 +107,8 @@ Goal Coordinator ──► DB Transaction
 
 # 6. Verifier 机制
 
+> **2026-11 现状修订**：默认“机器当 Verifier”（域验证命令）已随编译 checks 子系统退役；Verifier 只剩可选 agent 模式（`verifier_id` + `verify_sub_goal`），不做域测试命令执行。下文机器验证段落属于设计史。
+
 - Sub-goal 三角色：Assignee（做）/ Verifier（验）/ Goal Owner（集成 + Final Verify）。**Assignee ≠ Verifier**
 - **Verifier 分层——默认机器当 Verifier**：
   - 默认：sub-goal run 结束 → 域验证命令跑在 sub-goal workspace → 通过 = Verified → Change Ready；失败 = 机器验证失败
@@ -146,7 +148,7 @@ Goal Coordinator ──► DB Transaction
 Review 是 goal 的一个状态，approve / reject 是这个状态的两个**退出动作**——不是 agent 间的协作行为，不进入四原语体系（Comment/Consult/Handoff/Sub-goal）。Reject 是人对 goal 状态的裁决，语义上与 Handoff（所有权转移）严格区分：owner 进 review 时从未丢失所有权，只是被暂停；reject = 解除暂停 + 带理由重做，**不是所有权转移**。
 
 - **进入**：见 §6 末段收紧后的门槛（gate 命中 / handoff 循环 ≥8）。squad goal 进 review 时拉 reviewer run（§7 表格）；solo goal 直接人审。
-- **退出动作 approve**：record gate_decision(approve) → publish `goal:approved` → daemon 跑 deliver（merge + re-verify + push）→ MarkDelivered。owner 不重唤醒（任务到此终态）。
+- **退出动作 approve**：record gate_decision(approve) → publish `goal:approved` → daemon 跑 deliver（merge + push）→ MarkDelivered。owner 不重唤醒（任务到此终态）。
 - **退出动作 reject**：record gate_decision(reject) + 驳回理由 → goal `review → active` + `human_iterations++` + 清 `review_request` → **enqueue owner successor run**。reject 不是 handoff，因此：
   - **不写 `goal.handoff_note`**（handoff_note 是交接专用字段；reject 复用它会导致"驳回被当交接"的语义错位 + 与真实 handoff 互相覆盖丢理由）。reject 理由走**独立的 reject wake 路径**。
   - **不注入 "Previous owner's last report" 标签**（那是跨 agent 交接的记忆载体；reject 场景 owner 就是上轮那个 owner，不是"上一任"）。

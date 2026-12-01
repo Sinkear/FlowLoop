@@ -24,12 +24,11 @@ W-RSI（Workflow-level Recursive Self-Improvement）把 flowloop 的一次 goal 
 | 表 | 作用 |
 | --- | --- |
 | `training_session` | 一次训练会话，与 goal 一对一；状态机 `waiting → analyzing → ready / failed / skipped`；冗余 `node_count / critical_path_ms / parallel_speedup / finding_count` 供列表直读 |
-| `workflow_edge` | **预留表**：当前 Go 代码没有任何读/写路径（`rg workflow_edge` 只命中 schema/设计文档），DAG 边在读取时由 `sub_goal.depends_on` 与 run/verification_result/consult_request/change 实体现场装配；表内 `source` 列（explicit/inferred）是设计预留，不代表落库事实 |
 | `rsi_report` | 最新一轮分析的指标 `metrics_json`、基线 `baseline_json`、冻结图 `workflow_json` 与中文叙述（每次分析重建） |
 | `rsi_finding` | 规则发现：类别、严重度、置信度（L1/L2/L3）、证据、建议、确认状态（最新一轮） |
 | `rsi_round` | **优化轮次账本**（洞察面板数据源）：每次分析追加一行——`round_no` 按 **domain** 递增、`trigger`（terminal/manual_retry）、冻结 metrics/baseline/findings、与同 domain 上一条账本的 `delta_json`；趋势数据由它逐行派生 |
 
-- `sub_goal` 新增 `depends_on`（JSON 数组，leader 分派时声明；只存声明，不落 `workflow_edge`）；`sub_goal.id` 即图节点键 `sg:<sub_goal_id>`。
+- `sub_goal` 新增 `depends_on`（JSON 数组，leader 分派时声明；只存声明，DAG 边读取时现场装配）；`sub_goal.id` 即图节点键 `sg:<sub_goal_id>`。v2 的 `workflow_edge` 预留表零读写路径，已删除并加 `DROP TABLE IF EXISTS` 迁移。
 - `trace_span` 已在 v2 退役（迁移时 `DROP TABLE IF EXISTS`）；重试/人工等待改用实体级事实（`run.attempt`、`verification_result`、`gate_decision`）。
 
 图节点键（代码实际生成）：`goal`（根）｜`sg:<sub_goal_id>`（执行节点）｜`v:<sub_goal_id>`（验证节点，注意不是 `verify:`）｜`review:<run_id>`｜`consult:<run_id>`｜`chg:<change_id>`（集成节点）。

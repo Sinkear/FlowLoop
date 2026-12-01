@@ -428,11 +428,11 @@ CREATE TABLE IF NOT EXISTS sub_goal (
     title             TEXT NOT NULL,
     description       TEXT NOT NULL DEFAULT '',
     assignee_id       TEXT NOT NULL,               -- the agent executing this work item
-    verifier_id       TEXT NOT NULL DEFAULT '',    -- '' = machine (domain verify commands); else agent id
+    verifier_id       TEXT NOT NULL DEFAULT '',    -- '' = no verifier (domain verify commands are retired); else agent id
     status            TEXT NOT NULL DEFAULT 'running', -- running|verifying|verified|rejected|cancelled|failed（pending/done 保留在枚举注释但无写入路径：CreateSubGoal 直接 running，run 完成即 verifying/verified）
     execution_attempt INTEGER NOT NULL DEFAULT 0,
     quality_iteration INTEGER NOT NULL DEFAULT 0,
-    depends_on        TEXT NOT NULL DEFAULT '[]', -- JSON array of sub_goal ids declared by the leader; '' edges are inferred at read time (workflow_edge)
+    depends_on        TEXT NOT NULL DEFAULT '[]', -- JSON array of sub_goal ids declared by the leader; ad-hoc edges are inferred read-time from runs/goals (no workflow_edge table)
     dispatch_comment_id TEXT NOT NULL DEFAULT '', -- the leader's dispatch comment for THIS work item ('' on legacy rows): a run born LATER (wakeDependentsTx, after the deps verify) carries it as run.trigger_comment_id, so the assignee's report still threads to the dispatch even when the first run was gated
     team_squad_id     TEXT NOT NULL DEFAULT '',  -- Phase B (§11.5): the squad whose roster/playbook this work item's runs are briefed with; '' = fall back to the goal's own squad (legacy/infer semantics unchanged)
     created_at        TEXT NOT NULL
@@ -466,16 +466,16 @@ CREATE TABLE IF NOT EXISTS change_revision (
 CREATE INDEX IF NOT EXISTS idx_change_revision_change ON change_revision(change_id, seq);
 
 -- verification_result: one verification round of a sub-goal (v2 model,
--- 决策 6-5). Verifier runs produce verdicts via the structured tool; machine
--- verification (verifier_id='') records one row per run-end check. Rounds ≠
--- run.attempt (verifier runs retry their own machine failures separately).
+-- 决策 6-5). Verifier runs produce verdicts via the structured tool
+-- (verify_sub_goal). Machine rounds (verifier_run_id='') now only record
+-- structural platform decisions (blueprint node/gate/router); the old
+-- domain-check machine gate was retired with the compiled-checks subsystem,
+-- so no run-end domain verification rows are written. Rounds ≠ run.attempt
+-- (verifier runs retry their own machine failures separately).
 --
--- verify_ms / machine_run_id (issue #13, D2): the machine gate runs inside the
--- daemon on the owner run's window, so a machine round has no separable
--- verification time — the workflow graph reports "measured" vs "unmeasured"
--- rounds instead of a hard 0%. verify_ms is the pre-wired timing slot (0 = not
--- timed; filled by the phase-2 timing kernel, and the graph counts it as
--- measured once > 0) and machine_run_id names the run the gate judged.
+-- verify_ms / machine_run_id (issue #13, D2): legacy and structural machine
+-- rounds keep the timing slot and the judged run id. verify_ms=0 means not
+-- timed; the workflow graph reports such rounds as "unmeasured".
 -- verifier_run_id='' REMAINS the only machine-round marker.
 CREATE TABLE IF NOT EXISTS verification_result (
     id              TEXT PRIMARY KEY,
@@ -799,28 +799,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_training_session_goal ON training_session(
 CREATE INDEX IF NOT EXISTS idx_training_session_status ON training_session(status, started_at);
 -- Phase C: review aggregation by workflow / squad (the design's "复盘不是独立的家"
 -- lenses). Old rows keep '' so they never leak into an owner's list by accident.
-
--- workflow_edge: edges of the orchestration graph, stored separately from
--- nodes so the graph never duplicates execution state. Nodes are assembled
--- read-time from goal/sub_goal/run/verification_result/consult_request/change.
--- Node keys: goal | sg:<sub_goal_id> | verify:<sub_goal_id> | review:<run_id>
--- | consult:<run_id> | chg:<change_id>. kind: created|depends_on|seq|
--- verified_by|consult|integrated. source: explicit (declared dependency or
--- structural by construction) | inferred (time-order heuristic) — inferred
--- edges are dashed in the UI and only ever support L1 findings.
-CREATE TABLE IF NOT EXISTS workflow_edge (
-    id         TEXT PRIMARY KEY,
-    goal_id    TEXT NOT NULL REFERENCES goal(id),
-    from_node  TEXT NOT NULL,          -- node key: goal | run:<id> | sg:<id> | verify:<id> | change:<id>
-    to_node    TEXT NOT NULL,
-    kind       TEXT NOT NULL,
-    source     TEXT NOT NULL DEFAULT 'inferred',  -- explicit|inferred
-    confidence TEXT NOT NULL DEFAULT 'L1',
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_workflow_edge_goal ON workflow_edge(goal_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_workflow_edge_from ON workflow_edge(from_node);
-CREATE INDEX IF NOT EXISTS idx_workflow_edge_to ON workflow_edge(to_node);
 
 -- rsi_report: exactly one analysis output per session. metrics_json and
 -- baseline_json are objects the API decodes before returning.

@@ -55,14 +55,14 @@ The version chain is the audit trail: `v1 → v2 → v3` is diffable, immutable 
 
 A self-iterating graph still has to ship code. The layer underneath turns a goal into work: a **goal** owns the state, a **run** is one agent's attempt in an isolated worktree, and the platform — not the agent — decides whether the goal is done.
 
-It automates the pipeline: queueing, dispatch, retries, worktree setup, completion bookkeeping, review routing, post-approval merge/re-verify/push, and notifications. It deliberately leaves the decisions to you: the **HITL/HOOTL** choice, review approval, graph-patch adoption, version publishing, and starting the next RSI round.
+It automates the pipeline: queueing, dispatch, retries, worktree setup, completion bookkeeping, review routing, post-approval merge/push, and notifications. It deliberately leaves the decisions to you: the **HITL/HOOTL** choice, review approval, graph-patch adoption, version publishing, and starting the next RSI round.
 
 > FlowLoop does **not** promise a fully autonomous software team. The graph proposes; you review, sign and publish.
 
 ### Three places you decide
 
 - **Before work** — write the brief and choose **HITL** (default: a finished goal parks at `review`) or **HOOTL** (finish directly; meant for scratch or work that does not need a merge).
-- **At the review gate** — **approve** emits `goal:approved` and triggers merge --no-ff, re-verify and push; **reject/redirect** sends the goal back to its owner with the reason.
+- **At the review gate** — **approve** emits `goal:approved` and triggers merge --no-ff and push; **reject/redirect** sends the goal back to its owner with the reason.
 - **At the version gate** — graph patches stay `pending` until a human supplies `decided_by`; V1–V6 rerun, a human publishes `vN+1`, and the next goal pins it. A human also starts the next RSI round. `rsi.max_auto_rounds` only caps automatic drafting.
 
 ## 🌟 Highlights
@@ -71,7 +71,7 @@ It automates the pipeline: queueing, dispatch, retries, worktree setup, completi
 - **A version chain, not a prompt pile** — Blueprint versions are immutable, diffable and rollbackable. Seven metrics make each round A/B-testable, and the version chain is the checkpoint.
 - **Evidence from the run, not guesswork** — nodes, edges, critical path, parallelism, retries, rework, consults and human-wait time are recorded as facts; nine finding types are derived from the graph.
 - **Durable state, isolated execution** — goals, runs, sub-goals and changes live in SQLite; every run gets its own worktree under `$FLOWLOOP_HOME/runs/<runID>`. Restart the daemon without losing the loop.
-- **A real review gate** — HITL goals stop at `review` for your decision. After approval the platform merges, re-verifies and pushes. HOOTL skips the gate; repo-backed HOOTL goals are **not** auto-merged, so the branch stays for you.
+- **A real review gate** — HITL goals stop at `review` for your decision. After approval the platform merges and pushes. HOOTL skips the gate; repo-backed HOOTL goals are **not** auto-merged, so the branch stays for you.
 - **Sub-goals + Changes** — the owner splits work into sub-goals with their own assignee and worktree. Completed sub-goals produce **Changes** with revisions; the owner integrates them, and conflicts wake the assignee to rework.
 - **Collaboration without a shared chat room** — Comment / Consult / Handoff / Sub-goal, exposed through the `flowloop` CLI. The per-run token is the only identity and owner permissions are enforced server-side.
 - **Your agent stack + a console** — ACP / JSONL / JSON-RPC over stdio / ws / tcp, extra MCP servers, GitHub/GitCode/cron/Feishu triggers, remote skill sync, live timeline, sub-goal/change/verification panels and per-agent chat.
@@ -186,7 +186,7 @@ Agents coordinate exclusively through the `flowloop` CLI (a shim of the daemon b
              ┌───────────────┬─────────────────────────────┐
              ▼               ▼
    completion record /   review gate → deliver
-   optional verifier     (human approve → merge + re-verify + push)
+   optional verifier     (human approve → merge + push)
 ```
 
 - **Event ≠ truth** — the bus is a wakeup hint; every transition is a conditional DB transaction, idempotent under replay.

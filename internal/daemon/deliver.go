@@ -16,9 +16,16 @@ import (
 
 // deliver — the deterministic merge step (DESIGN.md §7). After the human
 // approves the checkpoint, the platform merges the goal branch into the
-// domain's default branch, re-verifies the merged state, pushes, and closes
-// via MarkDelivered. The merge is a PLATFORM action, never an agent run —
-// the worker must not verify its own work (invariant 9).
+// domain's default branch, pushes, and closes via MarkDelivered. The merge is
+// a PLATFORM action, never an agent run — the worker must not verify its own
+// work (invariant 9).
+//
+// There is NO post-merge re-verification: the old domain acceptance-policy
+// verification was retired (machine_dispatch.go; the goal-level HITL/HOOTL
+// checkpoint is the acceptance authority). After the push, the only remaining
+// work is record-only: commits are attributed to Blueprint-Node trailers for
+// BUG-4 plan-vs-actual accounting, and that failure never blocks a pushed
+// delivery.
 //
 // Idempotency (decision 2-9): if the goal branch is already an ancestor of
 // origin/default (crash mid-deliver), the merge is skipped and only the push

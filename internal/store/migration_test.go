@@ -79,3 +79,56 @@ func TestBlueprintOwnershipMigrationRebuildsLegacyTable(t *testing.T) {
 		t.Fatal("same name in the same squad must still be rejected")
 	}
 }
+
+// workflow_edge was a v2 reserved table with no Go read/write path. The
+// migration drops it from existing DBs; a second Open must stay clean because
+// the daemon opens the same file on every boot.
+func TestWorkflowEdgeDropMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{
+		`CREATE TABLE workflow_edge (
+			id         TEXT PRIMARY KEY,
+			goal_id    TEXT NOT NULL,
+			from_node  TEXT NOT NULL,
+			to_node    TEXT NOT NULL,
+			kind       TEXT NOT NULL,
+			source     TEXT NOT NULL DEFAULT 'inferred',
+			confidence TEXT NOT NULL DEFAULT 'L1',
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX idx_workflow_edge_goal ON workflow_edge(goal_id, created_at)`,
+		`INSERT INTO workflow_edge (id,goal_id,from_node,to_node,kind,created_at)
+		 VALUES ('we1','g','goal','run:r1','seq','2026-01-01T00:00:00Z')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("seed legacy db: %v", err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatalf("Open #%d: %v", i+1, err)
+		}
+		var n int
+		if err := s.DB().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='workflow_edge'`).Scan(&n); err != nil {
+			s.Close()
+			t.Fatalf("Open #%d: query sqlite_master: %v", i+1, err)
+		}
+		if n != 0 {
+			s.Close()
+			t.Fatalf("Open #%d: workflow_edge still exists", i+1)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatalf("Open #%d: close: %v", i+1, err)
+		}
+	}
+}

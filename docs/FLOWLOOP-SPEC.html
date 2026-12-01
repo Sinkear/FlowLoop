@@ -383,7 +383,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   <tbody>
     <tr><td><code>flowloop-daemon</code></td><td>HTTP/WS 控制面；持有 SQLite；跑调度、仲裁、交付、守卫、探针与恢复循环。</td><td>全部状态的唯一权威。</td></tr>
     <tr><td><code>internal/service</code></td><td>领域规则与事务边界：goal/run/sub-goal/change/review 的状态转换都在这里。</td><td>业务规则权威（代码注释指向 DESIGN.md）。</td></tr>
-    <tr><td><code>internal/store</code></td><td>单文件 SQLite（WAL）；<code>schema.sql</code> 42 张表 + 启动期增量迁移。</td><td>持久化权威。</td></tr>
+    <tr><td><code>internal/store</code></td><td>单文件 SQLite（WAL）；<code>schema.sql</code> 44 张表 + 启动期增量迁移。</td><td>持久化权威。</td></tr>
     <tr><td><code>internal/daemon</code></td><td>调度 tick、机器派发、deliver、verify/gate sweeper、watchdog、worktree 生命周期。</td><td>运行时编排权威。</td></tr>
     <tr><td><code>internal/server</code> + <code>internal/link</code></td><td>HTTP/WS 路由、鉴权；机器侧 JSON-RPC 协议常量与参数类型。</td><td>接口边界。</td></tr>
     <tr><td><code>cmd/flowloop-cli</code></td><td>agent 协作工具（comment / subgoal / change / env-change）+ 机器侧 <code>connect</code> worker + ACP 执行器。</td><td>执行面。</td></tr>
@@ -561,7 +561,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th>路径</th><th>内容</th><th>升级必须保留</th></tr></thead>
   <tbody>
-    <tr><td><code>$FLOWLOOP_HOME/flowloop.db</code>（+ <code>-wal</code>/<code>-shm</code>）</td><td>42 张表：域、goal、run、协作、调度、蓝图、RSI、设置。</td><td><span class="pill p-ok">必须</span></td></tr>
+    <tr><td><code>$FLOWLOOP_HOME/flowloop.db</code>（+ <code>-wal</code>/<code>-shm</code>）</td><td>44 张表：域、goal、run、协作、调度、蓝图、RSI、设置。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>runs/repos/&lt;domainID&gt;/</code></td><td>每域的共享 bare 仓（机器推送的 <code>flowloop/*</code> 分支在此汇合）。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>runs/scratch/&lt;domain&gt;/goals/&lt;goalID&gt;/</code></td><td>scratch 项目的产物目录（不依赖 git）。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>runs/skills/&lt;skillID&gt;/</code></td><td>技能包与解压内容。</td><td><span class="pill p-ok">必须</span></td></tr>
@@ -570,15 +570,15 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   </tbody>
 </table>
 
-<p><b>表分组</b>（共 42 张）：</p>
+<p><b>表分组</b>（共 44 张）：</p>
 <table>
   <thead><tr><th>组</th><th>表</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td>核心域（10）</td><td>domain、goal、run、sub_goal、change、change_revision、verification_result、gate_decision、handoff_event、consult_request</td><td>状态机与仲裁的权威表；<code>run.reconciled_at</code> 是仲裁边界。</td></tr>
-    <tr><td>会话与审计（3）</td><td>comment、chat_message、activity_log</td><td>评论是协作入口；chat_message 属于 run；activity_log 只追加。</td></tr>
+    <tr><td>核心域（11）</td><td>domain、goal、run、sub_goal、change、change_revision、verification_result、gate_decision、handoff_event、consult_request、mention_intent</td><td>状态机与仲裁的权威表；<code>run.reconciled_at</code> 是仲裁边界。</td></tr>
+    <tr><td>会话与审计（4）</td><td>comment、chat_message、chat_conversation、activity_log</td><td>评论是协作入口；chat_message 属于 run；activity_log 只追加。</td></tr>
     <tr><td>组织与执行（8）</td><td>machine、runtime、agent、agent_pin、skill、squad、squad_member、squad_role</td><td>runtime 记录每台机器探测出的 CLI 启动规格；本地 transport 字段已退役。</td></tr>
-    <tr><td>调度与蓝图（12）</td><td>schedule、schedule_run、blueprint、blueprint_version、blueprint_node、blueprint_proposal、infer_shape、workflow_edge、blueprint_write、hook、hook_binding、hook_run</td><td>蓝图版本不可变；<code>blueprint_node</code> 是每 goal 的施工账本。</td></tr>
-    <tr><td>集成与平台（5）</td><td>connection、webhook_delivery、team_import、env_change、app_settings</td><td>connection 是 squad↔repo 绑定；app_settings 存平台参数与凭据。</td></tr>
+    <tr><td>调度与蓝图（11）</td><td>schedule、schedule_run、blueprint、blueprint_version、blueprint_node、blueprint_proposal、infer_shape、blueprint_write、hook、hook_binding、hook_run</td><td>蓝图版本不可变；<code>blueprint_node</code> 是每 goal 的施工账本。</td></tr>
+    <tr><td>集成与平台（6）</td><td>connection、webhook_delivery、project_squad、team_import、env_change、app_settings</td><td>connection 是 squad↔repo 绑定；app_settings 存平台参数与凭据。</td></tr>
     <tr><td>训练与 RSI（4）</td><td>training_session、rsi_report、rsi_finding、rsi_round</td><td>goal 终态触发一次训练会话与报告。</td></tr>
   </tbody>
 </table>

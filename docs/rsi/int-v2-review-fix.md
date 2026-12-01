@@ -383,3 +383,12 @@
 - **做得好的**：问题发现是真的（P1/P2/P3/P-A/P-B/#14 都能在代码或复现里找到对应物）；有自我修正（analysis-r3 主动承认 #13/#14/#15）；工程闭环意识（提案→实现→基准→报告→约定，留下 playbook 与轮次产物）。
 - **做得差的**：用坏尺子量自己（CP 算错、seq 进 CP、`lost_parallelism` 恒假）；测试只保形状（E2E 断言 speedup≥1）；报告先有结论再找数据（脚本硬编码、API 挂了也 exit 0）；修复宣传大于证据（link 只改测试、P2 把「消音」叫「修复」、P-B 把设计问题叫代码 bug）；文档漂移；自迭代没有独立验收（同一套系统既提方案、又实现、又打分）。
 - 评级见 §1.3。
+---
+
+## 后续修订（2026-12-01）
+
+本文是 2026-11-30 的时点记录，以下遗留项已在后续 PR 收口：
+
+- **`workflow_edge` 死表（遗留 #7 / 附录 C 单一真相）**：已从 `internal/store/schema.sql` 删除（含 3 个索引），并在启动迁移中加入 `DROP TABLE IF EXISTS workflow_edge`；新增 `TestWorkflowEdgeDropMigration` 覆盖旧库删表与重复 Open 幂等。DAG 边继续由 `sub_goal.depends_on` + 实体读时装配，不引入第二份边真相。`docs/RSI.md`、`docs/BLUEPRINT-PROPOSAL.md`、`docs/FLOWLOOP-SPEC.html` 已同步（SPEC 表数由 42 修正为 44；旧 schema 实际 45 张，SPEC 漏列 `mention_intent`/`chat_conversation`/`project_squad`）。
+- **交付文档领先代码**：`deliver.go` 从未在本分支做合并后复验——原复验块与 `internal/daemon/verify.go`/`gate.go`/`scratch_gate.go` 已在 `904b05a` 随本地执行栈删除。README、README.zh、DESIGN §7、Collaboration.v2、site messages、Web 审批文案与代码注释中的「复验 / re-verify」已全部移除，统一为 `merge + push`；域验收策略执行器退役，验收权威是 goal 级 HITL/HOOTL 卡点。
+- **CI 覆盖**：`.github/workflows/ci.yml` 的测试步骤改为 `go test ./...`，`internal/service` 不再落在测试范围外。

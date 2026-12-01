@@ -159,6 +159,12 @@ func Open(path string) (*Store, error) {
 		// Insight panel (2026-11-08): the optimization-round ledger replaces
 		// the never-written v1 snapshot table — trend data derives from rounds.
 		`DROP TABLE IF EXISTS rsi_metric_snapshot`,
+		// workflow_edge was a v2 reserved table with no Go read or write path;
+		// the graph's edges are assembled read-time from goal/sub_goal/run
+		// rows, so the empty table is dropped instead of kept as a second,
+		// unreachable source of edge truth. One-way: remove this statement if
+		// the table is ever reintroduced, or every boot will drop it.
+		`DROP TABLE IF EXISTS workflow_edge`,
 		`CREATE TABLE IF NOT EXISTS rsi_round (
 		    id               TEXT PRIMARY KEY,
 		    session_id       TEXT NOT NULL REFERENCES training_session(id),

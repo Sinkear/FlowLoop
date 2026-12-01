@@ -76,7 +76,7 @@
       "machine": { "title": "flowloop connect", "sub": "machine sidecar", "note": "pulls work · spawns CLI" },
       "runtime": "runtime.Open · acp / jsonl / jsonrpc · stdio / ws / tcp",
       "cli": { "title": "Agent CLI", "sub": "subprocess", "note": "ACP frames relayed unparsed" },
-      "deliver": "verify · human gate → merge + re-verify + push"
+      "deliver": "verify · human gate → merge + push"
     },
     "quickstartTitle": "Quick start",
     "prereq": "Prerequisites: Go 1.26+, Node.js 20+, npm 10+, Git, and an ACP-capable agent CLI.",
@@ -227,7 +227,7 @@
               "name": "Gates",
               "desc": "Human checkpoints: HITL review on a goal, gate nodes in a Blueprint.",
               "chips": ["hitl", "blueprint gate", "human"],
-              "example": "# HITL: goal parks at review\n# approve → goal:approved → merge + re-verify + push"
+              "example": "# HITL: goal parks at review\n# approve → goal:approved → merge + push"
             },
             {
               "name": "Mention",

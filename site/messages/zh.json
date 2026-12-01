@@ -227,7 +227,7 @@
               "name": "Gates",
               "desc": "人工卡点：goal 的 HITL 评审、蓝图的 gate 节点。",
               "chips": ["hitl", "blueprint gate", "human"],
-              "example": "# HITL: goal 停在 review\n# 批准 → goal:approved → 合并 + 复验 + 推送"
+              "example": "# HITL: goal 停在 review\n# 批准 → goal:approved → 合并 + 推送"
             },
             {
               "name": "Mention",

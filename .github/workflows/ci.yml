@@ -25,8 +25,12 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./internal/... ./cmd/...
-      - name: Test (stable packages)
-        run: go test ./cmd/... ./internal/server/... ./internal/issue/... ./internal/daemon/...
+      - name: Test
+        # The CDN drift guard is an external-network check (it skips when the
+        # CDN is unreachable but fails on real drift); keep CI deterministic.
+        run: go test ./...
+        env:
+          FLOWLOOP_SKIP_CDN_DRIFT: "1"
 
   web:
     name: Web typecheck & build

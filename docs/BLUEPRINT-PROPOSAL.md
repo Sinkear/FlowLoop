@@ -263,8 +263,8 @@ CREATE TABLE IF NOT EXISTS blueprint_node (
 CREATE INDEX IF NOT EXISTS idx_blueprint_node_goal ON blueprint_node(goal_id, created_at);
 ```
 
-- **workflow_edge 预留表维持原样**（零读写路径）：规范边活在 blueprint_version.content 里，执行边仍由读时装配——不制造第二份边真相。
-- 表数量克制：3 张新表 + 1 列。schema.sql:582-602 的 workflow_edge 与本提案不冲突（它将来若启用，服务于显式边缓存，不在本提案范围）。
+- **workflow_edge 预留表已删除**（零读写路径；删除 + `DROP TABLE IF EXISTS` 迁移）：规范边活在 blueprint_version.content 里，执行边仍由读时装配——不制造第二份边真相。
+- 表数量克制：3 张新表 + 1 列。已删除零读写的 workflow_edge；本提案不新增边表（将来若需要显式边缓存，另立提案）。
 
 ---
 
@@ -748,7 +748,7 @@ brief 加固块都用固定标题做幂等 marker，重复分析不会重复追�
   webhook 签名基础，删概念会断 goal/verify/RSI 三条主链。精简方向=页面拆
   薄：卡点统计与全局 webhook secret 两个低频管理面板收进折叠（默认收起，
   首屏只剩仓库列表）；编译确认卡/进度流保持原位（那是冻结验收策略的人工闸门）。
-- `workflow_edge` 预留空表维持不动（§5 已声明，零读写路径）。
+- `workflow_edge` 预留空表已删除（§5 已声明；零读写路径，迁移 `DROP TABLE IF EXISTS`）。
 
 ### 13.4 Phase D 边界（不做清单）
 

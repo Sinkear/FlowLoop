@@ -117,7 +117,7 @@ export function GoalActions({ goal }: { goal: Goal }) {
 }
 
 // ReviewPanel is the human checkpoint (DESIGN.md §4): the goal is parked
-// in review — the human decides approve (platform delivers: merge + re-verify
+// in review — the human decides approve (platform delivers: merge + push
 // + push) or reject (back to the agent with the reason as the next scope).
 // The evidence bundle from the last run is shown so the decision is made on
 // facts, not trust.
@@ -151,7 +151,7 @@ export function ReviewPanel({ goal }: { goal: Goal }) {
   const recentComments = (comments ?? []).slice(-4).reverse();
 
   // The deliver step runs ASYNC after approve — the goal stays in review
-  // until merge+re-verify+push finishes (or fails back). Give the human
+  // until merge+push finishes (or fails back). Give the human
   // immediate feedback instead of a dead button (the regression: approving
   // showed no change and got clicked 4 times).
   const resolveOutcome =
@@ -283,14 +283,14 @@ export function ReviewPanel({ goal }: { goal: Goal }) {
             ? "已批准——agent 将继续执行下一步。"
             : scratch
               ? "已批准——按汇报验收，任务完成。"
-              : "已批准——平台正在合入（merge + 复验 + push），完成后此卡自动关闭。"}
+              : "已批准——平台正在合入（merge + push），完成后此卡自动关闭。"}
         </p>
       )}
       {resolveOutcome === "rejected" && (
         <p className="text-sm text-amber-300 font-medium">已驳回——agent 将带你的理由重新执行。</p>
       )}
       {resolveOutcome === "deliver_failed" && (
-        <p className="text-sm text-red-300 font-medium">上次合入失败（冲突/验证红）——可重新批准重试合入，或驳回让 agent 修。</p>
+        <p className="text-sm text-red-300 font-medium">上次合入失败（merge 冲突 / push 失败）——可重新批准重试合入，或驳回让 agent 修。</p>
       )}
       {resolve.isError && (
         <p className="text-sm text-red-400">✗ 决策未生效：{String(resolve.error)}</p>

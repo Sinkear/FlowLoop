@@ -55,14 +55,14 @@
 
 会自迭代的图，最终还是要交付代码。下面这层把 goal 变成工作：**goal** 持有状态，**run** 是 agent 在独立 worktree 里的一次尝试，完成与否由平台判定，而不是 agent 自说自话。
 
-它自动化流水线：入队、派发、重试、worktree、完成记账、评审路由、批准后的合并/复验/推送，以及通知。它把决定留给人：**HITL/HOOTL** 的选择、评审批准、图补丁采纳、版本发布，以及下一轮 RSI。
+它自动化流水线：入队、派发、重试、worktree、完成记账、评审路由、批准后的合并/推送，以及通知。它把决定留给人：**HITL/HOOTL** 的选择、评审批准、图补丁采纳、版本发布，以及下一轮 RSI。
 
 > FlowLoop **不**承诺“无人值守的软件团队”。图负责提案；你负责评审、签字和发布。
 
 ### 三个需要你的位置
 
 - **开工前** — 写清任务说明，选 **HITL**（默认：完成的 goal 停在 `review`）或 **HOOTL**（直接完成；适合 scratch 或不需要合入的工作）。
-- **评审时** — **批准**会发出 `goal:approved`，触发 merge --no-ff、复验和推送；**驳回/改向**会带着理由把 goal 退回 owner。
+- **评审时** — **批准**会发出 `goal:approved`，触发 merge --no-ff 和推送；**驳回/改向**会带着理由把 goal 退回 owner。
 - **版本口** — 图补丁在 `pending` 等人填 `decided_by`；V1–V6 复跑后由人发布 `vN+1`，下一个 goal 钉住它；下一轮 RSI 也由人开启。`rsi.max_auto_rounds` 只限制机器自动起草。
 
 ## 🌟 特性亮点
@@ -71,7 +71,7 @@
 - **版本链，不是 prompt 堆** — Blueprint 版本不可变、可 diff、可回滚；七个指标让每轮可做 A/B，版本链就是 checkpoint。
 - **证据来自执行，不靠猜** — 节点、边、关键路径、并行度、重试、返工、咨询和人工等待都作为事实记录；九类 finding 从图里推导。
 - **状态不随聊天消失，执行彼此隔离** — goal、run、子任务和 change 都存在 SQLite；每次 run 在 `$FLOWLOOP_HOME/runs/<runID>` 下有自己的 worktree。重启 daemon 不会丢掉闭环。
-- **真实的评审卡点** — HITL goal 停在 `review` 等你决定。批准后平台才合并、复验、推送。HOOTL 跳过卡点；仓库型 HOOTL **不会自动合入**，分支留给你。
+- **真实的评审卡点** — HITL goal 停在 `review` 等你决定。批准后平台才合并、推送。HOOTL 跳过卡点；仓库型 HOOTL **不会自动合入**，分支留给你。
 - **子任务 + 变更** — owner 把活拆成有独立执行者和 worktree 的子任务。子任务完成后产出带修订的 **Change**，owner 负责整合；冲突会唤醒执行者返修。
 - **不靠共享聊天室协作** — Comment / Consult / Handoff / Sub-goal，通过 `flowloop` CLI 暴露。per-run token 是唯一身份，owner 权限在服务端强制。
 - **自带 agent 栈 + 控制台** — ACP / JSONL / JSON-RPC × stdio / ws / tcp，可挂额外 MCP server；支持 GitHub/GitCode/cron/飞书触发和远程技能同步；实时时间线、子任务/变更/验证面板、每 agent 的 ACP 聊天。
@@ -186,7 +186,7 @@ agent 只通过 `flowloop` CLI（守护进程二进制的 shim，spawn 时放进
              ┌───────────────┬─────────────────────────────┐
              ▼               ▼
       完成记录 /          评审卡点 → 交付
-      可选 verifier       （人批 → 合并 + 复验 + 推送）
+      可选 verifier       （人批 → 合并 + 推送）
 ```
 
 - **Event ≠ 真相** — 事件总线只是唤醒提示；一切状态转移都是条件化 DB 事务，重放幂等。

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/candidate.json",
+    "sha256": "8faafeb0f0a49715a0ca5aad89cefbbabacac0d20c26535e1614f3005adc6f8a",
+    "bytes": 7513
+  },
+  "artifact": {
+    "path": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.html",
+    "sha256": "ed998b6d63b883bfa2125db9ab739b2e6566dea4eca14d14eab4809ba565228d",
+    "bytes": 826602
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.finalize.json",
+    "summaryReceipt": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.finalize-summary.json",
+    "browserCheckReceipt": "/home/sinkear/developer/agentwork-main/.archify/sequence-flowloop-uhp-run-20261201-094500/flowloop-uhp-run.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.3",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+    "severity": "normal",
+    "summary": "Adds validate --json --with-layout and Atlas directed file imports; fixes Workflow clearance, Sequence WebM pulses, and Code Analysis recovery.",
+    "checkedAt": "2026-12-01T01:45:23.873Z",
+    "source": "network",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.3. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.3. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3026,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}
