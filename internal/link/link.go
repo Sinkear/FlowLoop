@@ -479,8 +479,18 @@ type RunPollResult struct {
 
 // RunClaimedParams is the run.claimed ack (machine → daemon): the machine
 // started executing the dispatched run.
+//
+// SessionID/WorkDir were added for issue #42: the exec opens the ACP session
+// BEFORE acking, so reporting it on the claim lets the daemon persist the
+// resume pointer while the run is still live. Previously the pointer only
+// landed at run.finished — a run killed mid-execution left no session id, so
+// the next attempt could not resume and the UI could not tell a live run from
+// a stuck one. Both fields are optional for old executors (empty = not
+// reported; the daemon keeps the finished-report fallback).
 type RunClaimedParams struct {
-	RunID string `json:"run_id"`
+	RunID     string `json:"run_id"`
+	SessionID string `json:"session_id,omitempty"`
+	WorkDir   string `json:"workdir,omitempty"`
 }
 
 // RunEvent is one uploaded execution event. Kind mirrors the proto.Event

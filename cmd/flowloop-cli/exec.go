@@ -331,7 +331,16 @@ func (e *executor) execute(p link.RunDispatchParams) {
 	// window's "审查中" flip hangs on it). A lost ack is NOT a lost run: the
 	// daemon's 60s pickup timeout cannot tell the two apart, so name the
 	// consequence here (the daemon side logs the same ambiguity).
-	if err := callRPC(e.peer, link.MethodRunClaimed, link.RunClaimedParams{RunID: p.RunID}, nil, 15*time.Second); err != nil {
+	//
+	// The ack carries the session we just opened (issue #42): the daemon
+	// persists it immediately, so the resume pointer exists WHILE the run is
+	// live — not only after run.finished. A run killed mid-turn now leaves a
+	// resumable session and the UI/platform can see the run really started.
+	if err := callRPC(e.peer, link.MethodRunClaimed, link.RunClaimedParams{
+		RunID:     p.RunID,
+		SessionID: sessionID,
+		WorkDir:   workdir,
+	}, nil, 15*time.Second); err != nil {
 		cliLogf("exec: run %s claimed ack failed: %v — the run IS executing here; the daemon may time the dispatch out at 60s or re-serve it (deduped)", p.RunID, err)
 	}
 

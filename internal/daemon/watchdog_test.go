@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -78,9 +79,10 @@ func TestWatchdogIdlePostsCommentAndDoesNotCancel(t *testing.T) {
 	start := time.Now()
 	cancelSent := time.Time{}
 	idleNotified := false
+	sessionNotified := false
 
 	// First tick: should fire idle-notify.
-	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified)
+	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
 	if stop {
 		t.Error("idle tick must not stop the watchdog")
 	}
@@ -118,7 +120,7 @@ func TestWatchdogIdlePostsCommentAndDoesNotCancel(t *testing.T) {
 	}
 
 	// Second tick: must NOT post a second comment (idleNotified guards it).
-	d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified)
+	d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
 	if err := st.DB().QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM comment WHERE goal_id=? AND author_type='system' AND run_id=?`,
 		goalID, runID).Scan(&n); err != nil {
@@ -144,8 +146,9 @@ func TestWatchdogMaxRunDurationCancels(t *testing.T) {
 	start := time.Now().Add(-3 * time.Hour)
 	cancelSent := time.Time{}
 	idleNotified := false
+	sessionNotified := false
 
-	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified)
+	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
 	if stop {
 		t.Error("first max_run_duration tick should not stop (sends cancel, waits grace)")
 	}
@@ -193,8 +196,9 @@ func TestWatchdogTerminalRunStops(t *testing.T) {
 	start := time.Now()
 	cancelSent := time.Time{}
 	idleNotified := false
+	sessionNotified := false
 
-	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified)
+	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
 	if !stop {
 		t.Error("terminal run must stop the watchdog (return true)")
 	}
@@ -214,5 +218,82 @@ func TestWatchdogTerminalRunStops(t *testing.T) {
 	d.machinePendingMu.Unlock()
 	if cancels != 0 {
 		t.Errorf("terminal tick must not enqueue cancel: got %d", cancels)
+	}
+}
+
+// TestIngestRunClaimedPersistsSession: the run.claimed ack carries the ACP
+// session the exec already opened (issue #42), and the daemon must persist it
+// immediately — the resume pointer has to exist while the run is still live,
+// not only in the run.finished report.
+func TestIngestRunClaimedPersistsSession(t *testing.T) {
+	d, st, _, _, runID := seedWatchdogCtx(t)
+
+	if rpcErr := d.IngestRunClaimed(context.Background(), "m1", link.RunClaimedParams{
+		RunID: runID, SessionID: "sess-42", WorkDir: "/work/goal-42",
+	}); rpcErr != nil {
+		t.Fatalf("ingest run.claimed: %s", rpcErr.Message)
+	}
+
+	var sessionID, workdir string
+	if err := st.DB().QueryRowContext(context.Background(),
+		`SELECT COALESCE(session_id,''), COALESCE(workdir,'') FROM run WHERE id=?`, runID).
+		Scan(&sessionID, &workdir); err != nil {
+		t.Fatalf("query run session: %v", err)
+	}
+	if sessionID != "sess-42" {
+		t.Errorf("session_id = %q, want sess-42", sessionID)
+	}
+	if workdir != "/work/goal-42" {
+		t.Errorf("workdir = %q, want /work/goal-42", workdir)
+	}
+}
+
+// TestWatchdogAlertsClaimedRunWithoutSession: a run acked but with NO reported
+// session is stuck before the model turn — the old watchdog stayed silent
+// because it needed an event to call a run idle (issue #42). The session check
+// must post ONE visible system comment and never cancel.
+func TestWatchdogAlertsClaimedRunWithoutSession(t *testing.T) {
+	d, st, goalID, _, runID := seedWatchdogCtx(t)
+	// Keep the activity stamp fresh: only the session warning should fire.
+	d.machineLastEventMu.Lock()
+	d.machineLastEvent[runID] = time.Now()
+	d.machineLastEventMu.Unlock()
+
+	start := time.Now().Add(-3 * time.Minute)
+	cancelSent := time.Time{}
+	idleNotified := false
+	sessionNotified := false
+	stop := d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
+	if stop {
+		t.Fatal("session warning must not stop the watchdog")
+	}
+	if !sessionNotified {
+		t.Fatal("a claim without a reported session must set sessionNotified")
+	}
+	cs := watchdogSystemComments(t, st, goalID, runID)
+	if len(cs) != 1 {
+		t.Fatalf("expected 1 session-warning comment, got %d: %v", len(cs), cs)
+	}
+	if !strings.Contains(cs[0], "no agent session") {
+		t.Errorf("session-warning text changed unexpectedly: %q", cs[0])
+	}
+	if idleNotified {
+		t.Error("the session warning must not burn the idle-notify slot")
+	}
+
+	// The run must still be running: the warning never cancels.
+	var status string
+	if err := st.DB().QueryRowContext(context.Background(),
+		`SELECT status FROM run WHERE id=?`, runID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Errorf("session warning must not cancel: status = %q", status)
+	}
+
+	// Second tick: no duplicate warning.
+	d.machineWatchdogTick(runID, "m1", start, &cancelSent, &idleNotified, &sessionNotified)
+	if cs = watchdogSystemComments(t, st, goalID, runID); len(cs) != 1 {
+		t.Errorf("session warning must fire once, got %d comments", len(cs))
 	}
 }
