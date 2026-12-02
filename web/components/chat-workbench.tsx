@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpRight,
   AtSign,
   Bot,
   Circle,
@@ -15,7 +16,9 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { cn, relTime } from "@/lib/utils";
+import { extractChatLinks, stripChatLinks, type EntityLink } from "@/lib/chat-links";
 import { Button, ConfirmDialog, StopButton } from "@/components/ui";
 import { StewardSetup } from "@/components/steward-setup";
 import { AcpChatClient, ChatEvent, PermissionRequest } from "@/lib/acp";
@@ -30,6 +33,7 @@ import {
   saveChatConversation,
 } from "@/lib/api";
 import { useAgents, useRuntimes } from "@/lib/queries";
+import { getChatSeed, subscribeChatSeed, takeChatSeed } from "@/lib/chat-seed";
 import type { Agent, ChatConversationMeta, Runtime, Skill } from "@/lib/types";
 
 // ── 对话工作台 ───────────────────────────────────────────────
@@ -247,6 +251,8 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   const [mentionIndex, setMentionIndex] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<ConvMeta | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  // 回复耗时的秒表：ACP 首字要等模型，光看「正在回复」会觉得卡住。
+  const [waited, setWaited] = useState(0);
 
   // 技能 chip：跟旧版一致，解释当前参与者的技能（读不到就只显示 id）。
   const [skillMeta, setSkillMeta] = useState<Record<string, Skill>>({});
@@ -429,11 +435,15 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   );
 
   // 首次拿到 agent 列表：没有对话就建一段，参与者默认管家（否则第一个在线 agent）。
+  // 但若这次是被「新建页输入框」带过来的，先不建空对话——交给下面的 seed
+  // 效果去建一段并直接把消息发出去，否则会多出一条空会话。
+  const pendingSeed = useSyncExternalStore(subscribeChatSeed, getChatSeed, () => null);
   useEffect(() => {
     if (!hydrated || !agents.length || index.length) return;
+    if (getChatSeed()) return;
     const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
     createConversation(primary ? [primary.id] : []);
-  }, [hydrated, agents, index.length, createConversation, isOnline]);
+  }, [hydrated, agents, index.length, createConversation, isOnline, pendingSeed]);
 
   // 迁移来的对话没有参与者：补上默认对象。
   useEffect(() => {
@@ -722,7 +732,10 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       if (!text || busyCount) return;
       if (!agents.length) return;
 
-      const online = (a: Agent) => isOnline(a);
+      // 意图消息（来自新建页）：仍然交给管家——创建由模型负责，不走后门。
+      // 但记下类型：管家要是回头问字段，就在会话里给一张「直接填表」的小卡片，
+      // 让用户自己选打字还是填表（2026-12 用户反馈：不要自动弹表单）。
+          const online = (a: Agent) => isOnline(a);
       const mentioned = mentionedAgents(text, agents);
       const unavailable = mentioned.filter((a) => !online(a));
       let targets = mentioned.filter(online);
@@ -806,8 +819,24 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       patchMeta,
       messages,
       ensureSession,
+      createConversation,
+      activeIdRef,
     ]
   );
+
+  // 新建页带过来的种子：建一段新对话，把（带意图的）正文发出去。
+  // 取走即清空，同一段种子只会发一次；再回新建页发一句就是另一段对话。
+  const seededRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pendingSeed || !hydrated || !agents.length) return;
+    if (seededRef.current === pendingSeed.id) return;
+    seededRef.current = pendingSeed.id;
+    const seed = takeChatSeed();
+    if (!seed) return;
+    const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
+    createConversation(primary ? [primary.id] : [], seed.title || NEW_TITLE);
+    void send(seed.say);
+  }, [pendingSeed, hydrated, agents, createConversation, send, isOnline]);
 
   // 参与者增删：右侧面板点击即可加入/移出；加入时顺手把 @name 填进输入框。
   const toggleParticipant = useCallback(
@@ -889,6 +918,15 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
 
   const currentPerm = permQueue[0] ?? null;
   const anyBusy = busyCount > 0;
+  useEffect(() => {
+    if (!anyBusy) {
+      setWaited(0);
+      return;
+    }
+    const t0 = Date.now();
+    const id = setInterval(() => setWaited(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [anyBusy]);
   const onlineCount = agents.filter(isOnline).length;
 
   const connLabel = (agent: Agent) => {
@@ -1065,19 +1103,22 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
                 </div>
               );
             }
+            const links = extractChatLinks(m.text);
             return (
               <div key={m.id} className="flex flex-col items-start">
                 <AgentLine agentName={m.agentName} show={!prev || prev.kind !== "agent" || prev.agentId !== m.agentId} />
                 <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-surface-2 px-3 py-2 text-sm text-ink">
-                  {m.text}
+                  {stripChatLinks(m.text)}
                 </div>
+                {links.length > 0 && <ChatLinkCards links={links} />}
               </div>
             );
           })}
 
           {anyBusy && (
             <p className="text-xs text-ink-3">
-              正在回复：{Array.from(busyAgents).map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join("、")}…
+              正在回复：{Array.from(busyAgents).map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join("、")}
+              {waited > 0 ? ` · ${waited}s` : ""}…
             </p>
           )}
           {error && <p className="text-xs text-red-400">{error}</p>}
@@ -1387,5 +1428,29 @@ function AgentLine({ agentName, show }: { agentName?: string; show: boolean }) {
     <p className="mb-1 flex items-center gap-1 text-[11px] text-ink-3">
       <Circle className="h-1.5 w-1.5 fill-current text-accent" /> @{agentName}
     </p>
+  );
+}
+
+/**
+ * 「已创建」跳转卡片：管家在回复里给出实体路径（或技能约定的
+ * [[flowloop:open /projects/<id>|打开项目]] 标记）时，对话里直接给一张
+ * 可点的卡，省得用户复制路径再粘地址栏。
+ */
+function ChatLinkCards({ links }: { links: EntityLink[] }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {links.map((l) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          className="group inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/[0.06] px-2.5 py-1.5 text-[12px] font-medium text-ink transition-colors hover:border-accent/60 hover:bg-accent/[0.1]"
+        >
+          <span className="grid size-4 place-items-center rounded bg-accent/15 text-accent">
+            <ArrowUpRight className="size-3" />
+          </span>
+          {l.label}
+        </Link>
+      ))}
+    </div>
   );
 }

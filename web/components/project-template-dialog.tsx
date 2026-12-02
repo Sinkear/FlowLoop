@@ -10,11 +10,18 @@ import type { TemplateSummary, ApplyItem, ApplyProjectOverrides, ProjectTemplate
 // 项目模板 apply 弹窗：列表 → 选模板 → 预览（YAML + 将创建摘要）→ 覆盖表单 → 结果。
 // 行为对齐 AI_Shell_WEB/ProjectTemplateDialog.vue，仅把 Vue 的两步式状态机
 // 映射为 React 的 useState + 派生 step。
-export function ProjectTemplateDialog({ onClose }: { onClose: () => void }) {
+export function ProjectTemplateDialog({
+  onClose,
+  initialId,
+}: {
+  onClose: () => void;
+  /** 从实践卡片点进来时预选好模板，直接看到预览。 */
+  initialId?: string;
+}) {
   const { data: templates, isLoading: loadingList } = useTemplates("project");
   const refresh = useRefreshTemplates();
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(initialId ?? "");
   const [showYaml, setShowYaml] = useState(false);
 
   const detail = useTemplate("project", selectedId, !!selectedId);

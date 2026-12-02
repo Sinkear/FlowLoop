@@ -43,9 +43,12 @@ function summarizeSpec(kind: string, spec: Record<string, unknown>): string[] {
 export function PracticePackageCard({
   template,
   onApply,
+  ctaLabel = "应用",
 }: {
   template: TemplateSummary;
   onApply: () => void;
+  /** 列表页里叫「加入到项目列表」更准确：应用后副本就排在上面那段列表里。 */
+  ctaLabel?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const isSquad = template.kind === "squad-template";
@@ -60,7 +63,20 @@ export function PracticePackageCard({
   );
 
   return (
-    <article className="flex flex-col rounded-lg border border-line bg-surface-1 p-4">
+    // 整卡可点（2026-12）：列表页里「点这条实践」就是把它的副本加到上方列表，
+    // 不需要先找右下角那颗按钮。内部还有「包含内容」折叠，点它时不触发应用。
+    <article
+      role="button"
+      tabIndex={0}
+      onClick={onApply}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onApply();
+        }
+      }}
+      className="flex cursor-pointer flex-col rounded-xl border border-line bg-surface-1 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/25"
+    >
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 text-ink-3">
           <Icon className="h-4 w-4" />
@@ -130,7 +146,10 @@ export function PracticePackageCard({
       <div className="mt-2.5">
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setExpanded((v) => !v);
+          }}
           aria-expanded={expanded}
           className="inline-flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-ink"
         >
@@ -173,10 +192,13 @@ export function PracticePackageCard({
         <Button
           variant="outline"
           className="h-7 shrink-0 px-2.5 text-xs"
-          onClick={onApply}
+          onClick={(e) => {
+            e.stopPropagation();
+            onApply();
+          }}
           title="打开应用弹窗；弹窗里可预览将创建的内容"
         >
-          应用
+          {ctaLabel}
         </Button>
       </div>
     </article>

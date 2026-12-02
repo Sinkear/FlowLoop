@@ -1,9 +1,9 @@
 "use client";
 
-// GoalTimeline: the goal's execution FLOW — who handled it, in what order,
-// for how long, and (when it happens) in parallel. Rendered as a popup card
-// behind the "执行 flow" button, because the flow is an overview you consult
-// on demand, not a persistent surface.
+// GoalTimelinePanel：任务执行时间线——谁在什么时候接手、运行多久、何时并行/
+// 循环，以及人工审批决策点。原先是页头「执行 flow」弹窗里的内容；2026-12
+// 起改为任务页「计划与执行」展开区的「时间线」tab 内嵌渲染。入口与展开状态
+// 由页面统一控制，这里不再自带按钮/弹窗，避免同一份数据出现两个入口。
 //
 // The card is a VERTICAL FLOW of rows:
 //   - a bucket row holds run segments whose time windows OVERLAP — they
@@ -19,12 +19,11 @@
 // stays in the run history — the flow card only carries what is unique to
 // it: the transfer order, the parallel fan, and who holds it now.
 
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, Ban, Clock, Inbox, Bell } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useGoalTimeline, useGoalRuns, useGoalRunMessages, useAgents, qk } from "@/lib/queries";
 import { useWSEvent } from "@/lib/ws";
-import { Badge, Button, Dialog } from "@/components/ui";
 import type { TimelineItem } from "@/lib/types";
 import { groupMessages, StreamCards } from "@/lib/run-messages";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
@@ -46,7 +45,7 @@ function fmtTime(iso: string): string {
 
 // Shared flow state: the merged timeline + the computed active holder.
 function useFlow(goalId: string, goalStatus: string) {
-  const { data: items } = useGoalTimeline(goalId);
+  const { data: items, isLoading } = useGoalTimeline(goalId);
   const { data: agents } = useAgents();
   const [, setTick] = useState(0);
 
@@ -72,7 +71,7 @@ function useFlow(goalId: string, goalStatus: string) {
     : waitingReview
       ? { kind: "review", node: waitingReview }
       : null;
-  return { items, active, agentName, nowMs };
+  return { items, active, agentName, nowMs, isLoading };
 }
 
 // ── flow card ─────────────────────────────────────────────────────────
@@ -181,10 +180,9 @@ function flowColors(rows: FlowRow[]) {
   return (key: string) => map.get(key) ?? FLOW_COLORS[0];
 }
 
-export function GoalTimeline({ goalId, goalStatus }: { goalId: string; goalStatus: string }) {
-  const { items, active, agentName, nowMs } = useFlow(goalId, goalStatus);
+export function GoalTimelinePanel({ goalId, goalStatus }: { goalId: string; goalStatus: string }) {
+  const { items, active, agentName, nowMs, isLoading } = useFlow(goalId, goalStatus);
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
 
   useWSEvent("run:enqueued", (p) => {
     if ((p as { goal_id?: string })?.goal_id === goalId)
@@ -197,29 +195,31 @@ export function GoalTimeline({ goalId, goalStatus }: { goalId: string; goalStatu
       qc.invalidateQueries({ queryKey: qk.goalTimeline(goalId) });
   });
 
-  if (!items || items.length === 0) return null;
+  if (isLoading && !items) {
+    return (
+      <div className="flex items-center justify-center px-4 py-10 text-xs text-ink-3">
+        执行时间线加载中…
+      </div>
+    );
+  }
+  if (!items || items.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-ink-3">
+          <Clock className="h-4 w-4" />
+        </span>
+        <p className="text-xs font-medium text-ink-2">暂无执行记录</p>
+        <p className="max-w-md text-[11px] leading-relaxed text-ink-3">
+          任务开始执行后，这里会按时间顺序列出处理者、运行时长、并行与循环，以及人工审批决策点。
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <>
-      <Button
-        variant="outline"
-        className="gap-1.5 border-accent/30 bg-accent/10 text-accent hover:border-accent/50 hover:bg-accent/15"
-        onClick={() => setOpen(true)}
-      >
-        {active && (
-          <span className={`h-1.5 w-1.5 rounded-full animate-pulse ${active.kind === "run" ? "bg-accent" : "bg-amber-500"}`} aria-hidden />
-        )}
-        执行 flow
-      </Button>
-
-      {open && (
-        <Dialog title="执行 flow" onClose={() => setOpen(false)} footer={null}>
-          <div className="px-5 py-4 overflow-y-auto max-h-[70vh]">
-            <FlowCard items={items} active={active} agentName={agentName} nowMs={nowMs} goalStatus={goalStatus} goalId={goalId} />
-          </div>
-        </Dialog>
-      )}
-    </>
+    <div className="px-4 py-4">
+      <FlowCard items={items} active={active} agentName={agentName} nowMs={nowMs} goalStatus={goalStatus} goalId={goalId} />
+    </div>
   );
 }
 

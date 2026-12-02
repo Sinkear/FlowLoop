@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  ArrowLeft, CalendarClock, Check, Copy, FolderGit2, GitBranch, Plus, Settings2,
+  ArrowLeft, CalendarClock, Check, Copy, FolderGit2, GitBranch, Plus, Settings2, Sparkles,
 } from "lucide-react";
 import { useDomain, useGoals, useSchedules } from "@/lib/queries";
 import {
@@ -264,7 +264,12 @@ function GoalsTab({ projectId, goals }: { projectId: string; goals: Goal[] }) {
     >
       {goals.length === 0 ? (
         <Empty icon={<Check className="h-5 w-5" />}>
-          这个项目还没有任务。用右上角「新建任务」派第一条活。
+          <div className="space-y-2">
+            <p>这个项目还没有任务。用一句话派第一条活，比填表快。</p>
+            <Button variant="outline" onClick={() => open("task", { projectId })} className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" /> 用对话派任务
+            </Button>
+          </div>
         </Empty>
       ) : (
         <div className="divide-y divide-line">

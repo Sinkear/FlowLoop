@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -255,6 +256,56 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+	// 一行命令接入：/bootstrap.sh 输出一段可直接 `curl … | sh` 的脚本，
+	// 脚本自己取同目录的 flowloop CLI（/download/flowloop）→ 后台常驻
+	// `connect`。这样新机器不用先装 CLI，也不用记 daemon 地址和口令。
+	// 只在本机/内网场景默认开（非 loopback 监听时由 authMiddleware 统一把关）。
+	bootstrapServer := func(r *http.Request) string {
+		if v := r.URL.Query().Get("server"); v != "" {
+			return v
+		}
+		// A wildcard listen address names no reachable host: the machine
+		// running the script would connect to its OWN loopback. Fall back to
+		// the address the client actually used (Host header), and only then
+		// to loopback. A concrete listen address always wins — behind a
+		// reverse proxy the Host header is the proxy, not the daemon.
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return "http://" + addr
+		}
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		switch host {
+		case "", "0.0.0.0", "::":
+			if h := r.Host; h != "" {
+				return scheme + "://" + h
+			}
+			host = "127.0.0.1"
+		}
+		return scheme + "://" + net.JoinHostPort(host, port)
+	}
+	mux.HandleFunc("GET /bootstrap.sh", func(w http.ResponseWriter, r *http.Request) {
+		token := ""
+		if v, err := service.NewSettingsService(s.st).Get(r.Context(), "platform.worker_token"); err == nil {
+			token = v
+		}
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, service.BootstrapScript(bootstrapServer(r), token))
+	})
+	mux.HandleFunc("GET /download/flowloop", func(w http.ResponseWriter, r *http.Request) {
+		path, err := service.LocalCLIBinary()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="flowloop"`)
+		http.ServeFile(w, r, path)
+	})
+
 	// Logs API: the Web logs panel's history (time/level filtered) and the
 	// runtime level knob (persisted — the daemon restores it at startup).
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {

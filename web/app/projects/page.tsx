@@ -3,12 +3,14 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Check, Copy, FolderGit2, Plus } from "lucide-react";
+import { ArrowRight, Check, Copy, FolderGit2, Sparkles } from "lucide-react";
 import { useDeleteDomain, useDomains, useGoals, useSchedules } from "@/lib/queries";
 import {
   Button, ConfirmDialog, Empty, PageBody, PageHeader, SectionCard, Skeleton, StatStrip,
 } from "@/components/ui";
 import { ProjectForm } from "@/components/project-form";
+import { PracticeSection } from "@/components/practice/practice-section";
+import { useCreateDialog } from "@/components/create/create-dialog";
 import { cn, relTime } from "@/lib/utils";
 import type { Domain } from "@/lib/types";
 
@@ -111,6 +113,7 @@ function ProjectRow({
 
 function ProjectsInner() {
   const search = useSearchParams();
+  const { open } = useCreateDialog();
   const { data: domains, isLoading } = useDomains();
   const { data: goals } = useGoals();
   const { data: schedules } = useSchedules();
@@ -122,11 +125,6 @@ function ProjectsInner() {
   useEffect(() => {
     if (search.get("new") === "1") setEditor("new");
   }, [search]);
-
-  const params = useSearchParams();
-  useEffect(() => {
-    if (params.get("new") === "1") setEditor("new");
-  }, [params]);
 
   const list = domains ?? [];
   const repoCount = list.filter((d) => d.type !== "scratch").length;
@@ -156,10 +154,17 @@ function ProjectsInner() {
         title="项目"
         desc="任务和定时任务都挂在项目下。先选项目，再看它下面发生了什么。"
         action={
-          <Button onClick={() => setEditor("new")} className="gap-1.5">
-            <Plus className="h-3.5 w-3.5" />
-            新建项目
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* 主路径是 AI 创建：一句话说清项目要干什么，管家补齐字段。
+                手动表单留给「我已经知道全部字段」和改配置这两种场景。 */}
+            <Button onClick={() => open("project")} className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              新建项目
+            </Button>
+            <Button variant="ghost" onClick={() => setEditor("new")} className="gap-1 text-xs">
+              手动填写
+            </Button>
+          </div>
         }
       />
 
@@ -197,7 +202,7 @@ function ProjectsInner() {
           </div>
         ) : list.length === 0 ? (
           <Empty icon={<FolderGit2 className="h-5 w-5" />}>
-            还没有项目。用右上角「新建项目」创建一个并挂上代码仓库，任务就有地方落地了。
+            还没有项目。点右上角「新建项目」用一句话描述，管家会补齐字段并挂上代码仓库。
           </Empty>
         ) : (
           <div className="divide-y divide-line">
@@ -218,6 +223,9 @@ function ProjectsInner() {
           </div>
         )}
       </SectionCard>
+
+      {/* 实践区：上半是上面这段项目列表，下半是可直接套用的项目实践。 */}
+      <PracticeSection target="project" />
 
       {editor && (
         <ProjectForm project={editor === "new" ? undefined : editor} onClose={() => setEditor(null)} />

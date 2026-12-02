@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils";
 type ButtonVariant = "primary" | "ghost" | "danger" | "outline";
 
 const BTN_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-accent-ink hover:bg-accent-dim",
+  primary: "bg-accent text-accent-ink hover:bg-accent-dim shadow-xs",
   outline:
-    "border border-line-strong bg-transparent text-ink-2 hover:border-accent/50 hover:text-ink hover:bg-surface-2",
+    "border border-line-strong bg-surface-1 text-ink-2 hover:border-accent/50 hover:text-ink hover:bg-surface-2",
   ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink",
   danger: "bg-red-600 text-white hover:bg-red-700",
 };
@@ -25,7 +25,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center px-3 py-1.5 text-sm font-medium rounded-md transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed",
         BTN_VARIANTS[variant],
         className
       )}
@@ -226,7 +226,7 @@ export function Field({
 }
 
 export const inputCls =
-  "w-full px-3 py-2 border border-line-strong rounded-md text-sm bg-surface-2 text-ink placeholder:text-ink-3 focus:border-accent-dim focus:ring-2 focus:ring-accent/15 outline-none transition-colors";
+  "w-full px-3 py-2 border border-line-strong rounded-lg text-sm bg-surface-1 text-ink placeholder:text-ink-3 focus:border-accent focus:ring-[3px] focus:ring-accent/15 outline-none transition-colors";
 
 // ── Dialog ──
 export function Dialog({
@@ -267,7 +267,7 @@ export function Dialog({
       // 独立新建页里的卡片：交给页面（main）滚动，自己不做滚动容器。
       // 之前内层 overflow-y-auto + overscroll-contain 在卡片高度自由增长时
       // 永远滚不动，还会把滚轮事件拦住，导致整页没法用鼠标滚动。
-      <div className="flex w-full flex-col rounded-xl border border-line bg-surface-1">
+      <div className="flex w-full flex-col rounded-2xl border border-line bg-surface-1 shadow-xs">
         <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
           <button
@@ -286,7 +286,10 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         pressedOnBackdrop.current = e.target === e.currentTarget;
       }}
@@ -295,7 +298,7 @@ export function Dialog({
       }}
     >
       <div
-        className={`w-full ${width} bg-surface-1 rounded-xl shadow-2xl shadow-black/40 border border-line flex flex-col max-h-[90vh] page-enter`}
+        className={`w-full ${width} bg-surface-1 rounded-2xl shadow-xl border border-line flex flex-col max-h-[90vh] page-enter`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between px-5 py-3.5 border-b border-line">
@@ -364,7 +367,7 @@ export function PageHeader({
   return (
     <div className="flex items-end justify-between mb-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.01em] text-ink">{title}</h1>
         {desc && <p className="mt-1 text-sm text-ink-3">{desc}</p>}
       </div>
       {action}
@@ -377,7 +380,7 @@ export function PageHeader({
 export function Empty({ children, icon }: { children: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center py-14 text-center">
-      <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-3">
+      <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface-2 text-ink-3">
         {icon ?? <Sprout className="h-5 w-5" />}
       </span>
       <p className="text-sm text-ink-3 max-w-sm leading-relaxed">{children}</p>
@@ -448,7 +451,7 @@ export function StatStrip({
   return (
     <div
       className={cn(
-        "flex flex-wrap overflow-hidden rounded-lg border border-line bg-surface-1",
+        "flex flex-wrap overflow-hidden rounded-xl border border-line bg-surface-1 shadow-xs",
         className
       )}
     >
@@ -502,7 +505,7 @@ export function SectionCard({
 }) {
   const descInline = desc && !descInBody;
   return (
-    <section className={cn("overflow-hidden rounded-lg border border-line bg-surface-1", className)}>
+    <section className={cn("overflow-hidden rounded-xl border border-line bg-surface-1 shadow-xs", className)}>
       {(title || action) && (
         <header className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
           {title && <h2 className="shrink-0 whitespace-nowrap text-sm font-medium text-ink">{title}</h2>}
@@ -541,15 +544,15 @@ export function Segmented<T extends string>({
   options: { value: T; label: string }[];
 }) {
   return (
-    <div className="flex items-center gap-0.5 rounded-md border border-line bg-surface-1 p-0.5">
+    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface-1 p-0.5 shadow-xs">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded px-2.5 py-1 text-xs font-medium transition-colors duration-150",
-            value === o.value ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink"
+            "rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150",
+            value === o.value ? "bg-surface-3 text-ink shadow-xs" : "text-ink-3 hover:text-ink"
           )}
         >
           {o.label}

@@ -29,9 +29,11 @@ import {
   inputCls,
   ConfirmDialog,
 } from "@/components/ui";
-import { Users, Search, Trash2, ChevronRight } from "lucide-react";
+import { Users, Search, Trash2, ChevronRight, Sparkles } from "lucide-react";
 import { relTime } from "@/lib/utils";
 import { NewSquadForm } from "@/components/squad-form";
+import { PracticeSection } from "@/components/practice/practice-section";
+import { useCreateDialog } from "@/components/create/create-dialog";
 import type { Connection, Domain, Squad } from "@/lib/types";
 
 type RepoFilter = "all" | "bound" | "unbound";
@@ -44,6 +46,7 @@ export default function SquadsPage() {
   const { data: connections } = useConnections();
   const deleteSquad = useDeleteSquad();
   const [showForm, setShowForm] = useState(false);
+  const { open } = useCreateDialog();
   const [showImport, setShowImport] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -103,9 +106,16 @@ export default function SquadsPage() {
         title="小队"
         desc="小队把一组智能体编成队伍：leader 接任务并分派，reviewer 在审批时把关；仓库连接决定 issue / PR 投递给谁。"
         action={
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => setShowImport(true)}>导入团队</Button>
-            <Button onClick={() => setShowForm(true)}>新建小队</Button>
+            {/* 主路径是 AI 创建：一句话说清队伍要干什么，管家补齐成员与分工。 */}
+            <Button onClick={() => open("squad")} className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              新建小队
+            </Button>
+            <Button variant="ghost" onClick={() => setShowForm(true)} className="gap-1 text-xs">
+              手动填写
+            </Button>
           </div>
         }
       />
@@ -237,6 +247,9 @@ export default function SquadsPage() {
           </ul>
         )}
       </SectionCard>
+
+      {/* 实践区：上半是上面的小队列表，下半是可直接套用的小队实践。 */}
+      <PracticeSection target="squad" />
 
       {showForm && <NewSquadForm agents={agents} onClose={() => setShowForm(false)} />}
       {showImport && (

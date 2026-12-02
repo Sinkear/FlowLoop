@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Plus } from "lucide-react";
+import { CalendarClock, Sparkles } from "lucide-react";
 import {
   useSchedules,
   useAgents,
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui";
 import { cn, relTime } from "@/lib/utils";
 import { CategoryBadge } from "@/components/category-badge";
+import { useCreateDialog } from "@/components/create/create-dialog";
 import type { Blueprint, Schedule } from "@/lib/types";
 
 // WorkflowChip：列表行只回答两个问题——「触发时会按哪个工作流跑」和
@@ -117,10 +118,10 @@ export default function SchedulesPage() {
   // 工作流列表只用于两件事：把固定版本显示成「名字 · vN」，以及判断有没有新发布
   // 版本。固定的是版本 id，名称/版本号由后端 projectPin 投影，页面上不猜。
   const { data: blueprints } = useBlueprints();
-  const createSchedule = useCreateSchedule();
   const deleteSchedule = useDeleteSchedule();
   const setEnabled = useSetScheduleEnabled();
   const [showForm, setShowForm] = useState(false);
+  const { open } = useCreateDialog();
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [detail, setDetail] = useState<Schedule | null>(null);
   const [editTarget, setEditTarget] = useState<Schedule | null>(null);
@@ -151,10 +152,16 @@ export default function SchedulesPage() {
         title="定时任务"
         desc="按 cron 自动派生 goal：每次触发在所属项目里创建一个任务，并派给指定的 agent 或小队。"
         action={
-          <Button onClick={() => setShowForm(true)} className="gap-1.5">
-            <Plus className="h-3.5 w-3.5" />
-            新建定时任务
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* 主路径是 AI 创建：用一句话说清「多久一次、做什么、派给谁」。 */}
+            <Button onClick={() => open("schedule")} className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              新建定时任务
+            </Button>
+            <Button variant="ghost" onClick={() => setShowForm(true)} className="gap-1 text-xs">
+              手动填写
+            </Button>
+          </div>
         }
       />
 
