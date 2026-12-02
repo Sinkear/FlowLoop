@@ -1125,7 +1125,55 @@ func createCmd(args []string) {
 	}
 	kind := args[0]
 	body := buildCreateAction(kind, args[1:])
+	if kind == "blueprint" {
+		resolveBlueprintSquad(body)
+	}
 	post(serverURL()+"/intake/dispatch", body)
+}
+
+// cliSquadRef is the /squads row the CLI needs to resolve a squad name.
+type cliSquadRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// resolveBlueprintSquad turns `--squad "<name>"` into the squad id.
+// Workflows are owned by squad id and the intake action carries squad_id
+// verbatim (there is no name lookup on that path), so a name would fail with
+// a bare "does not exist". Ids pass through untouched; an unknown name fails
+// with the same "try: flowloop squad list" hint the steward can act on.
+func resolveBlueprintSquad(body map[string]any) {
+	bp, ok := body["blueprint"].(map[string]any)
+	if !ok {
+		return
+	}
+	target, _ := bp["squad_id"].(string)
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return
+	}
+	var squads []cliSquadRef
+	if err := getJSON(serverURL()+"/squads", &squads); err != nil {
+		// Lookup is a convenience; a real id still goes through, and the
+		// platform reports its own error if the value is wrong.
+		return
+	}
+	if id := matchSquadID(squads, target); id != "" {
+		bp["squad_id"] = id
+		return
+	}
+	fail("squad %q not found (try: flowloop squad list)", target)
+}
+
+// matchSquadID returns the id for a squad id or exact name, "" when neither
+// matches. Exact match only: "test" must not silently pick "test-2".
+func matchSquadID(squads []cliSquadRef, ref string) string {
+	for _, sq := range squads {
+		if sq.ID == ref || sq.Name == ref {
+			return sq.ID
+		}
+	}
+	return ""
 }
 
 // intentForKind maps a CLI kind to the intakeReg intent string. This is the

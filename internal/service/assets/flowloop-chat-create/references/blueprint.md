@@ -106,10 +106,11 @@ goal.<field> exists | empty
 存成 `serial.json` 后创建：
 
 ```bash
-flowloop create blueprint --name "串行两步" --description "先调研再写方案" --content-file serial.json --agent "<agent-id>"
+flowloop create blueprint --name "串行两步" --description "先调研再写方案" --content-file serial.json --agent "<agent-id>" --squad "<小队名|id>"
 ```
 
 - `--agent` 会把 content 里所有 `__AGENT_ID__` 替换成裸 agent id，于是 `agent:__AGENT_ID__` 变成 `agent:<id>`，通过 V4。
+- `--squad` **必填**：工作流挂在某个小队名下（这是它的归属，不是执行者）。可传小队名或 id（CLI 会解析名字，重名就传 id）。刚建好的小队就是最自然的归属；没有小队就先问用户建哪个，别猜。
 - `--content` 与 `--content-file` 二选一；内容短可以直接 `--content '<JSON>'`，长内容建议写文件，避免 shell 引号出错。
 - 不传 `--content` / `--content-file` 不会在本地报错，平台回 `need_fields`，`missing` 是 `名称` 或 `工作流内容`。
 

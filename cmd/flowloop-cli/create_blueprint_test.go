@@ -55,3 +55,20 @@ func TestBuildCreateActionBlueprint(t *testing.T) {
 		t.Fatalf("absent content must stay empty, got %q", bp["content"])
 	}
 }
+
+// TestMatchSquadID: `--squad` accepts an id or an exact name, and never
+// fuzzy-matches a longer name.
+func TestMatchSquadID(t *testing.T) {
+	squads := []cliSquadRef{{ID: "id-test", Name: "test"}, {ID: "id-tt", Name: "tt"}}
+	for _, tc := range []struct{ ref, want string }{
+		{"id-test", "id-test"},
+		{"test", "id-test"},
+		{"tt", "id-tt"},
+		{"tes", ""},
+		{"id-missing", ""},
+	} {
+		if got := matchSquadID(squads, tc.ref); got != tc.want {
+			t.Fatalf("matchSquadID(%q) = %q, want %q", tc.ref, got, tc.want)
+		}
+	}
+}

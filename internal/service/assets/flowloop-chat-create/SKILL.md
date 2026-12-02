@@ -20,12 +20,13 @@ description: 在对话里创建任务、小队、智能体、项目、定时任�
 
 查询、修改、删除、审批用 `list` / `status` 命令或 Web 页面。
 
-## 四条铁律
+## 五条铁律
 
 1. **先讲规格、等确认、再创建。** 创建不可逆：用户在对话里看不到字段表，所以动手前必须把「要建什么、必填字段取什么值、可选字段采用什么默认值」一条条说清楚，并明确问一句「就按这个建吗？」。用户回「建 / 可以 / 就这样」或给出修正后才执行。
 2. **只问缺失字段，一次问全。** 先调命令拿 `need_fields`，再按 `missing` 一起问；用户补充后再调一次，不要连续重复调用；平台只补问一轮，没问全就失败。
 3. **不编造 id。** agent、squad、domain、skill 先 `flowloop agent list` / `squad list` / `domain list` / `skill list` 查真实值；runtime 没有独立清单，从 `platform_hint` 选或问用户；查不到就问。
 4. **创建后回报 id 与可点击入口。** 回复末尾单独一行写 `[[flowloop:open <路径>|<按钮文字>]]`，平台会渲染成跳转卡片。
+5. **建完就推下一步。** 每次创建成功后，最后一句给出一个具体、可直接答应的下一步（小队 → 工作流 → 任务这条线最常见），不要等用户自己想。
 
 ## 创建前：把规格讲清楚
 
@@ -65,13 +66,44 @@ description: 在对话里创建任务、小队、智能体、项目、定时任�
 
 正文里也要把完整路径写出来（例如「打开 `/projects/d4e5f6a7…`」），标记之外的口语化描述用户看不到可点入口——平台只认路径和标记。
 
+## 建完之后：把下一步推给用户
+
+创建不是终点。每个东西建好后，回复的最后一句要给**具体**的下一步，并且给得起选项——不要问「还需要什么」这种空问题。
+
+| 刚建好 | 下一步 | 说法示例 |
+| --- | --- | --- |
+| 小队 | 配一条工作流 | 「要不要给「发布小队」配一条工作流？我需要知道：①流程名 ②分几步、哪几步串行 ③每步谁做 ④哪里要人工确认。」 |
+| 工作流（草稿） | 发布 → 基于它建任务 | 「v1 是草稿，发布后任务才能选它。要我现在发布吗？发布完可以直接用这个版本建一个任务。」 |
+| 项目 | 派任务 / 配小队 | 「项目建好了。要不要我派一个任务进去，或者给它配支小队？」 |
+| 智能体 | 拉进小队 | 「要不要把它拉进某个小队？」 |
+| 任务 | 看执行 / 绑工作流 | 「任务已在跑，打开 `/goals/<id>` 能看到执行与验收。」 |
+
+### 小队 → 工作流（最常走的一条路）
+
+小队建好后（尤其用户是为了「让这支小队跑一套流程」才建的小队），主动提议建工作流，并按这四问把必要信息一次问清：
+
+1. **流程名**：这套流程叫什么（会出现在工作流列表）。
+2. **步骤与串行方式**：分几步、顺序如何；是全串行，还是某步之后要分支（condition/router）或人工闸门（gate）。
+3. **每步谁做**：哪个 agent 或整支小队；成员名字要先 `flowloop agent list` 查真实值，或用 `--agent` 占位。
+4. **收尾条件**：什么情况下算成功结束，要不要额外一个失败出口。
+
+拿到答案后，先用两三行画出流程（`t1 调研 → t2 方案 → 完成` 这种），问「就按这个流程建吗？」；确认后再写 spec JSON 并 `flowloop create blueprint --squad "<小队>"`（工作流必须挂在某个小队名下，`--squad` 可传小队名或 id；刚建好的那支就是默认归属，说清楚即可）。字段格式、校验规则和最小串行示例见 [references/blueprint.md](references/blueprint.md)。
+
+### 工作流 → 任务
+
+工作流创建后只是 **v1 草稿**，草稿不能绑任务：
+
+1. 明确告诉用户「草稿发布后才能被任务选用」，问要不要现在发布（用户说了才跑 `flowloop blueprint publish "<名字|id>"`）。
+2. 发布后，引导用这个版本建任务：打开 `/goals/new?blueprint=<versionId>`，或直接问「要不要我用这个版本建一个任务？任务标题、指派对象、验收级别说一下」。
+3. 用户同意就按任务的规格确认流程走一遍（必填 + 可选），再 `flowloop create goal`。
+
 ## 四种常用创建
 
 ```bash
 flowloop create goal --title "修复登录超时" --domain "flowloop" --assignee "主程"
 flowloop create squad --name "发布小队" --leader "主程"
 flowloop create agent --name "审查员" --runtime "claude-code" --skills "<skill-id>"
-flowloop create blueprint --name "串行两步" --content-file serial.json --agent <agent-id>
+flowloop create blueprint --name "串行两步" --content-file serial.json --agent <agent-id> --squad "<小队>"
 ```
 
 `--domain` / `--assignee` / `--runtime` / `--leader` 可传 id 或名字。工作流内容长，写文件用 `--content-file`；其余见速查。
@@ -110,3 +142,4 @@ flowloop create blueprint --name "串行两步" --content-file serial.json --age
 - flags 带齐，id 来自 `list` 或用户原话。
 - `need_fields` 只问 `missing`，没有重复调用。
 - 回复带实体 id、验证路径，以及一行 `[[flowloop:open …|…]]` 跳转标记。
+- 建完给了下一步：小队 → 提议工作流（问清步骤与串行方式）；工作流草稿 → 问要不要发布、发布后引导用该版本建任务。

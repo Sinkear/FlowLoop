@@ -64,7 +64,8 @@ func stewardChatBriefAppendix() string {
 	b.WriteString("- `flowloop create squad --name \"...\" --leader <id-or-name>`\n")
 	b.WriteString("- `flowloop create domain --name \"...\" --git_url <url>` (or --type scratch for no-repo)\n")
 	b.WriteString("- `flowloop create schedule --name \"...\" --title \"...\" --cron \"0 * * * *\" --assignee <id-or-name> --domain <id-or-name> [--assignee_type agent|squad]`\n")
-	b.WriteString("- `flowloop create team --url <git-url>`\n\n")
+	b.WriteString("- `flowloop create team --url <git-url>`\n")
+	b.WriteString("- `flowloop create blueprint --name \"...\" --content-file <path> --squad <squad-id-or-name> [--agent <agent-id>] [--description \"...\"]` (workflow, belongs to a squad; content is the spec graph JSON — see the flowloop-chat-create skill's references/blueprint.md for the node/edge format and validation rules; creates a v1 DRAFT)\n\n")
 
 	b.WriteString("Query (returns JSON — parse id fields for follow-up operations):\n")
 	b.WriteString("- `flowloop goal list [--status review]` (tasks; --status review = pending approvals)\n")
@@ -93,7 +94,9 @@ func stewardChatBriefAppendix() string {
 	b.WriteString("- `flowloop schedule stop <name>` / `flowloop schedule enable <name>`\n")
 	b.WriteString("- `flowloop schedule delete <name>` (comma-separated batch)\n")
 	b.WriteString("- `flowloop domain delete <name>` (comma-separated batch)\n")
-	b.WriteString("- `flowloop skill delete <name>` (comma-separated batch)\n\n")
+	b.WriteString("- `flowloop skill delete <name>` (comma-separated batch)\n")
+	b.WriteString("- `flowloop blueprint list` (workflows + publish state)\n")
+	b.WriteString("- `flowloop blueprint publish \"<name|id>\"` (publishes that workflow's draft version — only after the user explicitly confirms; a draft cannot be bound to a task)\n\n")
 
 	b.WriteString("Skill ↔ repository sync (returns JSON on stdout — relay the key fields):\n")
 	b.WriteString("- `flowloop skill install --repo <url> [--path <subdir>] [--branch <b>] [--token <t>]` — install a NEW skill from a git repository (one call: clone + register + bind + baseline)\n")
@@ -112,6 +115,10 @@ func stewardChatBriefAppendix() string {
 
 	b.WriteString("After a successful create, make the new object reachable: mention its id and the full web path in the reply (for example `打开 /projects/d4e5f6a7…`), and put ONE marker on its own final line so the chat can render a jump card:\n")
 	b.WriteString("- `[[flowloop:open /goals/<id>|打开任务]]` (task), `/projects/<id>` (project), `/squads/<id>` (squad), `/workflows/<id>` (workflow), `/agents` (agent), `/schedules` (schedule).\n")
+	b.WriteString("Then offer the next step — one concrete, answerable question, never \"anything else?\":\n")
+	b.WriteString("- After a squad: offer to build its workflow (the squad is the workflow's owner — `--squad` takes it), and ask for the four things you need: workflow name, the steps and their order (which are serial, where the run branches or needs a human gate), who executes each step (real agent ids from `flowloop agent list`, or the squad itself), and what counts as done. Sketch the flow in 2-3 lines (`t1 调研 → t2 方案 → 完成`), get a yes, then create the draft.\n")
+	b.WriteString("- After a workflow draft: tell the user publishing is required before a task can use it, ask whether to publish now; once published, offer to create a task on that version (`/goals/new?blueprint=<versionId>`) and, if they agree, follow the same confirm-the-spec flow for the task.\n")
+	b.WriteString("- After a project: offer a task in it or a squad to run it. After an agent: offer to add it to a squad.\n")
 	b.WriteString("That marker is the ONLY special syntax you may emit — no other tags, no fences, never more than one per reply, and it must point at the object you just created.\n")
 	return b.String()
 }
