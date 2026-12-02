@@ -8,8 +8,8 @@
 // 的意图）交给管家。2026-12 用户改主意：创建也是对话，记录留在对话历史里
 // （lib/chat-seed.ts 负责把种子递过去，ChatWorkbench 消费一次即清空）。
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { WorkbenchCreateScreen, WorkbenchHero } from "@/components/workbench/workbench-home";
 import { SquadPickerDialog } from "@/components/workbench/squad-picker-dialog";
@@ -21,7 +21,7 @@ import { seedChat } from "@/lib/chat-seed";
 import { useAgents, useBlueprints, useDomains, useGoals, useMachines, useRuntimes, useSquads } from "@/lib/queries";
 import { appendCreateTemplate, CREATE_TEMPLATES, type CreateKind } from "@/lib/task-template";
 
-export default function NewGoalPage() {
+function NewGoalContent() {
   const router = useRouter();
   // 提交后马上跳对话页，按钮留个短态，避免连点发两遍。
   const [sending, setSending] = useState(false);
@@ -108,10 +108,14 @@ export default function NewGoalPage() {
     [domains, runtimes, agents, squads, blueprints, goals, machineUp, runtimeUp],
   );
 
-  // 深链：?kind= 决定初始类型；?squad= 给工作流预选归属。
+  // 深链 + 再次点侧栏「新建」都靠 URL 说话：?kind= 决定类型，?squad= 给工作流
+  // 预选归属。为什么跟着 searchParams 走而不是只跑一次 mount：从「新建任务」
+  // 之类带 ?kind=goal 的深链进来后，再点侧栏「新建」只会 push 成 /goals/new，
+  // 同一个页面组件不会重挂载，状态就停在「任务」上（用户反馈过两次）。
+  const search = useSearchParams();
+  const query = search.toString();
   useEffect(() => {
-    setMounted(true);
-    const q = new URLSearchParams(window.location.search);
+    const q = new URLSearchParams(query);
     const raw = q.get("kind") ?? "";
     const normalized = raw === "domain" ? "project" : raw === "blueprint" ? "workflow" : raw;
     if (["goal", "project", "squad", "agent", "workflow", "schedule"].includes(normalized)) {
@@ -120,6 +124,13 @@ export default function NewGoalPage() {
         const squad = q.get("squad") ?? "";
         if (squad) setSquadId(squad);
       }
+    } else {
+      // 没有类型参数就是「从头新建」：回到默认的项目，并退出手动表单。
+      setKind("project");
+      setManual(false);
+      setText((prev) =>
+        Object.values(CREATE_TEMPLATES).includes(prev.trim()) ? CREATE_TEMPLATES.project : prev
+      );
     }
     // 从项目/工作流详情进来时，直接落到带上下文的手动表单：这两个上下文
     // 字段（项目、版本）在聊天里靠自然语言补齐不稳，表单是确定路径。
@@ -131,6 +142,10 @@ export default function NewGoalPage() {
       setKind("goal");
       setManual(true);
     }
+  }, [query]);
+
+  useEffect(() => {
+    setMounted(true);
   }, []);
 
   const changeKind = (k: CreateKind) => {
@@ -236,5 +251,14 @@ export default function NewGoalPage() {
         />
       )}
     </div>
+  );
+}
+
+// useSearchParams 在静态预渲染时要一个 Suspense 边界（build 会直接报错）。
+export default function NewGoalPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewGoalContent />
+    </Suspense>
   );
 }
