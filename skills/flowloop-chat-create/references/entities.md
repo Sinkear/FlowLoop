@@ -8,7 +8,7 @@
 {"status":"replied","message":"…"}
 ```
 
-- `created`：读 `entity.id`，回复用户 id 与验证页面。
+- `created`：读 `entity.id`，回复用户 id、验证路径，并在回复末尾单独一行给 `[[flowloop:open <路径>|<按钮文字>]]` 跳转标记。
 - `need_fields`：转述 `message`，按 `missing` 一次问全；`platform_hint` 只给自己看。补齐后再调同一条命令：goal/agent/squad/domain/blueprint 会合并上一轮草稿（约 10 分钟有效）。**平台只补问一轮**——第二次调用若仍缺字段就直接失败，所以要一次问全；schedule/team 连草稿都没有，缺字段当场失败。
 - `replied`：把 `message` 给用户（查询结果、后台任务启动、失败提示）。
 
@@ -125,15 +125,25 @@ flowloop create team --url "https://github.com/org/team-repo.git" --branch main
 >
 > 用户：挂在 flowloop，交给主程。
 >
+> 管家：确认规格 ——「任务『修复登录超时』：项目 flowloop、指派主程（agent）、验收 hitl、不绑工作流、描述留空。就按这个建吗？」
+>
+> 用户：建吧。
+>
 > 管家：`flowloop create goal --title "修复登录超时" --domain "flowloop" --assignee "主程"`
 >
 > 平台：`{"status":"created","entity":{"id":"9f3c…"}}`
 >
-> 管家：已创建任务「修复登录超时」（goal 9f3c1a7b），主程开始执行。打开 `/goals/9f3c1a7b2d4e5f6089ab7c6d5e4f3a21` 看进度。
+> 管家：已创建任务「修复登录超时」（goal 9f3c1a7b），主程开始执行。
+>
+> `[[flowloop:open /goals/9f3c1a7b2d4e5f6089ab7c6d5e4f3a21|打开任务]]`
 
 ## 示例对话：建团队（小队）
 
 > 用户：建个发布小队，主程当 leader，再把审查员拉进来。
+>
+> 管家：确认规格 ——「小队『发布小队』：leader 主程，成员先只放主程，说明留空。就按这个建吗？」
+>
+> 用户：可以。
 >
 > 管家：`flowloop create squad --name "发布小队" --leader "主程"`
 >
@@ -141,6 +151,8 @@ flowloop create team --url "https://github.com/org/team-repo.git" --branch main
 >
 > 管家：`flowloop squad add-member --squad "发布小队" --agent "<审查员 id>"`
 >
-> 管家：已创建小队「发布小队」（squad 3c2d4e5f），主程是 leader，审查员已加入。打开 `/squads/3c2d4e5f6a7b8c9d0e1f2a3b4c5d6e7f` 看成员。
+> 管家：已创建小队「发布小队」（squad 3c2d4e5f），主程是 leader，审查员已加入。
+>
+> `[[flowloop:open /squads/3c2d4e5f6a7b8c9d0e1f2a3b4c5d6e7f|打开小队]]`
 
 如果建小队时没给 leader，平台回 `need_fields`，`missing` 里是 leader；转述 message 并只问 leader，不要顺手把描述、指令也问一遍。

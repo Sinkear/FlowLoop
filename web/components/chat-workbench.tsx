@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUpRight,
   AtSign,
   Bot,
   Circle,
@@ -15,7 +16,9 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { cn, relTime } from "@/lib/utils";
+import { extractChatLinks, stripChatLinks, type EntityLink } from "@/lib/chat-links";
 import { Button, ConfirmDialog, StopButton } from "@/components/ui";
 import { StewardSetup } from "@/components/steward-setup";
 import { AcpChatClient, ChatEvent, PermissionRequest } from "@/lib/acp";
@@ -31,9 +34,6 @@ import {
 } from "@/lib/api";
 import { useAgents, useRuntimes } from "@/lib/queries";
 import { getChatSeed, subscribeChatSeed, takeChatSeed } from "@/lib/chat-seed";
-import { ChatCreateDialog } from "@/components/workbench/chat-create-dialog";
-import { KIND_META } from "@/components/create/create-kinds";
-import type { CreateKind } from "@/lib/task-template";
 import type { Agent, ChatConversationMeta, Runtime, Skill } from "@/lib/types";
 
 // ── 对话工作台 ───────────────────────────────────────────────
@@ -56,18 +56,6 @@ type ChatMsg = ChatEvent & {
   agentId?: string;
   agentName?: string;
 };
-
-// 新建页发过来的意图行：【新建小队】/【新建工作流 · tt】。带这行的消息走
-// 确定性表单（秒级），不再让管家一轮轮反问字段。
-const CREATE_INTENT_RE = /^【新建([^】·]+)(?: · ([^】]+))?】\s*/;
-
-function intentKind(text: string): CreateKind | null {
-  const m = CREATE_INTENT_RE.exec(text);
-  if (!m) return null;
-  const label = m[1].trim();
-  const hit = (Object.keys(KIND_META) as CreateKind[]).find((k) => KIND_META[k].label === label);
-  return hit ?? null;
-}
 
 type ConvMeta = {
   id: string;
@@ -263,11 +251,6 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   const [mentionIndex, setMentionIndex] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<ConvMeta | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  // 意图消息命中的「秒建」表单（见 chat-create-dialog）。
-  // 只有用户点「直接填表」才弹表单；不在投递时自动弹。
-  const [fastCreate, setFastCreate] = useState<CreateKind | null>(null);
-  // 小卡片只提醒一次，用户点「继续聊」就不再烦他。
-  const [offerDismissed, setOfferDismissed] = useState(false);
   // 回复耗时的秒表：ACP 首字要等模型，光看「正在回复」会觉得卡住。
   const [waited, setWaited] = useState(0);
 
@@ -442,7 +425,6 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       setActiveId(meta.id);
       try { localStorage.setItem(ACTIVE_KEY, meta.id); } catch {}
       setMessages([]);
-      setOfferDismissed(false);
       msgID.current = 1;
       setInput("");
       setError("");
@@ -936,15 +918,6 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
 
   const currentPerm = permQueue[0] ?? null;
   const anyBusy = busyCount > 0;
-  // 「这张会话是新建页发起的、类型是什么」直接看第一条用户消息，避免状态串会话。
-  const offerKind = (() => {
-    const first = messages.find((m) => m.kind === "user");
-    return first ? intentKind(first.text) : null;
-  })();
-  // 管家把选择题抛成纯文本时的判据：最后一条回复里带问句。够用就好，不猜语义。
-  useEffect(() => setOfferDismissed(false), [activeId]);
-  const lastAgent = [...messages].reverse().find((m) => m.kind === "agent");
-  const lastAskedForFields = !!lastAgent && /[？?]/.test(lastAgent.text);
   useEffect(() => {
     if (!anyBusy) {
       setWaited(0);
@@ -1130,42 +1103,18 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
                 </div>
               );
             }
+            const links = extractChatLinks(m.text);
             return (
               <div key={m.id} className="flex flex-col items-start">
                 <AgentLine agentName={m.agentName} show={!prev || prev.kind !== "agent" || prev.agentId !== m.agentId} />
                 <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-surface-2 px-3 py-2 text-sm text-ink">
-                  {m.text}
+                  {stripChatLinks(m.text)}
                 </div>
+                {links.length > 0 && <ChatLinkCards links={links} />}
               </div>
             );
           })}
 
-          {offerKind && !offerDismissed && !anyBusy && lastAskedForFields && (
-            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg border border-accent/25 bg-accent/[0.05] px-3 py-2">
-              <p className="text-[12px] text-ink-2">
-                不想来回打字？可以一次填完建{KIND_META[offerKind].label}。
-              </p>
-              <div className="ml-auto flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFastCreate(offerKind);
-                    setOfferDismissed(true);
-                  }}
-                  className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-colors hover:bg-accent-dim"
-                >
-                  直接填表
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOfferDismissed(true)}
-                  className="inline-flex h-7 items-center rounded-lg px-2 text-[12px] text-ink-3 transition-colors hover:text-ink"
-                >
-                  继续聊
-                </button>
-              </div>
-            </div>
-          )}
           {anyBusy && (
             <p className="text-xs text-ink-3">
               正在回复：{Array.from(busyAgents).map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join("、")}
@@ -1437,34 +1386,6 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
         />
       )}
 
-      {fastCreate &&
-        createPortal(
-          <ChatCreateDialog
-            kind={fastCreate}
-            onClose={() => setFastCreate(null)}
-            onDone={(dest, builtKind) => {
-              // 不关弹窗、不跳页：弹窗自己换成「已建好」回执，用户可以接着建下一步。
-              const label = KIND_META[builtKind].label;
-              msgID.current += 1;
-              setMessages((prev) => [
-                ...prev,
-                {
-                  kind: "tool",
-                  text: "",
-                  toolName: "flowloop create",
-                  output: `已创建${label}：${dest}（平台直接建，没走模型）`,
-                  callId: `fast-${builtKind}-${msgID.current}`,
-                  // 这条卡片自带结果：isResult 决定卡片显示输出而不是「运行中…」。
-                  isResult: true,
-                  id: msgID.current,
-                  ts: Date.now(),
-                },
-              ]);
-            }}
-          />,
-          document.body
-        )}
-
       {currentPerm &&
         // 权限弹窗 portal 到 body：对话层隐藏（用户在别的页面）时请求照样
         // 立即出现在眼前——它本来就要求人拍板，藏着等用户回对话页只会卡住流程。
@@ -1507,5 +1428,29 @@ function AgentLine({ agentName, show }: { agentName?: string; show: boolean }) {
     <p className="mb-1 flex items-center gap-1 text-[11px] text-ink-3">
       <Circle className="h-1.5 w-1.5 fill-current text-accent" /> @{agentName}
     </p>
+  );
+}
+
+/**
+ * 「已创建」跳转卡片：管家在回复里给出实体路径（或技能约定的
+ * [[flowloop:open /projects/<id>|打开项目]] 标记）时，对话里直接给一张
+ * 可点的卡，省得用户复制路径再粘地址栏。
+ */
+function ChatLinkCards({ links }: { links: EntityLink[] }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {links.map((l) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          className="group inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/[0.06] px-2.5 py-1.5 text-[12px] font-medium text-ink transition-colors hover:border-accent/60 hover:bg-accent/[0.1]"
+        >
+          <span className="grid size-4 place-items-center rounded bg-accent/15 text-accent">
+            <ArrowUpRight className="size-3" />
+          </span>
+          {l.label}
+        </Link>
+      ))}
+    </div>
   );
 }

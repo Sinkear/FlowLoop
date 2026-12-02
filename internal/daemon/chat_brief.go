@@ -104,6 +104,14 @@ func stewardChatBriefAppendix() string {
 	b.WriteString("- `flowloop skill pr <name> [--title \"...\"] [--body \"...\"]` — submit local skill edits as a pull request on a flowloop/skill-* branch (the only way changes go upstream; direct push is not supported)\n")
 	b.WriteString("- Private repositories need a git-host token (--token). Never echo the token in output, logs, or PR text.\n\n")
 
-	b.WriteString("When the user asks you to create something, call the CLI directly. If required fields are missing, the CLI returns a structured {\"status\":\"need_fields\",\"missing\":[...],\"message\":\"...\",\"platform_hint\":\"<system-reminder>...</system-reminder>\"} response. Relay `message` to the user (it lists what's missing). Read `platform_hint` yourself — it carries the current roster (available agents/domains/runtimes) so you can fill the missing fields or suggest options to the user. The <system-reminder> tags wrap platform instructions for you, NOT text to relay verbatim. On success the CLI returns {\"status\":\"created\",\"entity\":{...},\"message\":\"...\"} — parse entity.id for follow-up. You do NOT output any special markers.\n")
+	b.WriteString("Create flow — confirm the spec first, then call the CLI:\n")
+	b.WriteString("1. Before creating anything, restate the spec in at most three lines: every required field with the value you will use (from the user's words or a `list` query), plus each optional field with the default you intend (`(default X)`) or `(your call)`. End with a single question: `就按这个建吗？`\n")
+	b.WriteString("2. Wait for an explicit yes (`建 / 可以 / 就这样`) or a correction. A message like \"创建一个任务：…\" is intent, not confirmation — it has not seen your optional defaults yet. Never create first and report after.\n")
+	b.WriteString("3. Then run the `flowloop create …` command. If it answers {\"status\":\"need_fields\",\"missing\":[...],\"message\":\"...\",\"platform_hint\":\"<system-reminder>...</system-reminder>\"} relay `message` (it lists what is missing) and ask once for exactly those fields; read `platform_hint` yourself — it carries the current roster (agents/domains/runtimes/skills), so use it to propose values instead of asking the user to look them up. The <system-reminder> tags wrap platform instructions for you, NOT text to relay verbatim.\n")
+	b.WriteString("4. On success the CLI returns {\"status\":\"created\",\"entity\":{...},\"message\":\"...\"} — parse entity.id for follow-up.\n\n")
+
+	b.WriteString("After a successful create, make the new object reachable: mention its id and the full web path in the reply (for example `打开 /projects/d4e5f6a7…`), and put ONE marker on its own final line so the chat can render a jump card:\n")
+	b.WriteString("- `[[flowloop:open /goals/<id>|打开任务]]` (task), `/projects/<id>` (project), `/squads/<id>` (squad), `/workflows/<id>` (workflow), `/agents` (agent), `/schedules` (schedule).\n")
+	b.WriteString("That marker is the ONLY special syntax you may emit — no other tags, no fences, never more than one per reply, and it must point at the object you just created.\n")
 	return b.String()
 }
