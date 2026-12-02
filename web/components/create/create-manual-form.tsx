@@ -20,6 +20,7 @@ export function CreateManualForm({
   projectId,
   blueprintVersionId,
   squadId,
+  defaultProjectType,
   onClose,
   onDone,
 }: {
@@ -28,6 +29,8 @@ export function CreateManualForm({
   projectId?: string;
   blueprintVersionId?: string;
   squadId?: string;
+  /** 项目表单的预选类型：对话里秒建时默认「无仓库工作区」，一次就建得完。 */
+  defaultProjectType?: "repo" | "scratch";
   onClose?: () => void;
   /** 创建成功：调用方决定是跳详情还是收起弹窗。 */
   onDone?: (dest: string) => void;
@@ -50,7 +53,14 @@ export function CreateManualForm({
     );
   }
   if (kind === "project") {
-    return <ProjectForm embedded onClose={close} onCreated={(p) => done(`/projects/${p.id}`)} />;
+    return (
+      <ProjectForm
+        embedded
+        defaultType={defaultProjectType}
+        onClose={close}
+        onCreated={(p) => done(`/projects/${p.id}`)}
+      />
+    );
   }
   if (kind === "squad") {
     return (

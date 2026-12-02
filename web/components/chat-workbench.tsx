@@ -31,6 +31,9 @@ import {
 } from "@/lib/api";
 import { useAgents, useRuntimes } from "@/lib/queries";
 import { getChatSeed, subscribeChatSeed, takeChatSeed } from "@/lib/chat-seed";
+import { ChatCreateDialog } from "@/components/workbench/chat-create-dialog";
+import { KIND_META } from "@/components/create/create-kinds";
+import type { CreateKind } from "@/lib/task-template";
 import type { Agent, ChatConversationMeta, Runtime, Skill } from "@/lib/types";
 
 // ── 对话工作台 ───────────────────────────────────────────────
@@ -53,6 +56,18 @@ type ChatMsg = ChatEvent & {
   agentId?: string;
   agentName?: string;
 };
+
+// 新建页发过来的意图行：【新建小队】/【新建工作流 · tt】。带这行的消息走
+// 确定性表单（秒级），不再让管家一轮轮反问字段。
+const CREATE_INTENT_RE = /^【新建([^】·]+)(?: · ([^】]+))?】\s*/;
+
+function intentKind(text: string): CreateKind | null {
+  const m = CREATE_INTENT_RE.exec(text);
+  if (!m) return null;
+  const label = m[1].trim();
+  const hit = (Object.keys(KIND_META) as CreateKind[]).find((k) => KIND_META[k].label === label);
+  return hit ?? null;
+}
 
 type ConvMeta = {
   id: string;
@@ -248,6 +263,8 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   const [mentionIndex, setMentionIndex] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<ConvMeta | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  // 意图消息命中的「秒建」表单（见 chat-create-dialog）。
+  const [fastCreate, setFastCreate] = useState<CreateKind | null>(null);
 
   // 技能 chip：跟旧版一致，解释当前参与者的技能（读不到就只显示 id）。
   const [skillMeta, setSkillMeta] = useState<Record<string, Skill>>({});
@@ -727,6 +744,22 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       if (!text || busyCount) return;
       if (!agents.length) return;
 
+      // 意图消息（来自新建页）：跳过模型，直接弹表单秒建。
+      const fastKind = intentKind(text);
+      if (fastKind) {
+        const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
+        const clean = text.replace(CREATE_INTENT_RE, "").trim();
+        if (!activeIdRef.current) {
+          createConversation(primary ? [primary.id] : [], (clean || text).slice(0, 18));
+        }
+        msgID.current += 1;
+        setMessages((prev) => [...prev, { kind: "user", text, id: msgID.current, ts: Date.now() }]);
+        setInput("");
+        setMention(null);
+        setFastCreate(fastKind);
+        return;
+      }
+
       const online = (a: Agent) => isOnline(a);
       const mentioned = mentionedAgents(text, agents);
       const unavailable = mentioned.filter((a) => !online(a));
@@ -811,6 +844,8 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       patchMeta,
       messages,
       ensureSession,
+      createConversation,
+      activeIdRef,
     ]
   );
 
@@ -1363,6 +1398,34 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
           onClose={() => setConfirmClear(false)}
         />
       )}
+
+      {fastCreate &&
+        createPortal(
+          <ChatCreateDialog
+            kind={fastCreate}
+            onClose={() => setFastCreate(null)}
+            onDone={(dest) => {
+              const label = KIND_META[fastCreate].label;
+              msgID.current += 1;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  kind: "tool",
+                  text: "",
+                  toolName: "flowloop create",
+                  output: `已创建${label}：${dest}（平台直接建，没走模型）`,
+                  callId: `fast-${fastCreate}-${msgID.current}`,
+                  // 这条卡片自带结果：isResult 决定卡片显示输出而不是「运行中…」。
+                  isResult: true,
+                  id: msgID.current,
+                  ts: Date.now(),
+                },
+              ]);
+              setFastCreate(null);
+            }}
+          />,
+          document.body
+        )}
 
       {currentPerm &&
         // 权限弹窗 portal 到 body：对话层隐藏（用户在别的页面）时请求照样

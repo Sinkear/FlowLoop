@@ -72,14 +72,16 @@ function Fold({ summary, hint, children }: { summary: string; hint?: string; chi
   );
 }
 
-export function ProjectForm({ project, onClose, onCreated, embedded }: { project?: Domain; onClose: () => void; onCreated?: (domain: Domain) => void; embedded?: boolean }) {
+export function ProjectForm({ project, onClose, onCreated, embedded, defaultType }: { project?: Domain; onClose: () => void; onCreated?: (domain: Domain) => void; embedded?: boolean; defaultType?: ProjectType }) {
   const isEdit = !!project;
   const create = useCreateDomain();
   const update = useUpdateDomain();
   const setLevel = useSetDomainAcceptanceLevel();
 
   const [name, setName] = useState(project?.name ?? "");
-  const [type, setType] = useState<ProjectType>(project?.type === "scratch" ? "scratch" : "repo");
+  const [type, setType] = useState<ProjectType>(
+    project?.type === "scratch" ? "scratch" : project ? "repo" : defaultType ?? "repo"
+  );
   const [gitUrl, setGitUrl] = useState(project?.git_url ?? "");
   const [branch, setBranch] = useState(project?.default_branch ?? "");
   const [identity, setIdentity] = useState(project?.git_identity ?? "");
