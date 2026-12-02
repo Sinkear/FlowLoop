@@ -264,7 +264,12 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   const [pendingDelete, setPendingDelete] = useState<ConvMeta | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   // 意图消息命中的「秒建」表单（见 chat-create-dialog）。
+  // 只有用户点「直接填表」才弹表单；不在投递时自动弹。
   const [fastCreate, setFastCreate] = useState<CreateKind | null>(null);
+  // 小卡片只提醒一次，用户点「继续聊」就不再烦他。
+  const [offerDismissed, setOfferDismissed] = useState(false);
+  // 回复耗时的秒表：ACP 首字要等模型，光看「正在回复」会觉得卡住。
+  const [waited, setWaited] = useState(0);
 
   // 技能 chip：跟旧版一致，解释当前参与者的技能（读不到就只显示 id）。
   const [skillMeta, setSkillMeta] = useState<Record<string, Skill>>({});
@@ -437,6 +442,7 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       setActiveId(meta.id);
       try { localStorage.setItem(ACTIVE_KEY, meta.id); } catch {}
       setMessages([]);
+      setOfferDismissed(false);
       msgID.current = 1;
       setInput("");
       setError("");
@@ -744,23 +750,10 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       if (!text || busyCount) return;
       if (!agents.length) return;
 
-      // 意图消息（来自新建页）：跳过模型，直接弹表单秒建。
-      const fastKind = intentKind(text);
-      if (fastKind) {
-        const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
-        const clean = text.replace(CREATE_INTENT_RE, "").trim();
-        if (!activeIdRef.current) {
-          createConversation(primary ? [primary.id] : [], (clean || text).slice(0, 18));
-        }
-        msgID.current += 1;
-        setMessages((prev) => [...prev, { kind: "user", text, id: msgID.current, ts: Date.now() }]);
-        setInput("");
-        setMention(null);
-        setFastCreate(fastKind);
-        return;
-      }
-
-      const online = (a: Agent) => isOnline(a);
+      // 意图消息（来自新建页）：仍然交给管家——创建由模型负责，不走后门。
+      // 但记下类型：管家要是回头问字段，就在会话里给一张「直接填表」的小卡片，
+      // 让用户自己选打字还是填表（2026-12 用户反馈：不要自动弹表单）。
+          const online = (a: Agent) => isOnline(a);
       const mentioned = mentionedAgents(text, agents);
       const unavailable = mentioned.filter((a) => !online(a));
       let targets = mentioned.filter(online);
@@ -943,6 +936,24 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
 
   const currentPerm = permQueue[0] ?? null;
   const anyBusy = busyCount > 0;
+  // 「这张会话是新建页发起的、类型是什么」直接看第一条用户消息，避免状态串会话。
+  const offerKind = (() => {
+    const first = messages.find((m) => m.kind === "user");
+    return first ? intentKind(first.text) : null;
+  })();
+  // 管家把选择题抛成纯文本时的判据：最后一条回复里带问句。够用就好，不猜语义。
+  useEffect(() => setOfferDismissed(false), [activeId]);
+  const lastAgent = [...messages].reverse().find((m) => m.kind === "agent");
+  const lastAskedForFields = !!lastAgent && /[？?]/.test(lastAgent.text);
+  useEffect(() => {
+    if (!anyBusy) {
+      setWaited(0);
+      return;
+    }
+    const t0 = Date.now();
+    const id = setInterval(() => setWaited(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [anyBusy]);
   const onlineCount = agents.filter(isOnline).length;
 
   const connLabel = (agent: Agent) => {
@@ -1129,9 +1140,36 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
             );
           })}
 
+          {offerKind && !offerDismissed && !anyBusy && lastAskedForFields && (
+            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg border border-accent/25 bg-accent/[0.05] px-3 py-2">
+              <p className="text-[12px] text-ink-2">
+                不想来回打字？可以一次填完建{KIND_META[offerKind].label}。
+              </p>
+              <div className="ml-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFastCreate(offerKind);
+                    setOfferDismissed(true);
+                  }}
+                  className="inline-flex h-7 items-center rounded-lg bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-colors hover:bg-accent-dim"
+                >
+                  直接填表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOfferDismissed(true)}
+                  className="inline-flex h-7 items-center rounded-lg px-2 text-[12px] text-ink-3 transition-colors hover:text-ink"
+                >
+                  继续聊
+                </button>
+              </div>
+            </div>
+          )}
           {anyBusy && (
             <p className="text-xs text-ink-3">
-              正在回复：{Array.from(busyAgents).map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join("、")}…
+              正在回复：{Array.from(busyAgents).map((id) => agents.find((a) => a.id === id)?.name).filter(Boolean).join("、")}
+              {waited > 0 ? ` · ${waited}s` : ""}…
             </p>
           )}
           {error && <p className="text-xs text-red-400">{error}</p>}
