@@ -3,9 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ChatWorkbench } from "@/components/chat-workbench";
-import { WorkbenchSwitch } from "@/components/workbench/workbench-tabs";
 import { StewardGate, useStewardState } from "@/components/workbench/steward-gate";
-import { useWorkbenchView } from "@/lib/workbench-view";
 import { cn } from "@/lib/utils";
 
 // ── AI 工作台 · 对话视图（全局保活层） ──────────────────────────
@@ -18,15 +16,14 @@ import { cn } from "@/lib/utils";
 // 只是 display:none 隐藏：WS 保持、流式输出继续进 state、debounced 保存
 // 照常把新消息落库；回来立即看到最新的现场。
 //
-// 显隐条件：/goals/new && store.view === "chat"（2026-12「对话」页并入
-// AI 工作台后的唯一入口；/chat 只剩跳转）。
+// 显隐条件：/chat。2026-12 用户改主意：对话回到侧栏左下角自己的入口，
+// 新建页只负责「说完一句就跳过来开新对话」。
 // 层本体 absolute 覆盖在 main 区域之上（layout 里 main 外包了一层
 // relative 容器），不参与 flex 分配，Nav 也不受影响。z-40 低于 Nav(z-50)
 // 和审批 Toast(z-[60])，chat 内部的权限弹窗经 portal 挂到 body 之上。
 export function ChatLayer() {
   const pathname = usePathname();
-  const view = useWorkbenchView();
-  const visible = pathname === "/goals/new" && view === "chat";
+  const visible = pathname === "/chat" || pathname.startsWith("/chat/");
   const [everOpened, setEverOpened] = useState(false);
   // 对话的前置门（2026-12）：管家不在线就只显示引导卡，不挂 ChatWorkbench。
   // readyOnce 用 ref：一旦就绪过就别再卸载工作台（卸载会关 WS、杀机器侧 CLI）。
@@ -59,7 +56,6 @@ export function ChatLayer() {
             叫上多个智能体一起讨论；页面切走对话也不会断，回来自动接着看。
           </p>
         </div>
-        <WorkbenchSwitch view="chat" />
       </header>
       {readyOnce.current ? (
         <div className={cn("flex min-h-0 flex-1", ready ? "flex" : "hidden")}>

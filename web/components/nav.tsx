@@ -57,6 +57,7 @@ const RESOURCE_ITEMS: NavItem[] = [
 ];
 
 const SYSTEM_ITEMS: NavItem[] = [
+  { href: "/chat", label: "对话", icon: MessagesSquare },
   { href: "/logs", label: "日志", icon: ScrollText },
   { href: "/settings", label: "设置", icon: Settings },
 ];

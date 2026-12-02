@@ -11,7 +11,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { setWorkbenchView } from "@/lib/workbench-view";
 import { AiCreateDialog } from "@/components/workbench/ai-create-dialog";
 
 import type { CreateKind as WbCreateKind } from "@/lib/task-template";
@@ -57,7 +56,6 @@ export function CreateDialogProvider({ children }: { children: ReactNode }) {
   // 所有「新建」入口都先拨到 create 视图：上一次可能停在对话视图，
   // 只 push URL 不会让已挂载的页面重跑挂载副作用。
   const openMenu = useCallback(() => {
-    setWorkbenchView("create");
     router.push("/goals/new");
   }, [router]);
 

@@ -3,43 +3,28 @@
 // AI 工作台（2026-12 重构：原「新建」页 + 原「对话」页合并到此）。
 //
 // 版面照着 LoopForge 的 /collaboration 首页做：
-//   品牌区 → 输入卡片 → 创建步骤 → 起步卡片 → 说明 → 层级树
-// 发出去之后，同一页变成会话（CreateThread），输入框钉在底部。
-//
-// 「对话」（多智能体 ChatWorkbench）不在这里渲染：它是全局保活层
-// （components/chat-layer.tsx）里的常驻组件，切页不卸载才不会杀掉 ACP 会话。
-// 本页只负责把 view 拨到 chat，保活层订阅 lib/workbench-view 后覆盖上来。
-//
-// 数据：输入框里的一句话交给管家，连接/记录/建对象轮询住在
-// web/lib/new-goal-chat.ts（切页不中断、刷新能接回）。
+//   品牌区 → 输入卡片 → 起步卡片
+// 发出去之后：跳到左下角「对话」页，开一段新对话，把这句话（带上当前类型
+// 的意图）交给管家。2026-12 用户改主意：创建也是对话，记录留在对话历史里
+// （lib/chat-seed.ts 负责把种子递过去，ChatWorkbench 消费一次即清空）。
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { WorkbenchCreateScreen, WorkbenchHero } from "@/components/workbench/workbench-home";
 import { SquadPickerDialog } from "@/components/workbench/squad-picker-dialog";
-import { CreateThread, useNewGoalStore } from "@/components/workbench/create-thread";
-import { WorkbenchSwitch } from "@/components/workbench/workbench-tabs";
 import { KIND_META, type CreateStep } from "@/components/create/create-kinds";
 import { CreateManualForm } from "@/components/create/create-manual-form";
 import { StewardInlineNotice } from "@/components/workbench/steward-gate";
 import { Button } from "@/components/ui";
-import {
-  ask,
-  reset,
-  resumeIfNeeded,
-} from "@/lib/new-goal-chat";
-import { setWorkbenchView, useWorkbenchView, viewFromQuery } from "@/lib/workbench-view";
+import { seedChat } from "@/lib/chat-seed";
 import { useAgents, useBlueprints, useDomains, useGoals, useMachines, useRuntimes, useSquads } from "@/lib/queries";
 import { appendCreateTemplate, CREATE_TEMPLATES, type CreateKind } from "@/lib/task-template";
 
 export default function NewGoalPage() {
   const router = useRouter();
-  // 订阅 store：视图切换（新建/对话）与创建进度各自订阅。
-  const st = useNewGoalStore();
-  const view = useWorkbenchView();
-  const busy = st.busy;
+  // 提交后马上跳对话页，按钮留个短态，避免连点发两遍。
+  const [sending, setSending] = useState(false);
 
   const { data: squads } = useSquads();
   const { data: agents } = useAgents();
@@ -123,12 +108,10 @@ export default function NewGoalPage() {
     [domains, runtimes, agents, squads, blueprints, goals, machineUp, runtimeUp],
   );
 
-  // 深链：?kind= 决定初始类型；?squad= 给工作流预选归属；?view=chat 直接进对话。
-  // 这段只在挂载时跑一次——之后视图由 store 驱动（页面内切换不再改 URL）。
+  // 深链：?kind= 决定初始类型；?squad= 给工作流预选归属。
   useEffect(() => {
     setMounted(true);
     const q = new URLSearchParams(window.location.search);
-    setWorkbenchView(viewFromQuery(q.get("view")));
     const raw = q.get("kind") ?? "";
     const normalized = raw === "domain" ? "project" : raw === "blueprint" ? "workflow" : raw;
     if (["goal", "project", "squad", "agent", "workflow", "schedule"].includes(normalized)) {
@@ -148,29 +131,7 @@ export default function NewGoalPage() {
       setKind("goal");
       setManual(true);
     }
-    void resumeIfNeeded();
   }, []);
-
-  // 建成功 → 切回对应视图：任务进详情，其它进详情或列表。
-  useEffect(() => {
-    if (st.phase !== "created" || !st.createdGoal) return;
-    const target = st.createdGoal.id;
-    const dest =
-      st.createdKind === "goal"
-        ? `/goals/${target}`
-        : st.createdKind === "project"
-          ? `/projects/${target}`
-          : st.createdKind === "squad"
-            ? `/squads/${target}`
-            : st.createdKind === "workflow"
-              ? `/workflows/${target}`
-              : KIND_META[st.createdKind].backHref;
-    const timer = window.setTimeout(() => {
-      reset();
-      router.push(dest);
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [st.phase, st.createdGoal, st.createdKind, router]);
 
   const changeKind = (k: CreateKind) => {
     setKind(k);
@@ -186,51 +147,27 @@ export default function NewGoalPage() {
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
+  // 发出去 = 跳对话页开一段新对话。类型意图写进正文首行，管家照着建；
+  // 记录留在对话历史里，新建页不再重开一段一次性会话。
   const send = (say: string) => {
+    const trimmed = say.trim();
+    if (!trimmed || sending) return;
     // 工作流缺小队：不静默失败，弹一张表单让用户选（2026-12 用户要求）。
     if (kind === "workflow" && !squadId) {
-      setPendingSay(say);
+      setPendingSay(trimmed);
       setSquadPickerOpen(true);
       return;
     }
-    void ask(say, true, kind, { squadId: kind === "workflow" ? squadId : undefined });
+    startChat(trimmed, kind, squadId);
   };
 
-  const backHome = () => {
-    reset();
-    setText("");
+  const startChat = (say: string, at: CreateKind, squad?: string) => {
+    const squadName = squad ? (squads ?? []).find((s) => s.id === squad)?.name : "";
+    const intent = `【新建${KIND_META[at].label}${squadName ? ` · ${squadName}` : ""}】`;
+    setSending(true);
+    seedChat(`${intent}\n${say}`, say.slice(0, 18));
+    router.push("/chat");
   };
-
-  // 对话视图由保活层覆盖，页面留空（不渲染首页，避免两层叠影）。
-  if (mounted && view === "chat") return null;
-
-  // 创建会话进行中：同一页变成会话，输入框钉底。
-  if (!manual && st.phase !== "idle") {
-    return (
-      <div className="flex h-full min-h-0 flex-col bg-surface-0">
-        <div className="mx-auto flex w-full max-w-[900px] min-h-0 flex-1 flex-col px-6 pb-6 pt-5">
-          <div className="mb-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={backHome}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> 回到首页
-            </button>
-            <Link
-              href={meta.backHref}
-              className="text-[12px] text-ink-3 transition-colors hover:text-ink"
-            >
-              去{meta.backLabel}页 <ArrowRight className="ml-0.5 inline h-3 w-3" />
-            </Link>
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-line bg-surface-1 shadow-sm">
-            <CreateThread kind={kind} onReset={backHome} className="h-full" />
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   // 手动表单：保留旧表单（项目/版本上下文需要确定路径），但套上工作台的壳。
   if (manual) {
@@ -241,7 +178,6 @@ export default function NewGoalPage() {
             title={`手动新建${meta.label}`}
             subtitle="不走对话，直接填字段。"
             desc="创建成功后会带你到对应页面。下面只有表单，没有输入框。"
-            aside={<WorkbenchSwitch view="create" className="mt-4" />}
           />
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
             <Button variant="outline" onClick={() => setManual(false)} className="gap-1.5">
@@ -279,10 +215,9 @@ export default function NewGoalPage() {
         onSubmit={() => send(text)}
         onManual={() => setManual(true)}
         textareaRef={textareaRef}
-        busy={busy}
+        busy={sending}
         onCompleteTemplate={insertTemplate}
         notice={<StewardInlineNotice />}
-        toolbar={<WorkbenchSwitch view="create" />}
       />
       {squadPickerOpen && (
         <SquadPickerDialog
@@ -296,7 +231,7 @@ export default function NewGoalPage() {
             setSquadId(id);
             const say = pendingSay || text;
             setPendingSay("");
-            if (say.trim()) void ask(say, true, "workflow", { squadId: id });
+            if (say.trim()) startChat(say.trim(), "workflow", id);
           }}
         />
       )}

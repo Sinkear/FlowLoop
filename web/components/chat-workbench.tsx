@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -30,6 +30,7 @@ import {
   saveChatConversation,
 } from "@/lib/api";
 import { useAgents, useRuntimes } from "@/lib/queries";
+import { getChatSeed, subscribeChatSeed, takeChatSeed } from "@/lib/chat-seed";
 import type { Agent, ChatConversationMeta, Runtime, Skill } from "@/lib/types";
 
 // ── 对话工作台 ───────────────────────────────────────────────
@@ -429,11 +430,15 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   );
 
   // 首次拿到 agent 列表：没有对话就建一段，参与者默认管家（否则第一个在线 agent）。
+  // 但若这次是被「新建页输入框」带过来的，先不建空对话——交给下面的 seed
+  // 效果去建一段并直接把消息发出去，否则会多出一条空会话。
+  const pendingSeed = useSyncExternalStore(subscribeChatSeed, getChatSeed, () => null);
   useEffect(() => {
     if (!hydrated || !agents.length || index.length) return;
+    if (getChatSeed()) return;
     const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
     createConversation(primary ? [primary.id] : []);
-  }, [hydrated, agents, index.length, createConversation, isOnline]);
+  }, [hydrated, agents, index.length, createConversation, isOnline, pendingSeed]);
 
   // 迁移来的对话没有参与者：补上默认对象。
   useEffect(() => {
@@ -808,6 +813,20 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
       ensureSession,
     ]
   );
+
+  // 新建页带过来的种子：建一段新对话，把（带意图的）正文发出去。
+  // 取走即清空，同一段种子只会发一次；再回新建页发一句就是另一段对话。
+  const seededRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pendingSeed || !hydrated || !agents.length) return;
+    if (seededRef.current === pendingSeed.id) return;
+    seededRef.current = pendingSeed.id;
+    const seed = takeChatSeed();
+    if (!seed) return;
+    const primary = agents.find((a) => a.type === "steward") ?? agents.find(isOnline) ?? agents[0];
+    createConversation(primary ? [primary.id] : [], seed.title || NEW_TITLE);
+    void send(seed.say);
+  }, [pendingSeed, hydrated, agents, createConversation, send, isOnline]);
 
   // 参与者增删：右侧面板点击即可加入/移出；加入时顺手把 @name 填进输入框。
   const toggleParticipant = useCallback(
