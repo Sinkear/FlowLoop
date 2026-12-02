@@ -1404,8 +1404,9 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
           <ChatCreateDialog
             kind={fastCreate}
             onClose={() => setFastCreate(null)}
-            onDone={(dest) => {
-              const label = KIND_META[fastCreate].label;
+            onDone={(dest, builtKind) => {
+              // 不关弹窗、不跳页：弹窗自己换成「已建好」回执，用户可以接着建下一步。
+              const label = KIND_META[builtKind].label;
               msgID.current += 1;
               setMessages((prev) => [
                 ...prev,
@@ -1414,14 +1415,13 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
                   text: "",
                   toolName: "flowloop create",
                   output: `已创建${label}：${dest}（平台直接建，没走模型）`,
-                  callId: `fast-${fastCreate}-${msgID.current}`,
+                  callId: `fast-${builtKind}-${msgID.current}`,
                   // 这条卡片自带结果：isResult 决定卡片显示输出而不是「运行中…」。
                   isResult: true,
                   id: msgID.current,
                   ts: Date.now(),
                 },
               ]);
-              setFastCreate(null);
             }}
           />,
           document.body
