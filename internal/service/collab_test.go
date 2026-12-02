@@ -971,8 +971,8 @@ func TestOwnerRunStaysActiveWithPendingWork(t *testing.T) {
 	b := seedAgent(t, st, "b")
 	// A hootl goal with no acceptance checkpoint: a completed owner run would
 	// normally go done.
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "g", Description: "d", DomainID: domID, AssigneeType: "agent", AssigneeID: a, Status: "active", Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "g", Description: "d", DomainID: domID, AssigneeType: "agent", AssigneeID: a, Status: "active"})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}

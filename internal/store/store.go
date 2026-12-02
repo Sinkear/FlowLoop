@@ -155,6 +155,18 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE training_session ADD COLUMN critical_path_ms INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE training_session ADD COLUMN parallel_speedup REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE training_session ADD COLUMN finding_count INTEGER NOT NULL DEFAULT 0`,
+		// Eval suites (RSI-SCOPE-2026-12 P1): columns on the two RSI ledgers.
+		// The tables live in schema.sql; an old DB keeps its rows and gains
+		// these columns with empty defaults.
+		`ALTER TABLE eval_suite ADD COLUMN blueprint_version_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE training_session ADD COLUMN eval_suite_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE training_session ADD COLUMN round_no INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE training_session ADD COLUMN patch_status TEXT NOT NULL DEFAULT 'none'`,
+		`ALTER TABLE rsi_round ADD COLUMN suite_version INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE rsi_round ADD COLUMN quality_delta_json TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE rsi_round ADD COLUMN convergence_state TEXT NOT NULL DEFAULT 'none'`,
+		`ALTER TABLE rsi_round ADD COLUMN rejected_novel_count INTEGER NOT NULL DEFAULT 0`,
+		`CREATE INDEX IF NOT EXISTS idx_eval_run_version ON eval_run(blueprint_version_id)`,
 		`DROP TABLE IF EXISTS trace_span`,
 		// Insight panel (2026-11-08): the optimization-round ledger replaces
 		// the never-written v1 snapshot table — trend data derives from rounds.

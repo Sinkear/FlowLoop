@@ -201,7 +201,7 @@
     <span class="chip">产品版本：v0.0.1-beta.1（build.sh 默认）</span>
     <span class="chip">代码基线：<code>6e6a6a7</code>（2026-11）</span>
     <span class="chip">Phase A–D + §14：已部署</span>
-    <span class="chip">Phase E（评测集 / best checkpoint）：已立项未实施</span>
+    <span class="chip">Phase E（评测集 / 训练闭环）：P1 已落地（标签不变量 · 评测集 · 训练轮 · 补丁流水线 · replay/live 执行器），HTTP/UI 待接</span>
     <span class="chip">注解：正文 <sup class="nref"><a href="#n1">n</a></sup> = 出处编号，见 <a href="#notes">文末注解</a></span>
   </div>
 </header>
@@ -312,7 +312,7 @@
 
 <div class="callout emerald">
   <span class="t">当前实现边界（务必区分设计与现状）</span>
-  DESIGN.md §5 描述的「自然语言验收策略 → 编译成机器检查 + 卡点规则」子系统的代码已退役（<code>compiled checks/gates retired</code>）：当前唯一的验收模式是上面的 HITL / HOOTL 二值；<code>verification_strength</code>、<code>checks</code>、<code>setup</code> 命令执行均不再运行。蓝图与 RSI 的 Phase A–D + §14 已落地，<b>Phase E（评测集 / best checkpoint）已立项未实施</b>。详见第 7 章与第 19–21 章。
+  DESIGN.md §5 描述的「自然语言验收策略 → 编译成机器检查 + 卡点规则」子系统的代码已退役（<code>compiled checks/gates retired</code>）：当前唯一的验收模式是上面的 HITL / HOOTL 二值；<code>verification_strength</code>、<code>checks</code>、<code>setup</code> 命令执行均不再运行。蓝图与 RSI 的 Phase A–D + §14 已落地；<b>Phase E 已落地 P1 的数据模型与训练闭环核心（评测集 / case 双向校验 / 训练轮 / 补丁流水线 / 规则检查器 / replay 与 live 执行器），HTTP/UI 与 best checkpoint 仍在路线图上</b>。详见第 7 章与第 19–21 章。
 </div>
 
 <h2 id="ch2"><span class="no">2</span>快速开始</h2>
@@ -649,7 +649,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <div class="callout">
   <span class="t">实时性与边界</span>
-  Web 只通过同源 <code>/ws</code> 订阅事件（断线自动重连），不轮询核心状态；跨机部署时需要前置反代把 <code>/backend</code>、<code>/ws</code>、<code>/webhooks</code> 转到 daemon。Web 不是权限边界——它的所有请求最终由 daemon 鉴权（见第 11 章）。<b>Phase E</b> 的评测集/AB 采纳界面尚未实现，<code>/training</code> 只呈现已产生的 RSI 数据。
+  Web 只通过同源 <code>/ws</code> 订阅事件（断线自动重连），不轮询核心状态；跨机部署时需要前置反代把 <code>/backend</code>、<code>/ws</code>、<code>/webhooks</code> 转到 daemon。Web 不是权限边界——它的所有请求最终由 daemon 鉴权（见第 11 章）。<b>Phase E</b> 的评测集/AB 采纳界面尚未实现（服务层已有，HTTP/UI 未接），<code>/training</code> 目前只呈现已产生的 RSI 数据。
 </div>
 
 <h2 id="ch11"><span class="no">11</span>权限、安全与隔离</h2>
@@ -714,7 +714,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
     <tr><td><code>docs/FLOWLOOP-SPEC.html</code>（本文）</td><td>全项目详细说明总入口</td><td>产品、架构、运行、接口、运维的第一入口；蓝图与 RSI 在第 13–24 章。</td></tr>
     <tr><td><code>docs/design/DESIGN.md</code></td><td>产品与架构决策基线</td><td>代码注释里的 <code>DESIGN.md §N</code> 指向它；本文第 1–12 章把它的决策转述为当前实现。</td></tr>
     <tr><td><code>docs/design/Collaboration.v2.md</code></td><td>协作模型终稿（Approved）</td><td>协作原语、Change/Integration、16 条 runtime invariants 的权威来源。</td></tr>
-    <tr><td><code>docs/BLUEPRINT-PROPOSAL.md</code></td><td>蓝图设计依据（Phase A–D + §14 已落地）</td><td>schema、节点契约、编译两拍、里程碑与决策记录；Phase E 仍为立项态。</td></tr>
+    <tr><td><code>docs/BLUEPRINT-PROPOSAL.md</code></td><td>蓝图设计依据（Phase A–D + §14 已落地）</td><td>schema、节点契约、编译两拍、里程碑与决策记录；Phase E 的实现范围见 <code>design/RSI-SCOPE-2026-12.md</code>。</td></tr>
     <tr><td><code>docs/PATHS.md</code></td><td>数据布局专题</td><td>每类目录的保留/可清规则与迁移优先级。</td></tr>
     <tr><td><code>docs/UPGRADE.md</code></td><td>升级与回滚专题</td><td>systemd / JEM 两套脚本化流程与故障表。</td></tr>
     <tr><td><code>docs/TEMPLATES.md</code></td><td>模板生态专题</td><td>模板仓库、apply/export、密钥注意事项。</td></tr>
@@ -781,6 +781,8 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
     <tr><td>近似固化</td><td>骨架（L0）3 次同构而细节（L1）不同 → 仍起草，命名键用骨架签名</td></tr>
     <tr><td>同题 A/B</td><td>两个 goal 分别钉 v1/v2 跑同类任务，七项指标对比定采纳</td></tr>
     <tr><td>rsi.max_auto_rounds</td><td>自动迭代轮次上限（默认 10，0=关，只封机器不封人）</td></tr>
+    <tr><td>rsi.max_training_runs</td><td>训练探针并发上限（默认 1，0=关训练，越界回落默认）</td></tr>
+    <tr><td>rsi.max_patches_per_round</td><td>每轮候选数上限（默认 2＝1 主+1 备，1–3，越界/脏值回落 2）</td></tr>
   </tbody>
 </table>
 <p style="color:var(--muted);font-size:13px;margin:8px 0 0">这只是速查版；<b>完整的名词与指标字典</b>（含口径、代码锚点、阈值表、读数演算）见 <a href="#ch24">第 24 章 名词与指标字典</a>，会随对话持续增补。</p>
@@ -794,7 +796,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th>层</th><th>回答的问题</th><th>结构化载体</th><th>与其它层的连接</th></tr></thead>
   <tbody>
-    <tr><td><b>项目（domain）</b></td><td>任务属于哪条业务线、按什么策略验收</td><td>domain 表 + 验收级别（hitl / hootl）</td><td>goal.domain_id；评测集（Phase E）将挂在这一层</td></tr>
+    <tr><td><b>项目（domain）</b></td><td>任务属于哪条业务线、按什么策略验收</td><td>domain 表 + 验收级别（hitl / hootl）</td><td>goal.domain_id；评测集（<code>eval_suite.domain_id</code>）挂在这一层</td></tr>
     <tr><td><b>小队（squad）</b></td><td>有哪些岗位、谁能干什么活</td><td>squad_role 注册表（角色词+岗位说明书）+ 成员名册</td><td>蓝本节点写 <code>capability:角色词</code> 引用它；goal.assignee_type='squad'</td></tr>
     <tr><td><b>蓝本（blueprint）</b></td><td>按什么顺序、什么分支、什么人工卡点去执行</td><td>blueprint_version（JSON 规范图，版本不可变）</td><td>goal.blueprint_version_id 钉住某个已发布版本</td></tr>
   </tbody>
@@ -1073,12 +1075,42 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   <li><b>分析永不被封</b>（可见性不倒退：finding、报告、metrics 照常产出）；<b>人工动作永不在内</b>（人批多少提案、发多少版本都不限）——上限防的是"机器自己刷自己"，到上限只记日志跳过，不报错不断流。</li>
 </ul>
 
-<h3>21.3 采纳的收敛与未来条件（Phase E 立项）</h3>
+<h3>21.3 采纳的收敛与 Phase E 现状</h3>
 <ul>
-  <li><b>现在</b>：采纳=同题 A/B 七项指标支持假设（效率改善且质量不掉）+ 人拍板发布。</li>
-  <li><b>Phase E 评测集</b>（§14.3）：domain 声明 eval_goals 题库，<code>mode=eval</code> 对每道题两版本<b>各真实跑一次</b>，聚合从单对 delta 升级为集合均值 + 符号显著性检验（min_pairs=5 才有结论）<sup class="nref"><a href="#n27">27</a></sup>，达标才允许采纳建议。成本诚实说明：复测=真实执行=花钱花时间，这正是它没有被塞进本轮的原因。</li>
-  <li><b>Phase E best checkpoint</b>（§14.4）：版本链已经是全量 checkpoint，缺的只是"哪个最好"的标注——补 <code>blueprint.best_version_id</code> 人工列、A/B 卡「设为最佳」、列表徽章、绑定默认选中。语义边界：<b>标注不是开关</b>，不自动切流量。AFlow 调研的教训：checkpoint 的价值在检索与复用，不在存储<sup class="nref"><a href="#n18">18</a></sup><sup class="nref"><a href="#n19">19</a></sup>。</li>
+  <li><b>旧路径（仍在）</b>：采纳=同题 A/B 七项指标支持假设（效率改善且质量不掉）+ 人拍板发布。</li>
+  <li><b>Phase E 已落地</b>：评测集（<code>eval_suite/eval_case/eval_point</code>）、约束（<code>eval_constraint</code>）、运行证据（<code>eval_run</code>）、训练轮（<code>eval_round</code>）四组表 + 服务层；训练轮状态机 <code>none→smoke→full→admitted|rejected</code>，smoke 失败只留 smoke 行、不产生 full 行；准入是四项布尔合取（mandatory 全过 ∧ 效率不劣化 ∧ 回归不挂 ∧ 配对显著），<b>没有合成分数</b>（A11）。</li>
+  <li><b>Phase E 待接</b>：HTTP/UI（建套、跑轮、看 verdict）、training assignee 配置、best checkpoint 标注。</li>
+  <li><b>成本诚实说明</b>：复测=真实执行=花钱花时间；平台已用四层措施限制它——smoke 只淘汰不排序（3 条探针）、基线行复用（同一发布版同一 case 只跑一次）、<code>rsi.max_auto_rounds</code> 只封机器不封人、训练探针并发上限 <code>rsi.max_training_runs</code> 且永不插生产队的队。</li>
 </ul>
+
+<h3>21.4 评测集与训练闭环（Phase E · P1 实现）</h3>
+<table>
+  <thead><tr><th style="width:18%">零件</th><th>落点</th><th>为什么这样切</th></tr></thead>
+  <tbody>
+    <tr><td>评测集</td><td><code>eval_suite</code>（一行=一个版本，<code>content_hash</code> 内容指纹）</td><td>改内容=开新版本；同内容重复冻结被拒（"byte-identical … reuse that version"），历史分数才可比</td></tr>
+    <tr><td>题目</td><td><code>eval_case</code> + <code>eval_point</code></td><td>评分点分 functional/constraint/efficiency，每点必须有 <code>check_ref</code> 与证据定位；双向校验（参考实现必过、劣化变体必挂）不过则 case 记 rejected</td></tr>
+    <tr><td>规则检查</td><td><code>rule:nonempty|contains=|absent=|regex=</code></td><td>确定性判断不该交给 LLM；规则结果压过 judge，解析失败在写入时就拒（不留到跑轮时才发现）</td></tr>
+    <tr><td>判读</td><td><code>CaseJudge</code>：逐点 <code>pass/fail/unknown + evidence</code></td><td>无 score、无总分、无裁决；unknown 一律按不通过（fail-closed）</td></tr>
+    <tr><td>执行器</td><td><code>ReplayExecutor</code>（零成本重放已记录 artifact）/ <code>LiveExecutor</code>（真实 goal 生命周期，<code>source_ref</code> 以 <code>rsi:training:</code> 开头）</td><td>无预算上限拒绝、超预算按事故、<code>review</code> 态报错（训练不能等人）；replay 无记录时报错，不许凭空造证据</td></tr>
+    <tr><td>队列隔离</td><td><code>Claim</code> 的 training 分支 + <code>rsi.max_training_runs</code></td><td>探针是二等公民：只在「运行中探针数 &lt; 上限」且「没有更早的生产 run 在排队」时可被领取；生产先跑，探针永不插队；<code>ClaimFriction</code> 单独给出两条原因（上限命中 / 让位给生产）</td></tr>
+    <tr><td>补丁流水线</td><td><code>StageCandidate</code>：ops → V1–V6 → V7 → 草稿版本</td><td>proposer 只能交 <code>{ops, expected_effect, retest_plan}</code>；基版必须是套所钉版本；agent 不写版本、不发布</td></tr>
+    <tr><td>轮次调度</td><td><code>RunPatchRound</code>：主提案跑完，仅在被准入拒绝时测备提案</td><td>备用是"补一轮"，不是"两候选排序"——3 条 smoke 排不出顺序</td></tr>
+    <tr><td>判读（agent）</td><td><code>AgentJudge</code> / <code>GoalJudgeInvoker</code></td><td>判读走 goal 流水线（与执行同一套路由）；prompt 只含任务+产物+rubric，结构上不可能看到提案理由/历史分数；unknown 保留，未知 point_id 报错；<code>review</code> 态报错（判读不能等人）</td></tr>
+    <tr><td>提案（agent）</td><td><code>AgentProposer</code> / <code>AskPrompt</code></td><td>只看到 spec graph 与失败用例<b>标题</b>（不看 rubric，防过拟合）；回包闭枚举严格解析，缺失任一字段即拒；平台 V1–V6→V7→草稿，人发布</td></tr>
+    <tr><td>HTTP 面</td><td><code>/eval/*</code>（handler/eval.go，12 条路由）</td><td>读与编辑永远可用；<code>validate</code>/<code>rounds</code>/<code>rejudge</code> 在缺 executor 或 judge 时返回 <b>409 并点名缺哪一半</b>——半个配置的部署要说明缺什么，不能假装端点不存在；执行器只来自 daemon 配置，客户端无法注入</td></tr>
+    <tr><td>界面</td><td><code>/training/eval</code></td><td>套件列表/详情/用例/评分点/运行记录；冻结后写入面关闭（服务端也拒）；训练配置的缺失原因直接显示在页头</td></tr>
+    <tr><td>验收锚</td><td>A6–A11（服务层已过 A6/A7/A8/A10/A11；A9 由训练门覆盖）</td><td>A7 是类型级保证：<code>CaseInput</code> 无评分点字段，反射测试锁死</td></tr>
+  </tbody>
+</table>
+<div class="callout">
+  <span class="t">实现与设计的已知偏离</span>
+  <ul>
+    <li>V7（hootl 项目不得钉 gate 工作流）落在<b>创建绑定 + 激活编译</b>两处，而不是发布期：<code>blueprint</code> 表没有 <code>domain_id</code>，蓝图归 squad 所有，发布时无法知道会被哪个项目使用。</li>
+    <li>judge/proposer 走 <b>agent 通道</b>（goal 流水线 + ACP 运行时），不是进程内 LLM 调用：仓库内没有 LLM 客户端，这正是选 ACP 的理由——复用已注册运行时的登录/模型路由。代价是每次判读/提案都是一次真实 agent 轮次（有超时与预算上限）。</li>
+    <li>显著性用<b>单侧</b>精确二项检验：<code>min_pairs=5</code> 下双侧最好情况（5-0）也只有 p=0.0625，永远判不显著；决策规则只朝"更好"方向，单侧合法。</li>
+    <li>约束表名为 <code>eval_constraint</code>：<code>CONSTRAINT</code> 是 SQLite 保留字。</li>
+  </ul>
+</div>
 
 <!-- ============ 22 命名 ============ -->
 <h2 id="ch22"><span class="no">22</span>命名：FlowLoop（流程闭环）</h2>

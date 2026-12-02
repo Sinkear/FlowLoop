@@ -166,7 +166,7 @@ func TestHumanConsultDoesNotBlockGate(t *testing.T) {
 	ctx := context.Background()
 	a := seedAgent(t, st, "owner")
 	b := seedAgent(t, st, "guest")
-	g, err := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: a, Status: "active", DomainID: seedDomain(t, st), Category: "hootl"})
+	g, err := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: a, Status: "active", DomainID: seedHootlDomain(t, st)})
 	if err != nil {
 		t.Fatal(err)
 	}

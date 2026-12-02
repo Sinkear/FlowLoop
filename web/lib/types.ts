@@ -1285,3 +1285,69 @@ export interface ChatConversationMeta {
 export interface ChatConversation extends ChatConversationMeta {
   messages: unknown[];
 }
+
+// ── Phase E 评测集（RSI-SCOPE-2026-12.md §3.2）：一个 suite 就是一个版本，
+// 冻结后不可改；case 的评分点三类、每点必须有可定位证据。执行相关的端点
+// 在 daemon 未配置 executor/judge 时返回 409（前端按 code 展示原因）。
+export type EvalPointKind = "functional" | "constraint" | "efficiency";
+export type EvalPoint = {
+  id?: string;
+  case_id?: string;
+  kind: EvalPointKind;
+  text: string;
+  mandatory: boolean;
+  check_kind: "rule" | "judge" | "both";
+  check_ref: string;
+  evidence_hint: string;
+};
+export type EvalCase = {
+  id: string;
+  suite_id: string;
+  title: string;
+  prompt: string;
+  attachments: string[];
+  domain_tags: string[];
+  smoke: boolean;
+  holdout: boolean;
+  status: "draft" | "validated" | "rejected";
+  validation_json: string;
+  created_at: string;
+  points: EvalPoint[];
+};
+export type EvalSuite = {
+  id: string;
+  domain_id: string;
+  blueprint_id: string;
+  blueprint_version_id: string;
+  version: number;
+  source: "conversation" | "history";
+  status: "draft" | "frozen" | "retired";
+  case_count: number;
+  content_hash: string;
+  created_at: string;
+  frozen_at: string;
+};
+export type StagedPatch = {
+  role: "main" | "backup";
+  ops: unknown[];
+  expected_effect: string;
+  retest_plan: string;
+  version_id: string;
+  rejected_reason?: string;
+};
+
+export type EvalRun = {
+  id: string;
+  suite_id: string;
+  case_id: string;
+  blueprint_version_id: string;
+  phase: "smoke" | "full";
+  repeat_idx: number;
+  seed: string;
+  status: "pass" | "fail" | "error";
+  cost_ms: number;
+  cost_usd: number;
+  result_json: string;
+  judge_json: string;
+  created_at: string;
+};

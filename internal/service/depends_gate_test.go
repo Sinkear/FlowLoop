@@ -135,10 +135,10 @@ func TestDependsOnValidation(t *testing.T) {
 func gatingTestGoal(t *testing.T, gs *GoalService, st *store.Store) *Goal {
 	t.Helper()
 	owner := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "gating goal", Description: "depends_on liveness", DomainID: domID,
-		AssigneeType: "agent", AssigneeID: owner, Status: "active", Category: "hootl",
+		AssigneeType: "agent", AssigneeID: owner, Status: "active", 
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

@@ -186,7 +186,7 @@ func TestBlueprintCapabilityOnAgentGoalRefused(t *testing.T) {
 	domID := seedDomain(t, st)
 	g, err := gs.Create(ctx, Goal{
 		Title: "agent goal", AssigneeType: "agent", AssigneeID: owner,
-		Status: "backlog", DomainID: domID, Category: "hootl", BlueprintVersionID: versions[0].ID,
+		Status: "backlog", DomainID: domID, BlueprintVersionID: versions[0].ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
@@ -231,10 +231,10 @@ func bpSpawnFixture(t *testing.T, gs *GoalService, bs *BlueprintService, st *sto
 	if _, err := bs.Publish(ctx, versions[0].ID, "init"); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	g, err := gs.Create(ctx, Goal{
 		Title: "spawn goal", AssigneeType: "agent", AssigneeID: owner,
-		Status: "backlog", DomainID: domID, Category: "hootl", BlueprintVersionID: versions[0].ID,
+		Status: "backlog", DomainID: domID, BlueprintVersionID: versions[0].ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

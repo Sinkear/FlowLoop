@@ -61,7 +61,7 @@ func parkGateScenario(t *testing.T, timeoutJSON string) (*GoalService, *RunServi
 	g, err := gs.Create(ctx, Goal{
 		Title: "park goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

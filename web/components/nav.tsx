@@ -7,6 +7,7 @@ import {
   Bot,
   FolderGit2,
   LayoutDashboard,
+  LayoutTemplate,
   Menu,
   MessagesSquare,
   Plus,
@@ -178,6 +179,7 @@ export function Nav() {
               { href: "/im", label: "IM 渠道" },
               { href: "/schedules", label: "定时任务" },
               { href: "/training", label: "迭代" },
+              { href: "/training/eval", label: "评测集" },
             ]}
             onNavigate={() => setMobileOpen(false)}
           />
@@ -269,6 +271,7 @@ export function Nav() {
 
         <div className="flex flex-col gap-0.5 border-t border-line/70 pt-2">
           <NavLink item={{ href: "/infra", label: "运行环境", icon: Server }} active={pathname.startsWith("/infra")} />
+          <NavLink item={{ href: "/training/eval", label: "评测集", icon: LayoutTemplate }} active={pathname.startsWith("/training/eval")} />
           <NavLink item={{ href: "/im", label: "IM 渠道", icon: MessagesSquare }} active={isActive({ href: "/im", label: "IM 渠道", icon: MessagesSquare })} />
         </div>
       </div>

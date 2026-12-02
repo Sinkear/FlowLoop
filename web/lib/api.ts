@@ -538,10 +538,76 @@ export const listSquadWorkflows = (squadId: string, limit = 10) =>
 // 规范图与执行图共用 WorkflowGraph 形状（§4.12），前端零布局改动复用
 // workflow-graph 组件渲染。goal.blueprint_version_id 钉 published 版本，
 // Activate 时编译成 gated sub_goal。
-export const listBlueprints = (squadId?: string) =>
-  api<import("./types").Blueprint[]>(
-    squadId ? `/blueprints?squad_id=${encodeURIComponent(squadId)}` : "/blueprints",
+// domainId 让服务端按项目验收级别过滤：HOOTL 项目下不列出含 gate 的工作流
+// （筛选器是体验，V7 才是保证——创建/激活仍会被 400 挡住）。
+export const listBlueprints = (squadId?: string, domainId?: string) => {
+  const qs = new URLSearchParams();
+  if (squadId) qs.set("squad_id", squadId);
+  if (domainId) qs.set("domain_id", domainId);
+  const q = qs.toString();
+  return api<import("./types").Blueprint[]>(q ? `/blueprints?${q}` : "/blueprints");
+};
+
+// ── Phase E 评测集（API 在 internal/server/handler/eval.go）────────────
+// 读接口在 daemon 上永远可用；执行接口（validate/rounds/rejudge）需要
+// executor + judge，未配置时服务端 409 并说明缺哪一半。
+export const listEvalSuites = (domainId?: string) =>
+  api<import("./types").EvalSuite[]>(
+    domainId ? `/eval/suites?domain_id=${encodeURIComponent(domainId)}` : "/eval/suites",
   );
+
+export const createEvalSuite = (body: {
+  domain_id: string;
+  blueprint_version_id: string;
+  blueprint_id?: string;
+  source?: "conversation" | "history";
+}) =>
+  api<import("./types").EvalSuite>("/eval/suites", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const getEvalSuite = (id: string) =>
+  api<{ suite: import("./types").EvalSuite; cases: import("./types").EvalCase[] }>(
+    `/eval/suites/${id}`,
+  );
+
+export const addEvalCase = (
+  suiteId: string,
+  body: {
+    title: string;
+    prompt: string;
+    attachments?: string[];
+    domain_tags?: string[];
+    smoke?: boolean;
+    holdout?: boolean;
+    points: import("./types").EvalPoint[];
+  },
+) =>
+  api<import("./types").EvalCase>(`/eval/suites/${suiteId}/cases`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const freezeEvalSuite = (id: string) =>
+  api<import("./types").EvalSuite>(`/eval/suites/${id}/freeze`, { method: "POST" });
+
+export const listEvalRuns = (suiteId: string, limit = 200) =>
+  api<import("./types").EvalRun[]>(`/eval/suites/${suiteId}/runs?limit=${limit}`);
+
+export const getEvalTrainingStatus = () =>
+  api<{
+    executor: { configured: boolean; reason: string; budget_usd: number; assignee_type: string };
+    judge: { configured: boolean; reason: string; budget_usd: number; timeout_seconds: number };
+    proposer: { configured: boolean; reason: string; budget_usd: number; timeout_seconds: number };
+  }>("/eval/training");
+
+// proposer 出的是一个闭枚举 patch 对象，平台校验后落成草稿版本；发布仍归人。
+export const proposeEvalPatch = (suiteId: string, baseVersionId: string) =>
+  api<import("./types").StagedPatch>(`/eval/suites/${suiteId}/propose`, {
+    method: "POST",
+    body: JSON.stringify({ base_version_id: baseVersionId }),
+  });
 
 // 创建（web 工作流编辑器唯一后门之外的正规入口）：content 是完整的规范 JSON
 // 字符串，保存即过 V1–V6 校验，失败 400 带逐条原因。

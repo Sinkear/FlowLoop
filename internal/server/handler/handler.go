@@ -66,6 +66,17 @@ type Handlers struct {
 	ProjectSquad *service.ProjectSquadService
 	// RSI is the training-session / trace-analysis service (训练分析).
 	RSI *service.RSIService
+	// Eval is the Phase E evaluation-set service (nil = feature off).
+	Eval *service.EvalService
+	// EvalExec holds the executor + judge used by the two execution endpoints.
+	// nil = reads work, runs answer 409.
+	EvalExec *service.EvalRuntime
+	// Training is the resolved probe config (for GET /eval/training).
+	Training *service.TrainingConfig
+	// Judge is the resolved judging identity (nil = not loaded).
+	Judge *service.JudgeConfig
+	// Proposer is the resolved asking identity (nil = not loaded).
+	Proposer *service.ProposerConfig
 	// Blueprint is the spec-graph service (Phase A, docs/BLUEPRINT-PROPOSAL.md):
 	// versioned orchestration blueprints — create/draft/publish + spec-graph
 	// rendering. A goal pins a published version and the compiler turns it
@@ -134,6 +145,23 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /goals/{id}/changes", h.listGoalChanges)
 	mux.HandleFunc("GET /goals/{id}/comments", h.listComments)
 	mux.HandleFunc("POST /goals/{id}/comments", h.createComment)
+
+	// Phase E (evaluation sets): suites/cases/constraints/runs + the two
+	// execution endpoints (validate, run round). Execution answers 409 until
+	// an executor + judge are configured.
+	mux.HandleFunc("GET /eval/suites", h.listEvalSuites)
+	mux.HandleFunc("POST /eval/suites", h.createEvalSuite)
+	mux.HandleFunc("GET /eval/suites/{id}", h.getEvalSuite)
+	mux.HandleFunc("POST /eval/suites/{id}/cases", h.addEvalCase)
+	mux.HandleFunc("POST /eval/suites/{id}/freeze", h.freezeEvalSuite)
+	mux.HandleFunc("GET /eval/suites/{id}/runs", h.listEvalRuns)
+	mux.HandleFunc("POST /eval/suites/{id}/rounds", h.runEvalRound)
+	mux.HandleFunc("POST /eval/suites/{id}/rejudge", h.rejudgeEvalSuite)
+	mux.HandleFunc("POST /eval/suites/{id}/propose", h.proposeEvalPatch)
+	mux.HandleFunc("GET /eval/constraints", h.listEvalConstraints)
+	mux.HandleFunc("POST /eval/constraints", h.addEvalConstraint)
+	mux.HandleFunc("POST /eval/cases/{id}/validate", h.validateEvalCase)
+	mux.HandleFunc("GET /eval/training", h.trainingStatus)
 
 	// RSI (训练分析): sessions, findings, overview.
 	mux.HandleFunc("GET /rsi/sessions", h.listRsiSessions)

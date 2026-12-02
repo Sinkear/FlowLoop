@@ -442,6 +442,15 @@ func (d *Daemon) SetBlueprintService(svc *service.BlueprintService) {
 }
 
 // Run starts the dispatch loop. Blocks until ctx is cancelled.
+// firstN caps a sample slice for one-line logging: the counts are complete,
+// the sample is only there to make the log actionable.
+func firstN(xs []string, n int) []string {
+	if len(xs) <= n {
+		return xs
+	}
+	return xs[:n]
+}
+
 func (d *Daemon) Run(ctx context.Context) error {
 	d.ctx = ctx
 	d.recoverWorkers(ctx)
@@ -459,6 +468,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 		if len(rec) > 0 {
 			logging.Warnf("daemon: startup recovery reclaimed %d run(s) left 'running' (was only a count before — no ids)", len(rec))
 		}
+	}
+	// D1 invariant (RSI-SCOPE-2026-12): rows written before the project-level
+	// acceptance mode became authoritative may disagree with it. P0 does not
+	// rewrite them — a human decides which side is wrong — but naming them
+	// once here beats letting the drift stay invisible.
+	if drift, err := service.AuditAcceptanceDrift(ctx, d.st); err != nil {
+		logging.Errorf("daemon: audit acceptance drift: %v", err)
+	} else if !drift.Empty() {
+		logging.Warnf("daemon: acceptance drift — %d goal(s), %d schedule(s) disagree with their project; %d hootl goal(s) pin a gate workflow (pre-D1 rows, left untouched): goals=%v schedules=%v hootl_gates=%v",
+			len(drift.Goals), len(drift.Schedules), len(drift.HootlGates),
+			firstN(drift.Goals, 5), firstN(drift.Schedules, 5), firstN(drift.HootlGates, 5))
 	}
 	// P0-1 (决策 6-11): terminal runs whose reconcile never happened (a crash
 	// between the terminal UPDATE and the reconcile transaction) replay their
@@ -2914,6 +2934,19 @@ func (d *Daemon) fireSchedule(ctx context.Context, r scheduleDueRow) {
 	if wf.BudgetUSD <= 0 {
 		wf.BudgetUSD = 2
 	}
+	// D1 invariant: a fired goal's category is DERIVED from its project, not
+	// from the saved schedule (the schedule may predate a level change). A
+	// hootl project must not carry a gate-bearing pin (V7) — a fired goal must
+	// never park on a human gate nobody is watching for.
+	{
+		var rawLevel string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(acceptance_level,'') FROM domain WHERE id=?`, r.DomainID).Scan(&rawLevel); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			logging.Infof("daemon: schedule %s load domain acceptance level: %v", r.ScheduleID, err)
+			return
+		}
+		r.Category = service.EffectiveAcceptanceLevel(rawLevel)
+	}
 	if wf.BlueprintVersionID != "" {
 		var status string
 		switch err := tx.QueryRowContext(ctx,
@@ -2926,6 +2959,24 @@ func (d *Daemon) fireSchedule(ctx context.Context, r scheduleDueRow) {
 			return
 		case status != "published":
 			logging.Infof("daemon: schedule %s pinned workflow version %s is %s — firing without a workflow", r.ScheduleID, wf.BlueprintVersionID, status)
+			wf.BlueprintVersionID = ""
+		}
+	}
+	if wf.BlueprintVersionID != "" && r.Category == service.AcceptanceHOOTL {
+		var content string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT content FROM blueprint_version WHERE id=?`, wf.BlueprintVersionID).Scan(&content); err != nil {
+			logging.Infof("daemon: schedule %s load pinned workflow content: %v", r.ScheduleID, err)
+			return
+		}
+		var spec service.SpecGraph
+		if err := json.Unmarshal([]byte(content), &spec); err != nil {
+			// Cannot prove the spec gate-free → fail closed (same policy as
+			// the blueprint picker): fire without the workflow.
+			logging.Warnf("daemon: schedule %s: pinned workflow %s is not valid JSON (%v) — firing without a workflow", r.ScheduleID, wf.BlueprintVersionID, err)
+			wf.BlueprintVersionID = ""
+		} else if problems := service.ValidateAgainstAcceptance(&spec, r.Category); len(problems) > 0 {
+			logging.Warnf("daemon: schedule %s: hootl project but pinned workflow has gates (%v) — firing without a workflow", r.ScheduleID, problems)
 			wf.BlueprintVersionID = ""
 		}
 	}

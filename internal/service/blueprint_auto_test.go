@@ -60,7 +60,7 @@ func autoGateScenario(t *testing.T, autoJSON, seedSummary string) (*GoalService,
 	g, err := gs.Create(ctx, Goal{
 		Title: "auto goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

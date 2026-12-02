@@ -24,7 +24,7 @@ func TestBlueprintDeleteRefusesWhileNonTerminalGoalPins(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "pinned backlog", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: worker, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create pinned goal: %v", err)
@@ -46,7 +46,7 @@ func TestBlueprintDeleteCascadesVersionsAndProposals(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "terminal history", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: worker, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create pinned goal: %v", err)

@@ -170,7 +170,16 @@ export function ProjectForm({ project, onClose, onCreated, embedded }: { project
           <Field label="验收级别" hint={ACCEPTANCE_DESC[level]}>
             <Segmented
               value={level}
-              onChange={(v) => setLevelState(v)}
+              onChange={(v) => {
+                if (v === "hootl" && project && project.acceptance_level !== "hootl") {
+                  // D4 (RSI-SCOPE-2026-12): 切到 HOOTL 等于撤销对在建任务的
+                  // 人工复核承诺。存在在建任务时后端会拒绝，这里先讲清楚。
+                  if (!window.confirm("切到 HOOTL 后，项目里的任务不会再有人工复核收尾，含人工 gate 的工作流也不能再用。存在在建任务时会被后端拒绝——确定切换？")) {
+                    return;
+                  }
+                }
+                setLevelState(v);
+              }}
               options={[
                 { value: "", label: "待定" },
                 { value: "hitl", label: "人工验收 HITL" },

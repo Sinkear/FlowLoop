@@ -428,7 +428,42 @@ func (s *DomainService) SetAcceptanceLevel(ctx context.Context, id, level string
 	if err := validateAcceptanceLevel(level); err != nil {
 		return nil, err
 	}
-	res, err := s.st.DB().ExecContext(ctx,
+	// D4 (RSI-SCOPE-2026-12): promoting a project to hootl removes the human
+	// checkpoint it promised when the current work was created. That promise
+	// cannot be revoked under running work — finish or cancel first. The
+	// opposite direction (hootl→hitl) tightens, so it always passes.
+	//
+	// The read, the count and the write run in ONE transaction: with a single
+	// sqlite connection a check outside the write would still let a concurrent
+	// create slip a fresh hitl goal in between, which is exactly the window
+	// this guard exists to close.
+	tx, err := s.st.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("set domain acceptance level: %w", err)
+	}
+	defer tx.Rollback()
+	var stored string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COALESCE(acceptance_level,'') FROM domain WHERE id=?`, id).Scan(&stored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("load domain acceptance level: %w", err)
+	}
+	if level == AcceptanceHOOTL && EffectiveAcceptanceLevel(stored) != AcceptanceHOOTL {
+		var inFlight int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM goal WHERE domain_id=? AND status NOT IN ('done','failed','cancelled')`,
+			id).Scan(&inFlight); err != nil {
+			return nil, fmt.Errorf("count in-flight goals: %w", err)
+		}
+		if inFlight > 0 {
+			return nil, NewValidationError(fmt.Sprintf(
+				"cannot switch the project to hootl while %d goal(s) are still in flight: finish or cancel them first — they were created under a human-reviewed commitment",
+				inFlight))
+		}
+	}
+	res, err := tx.ExecContext(ctx,
 		`UPDATE domain SET acceptance_level=? WHERE id=?`, level, id)
 	if err != nil {
 		return nil, fmt.Errorf("set domain acceptance level: %w", err)
@@ -439,6 +474,9 @@ func (s *DomainService) SetAcceptanceLevel(ctx context.Context, id, level string
 	}
 	if n == 0 {
 		return nil, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("set domain acceptance level: %w", err)
 	}
 	return s.Get(ctx, id)
 }

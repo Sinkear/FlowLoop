@@ -249,6 +249,26 @@ func main() {
 	}()
 
 	srv := server.New(st, bus, d, goalSvc, runSvc, commentSvc, squadSvc, schedSvc, domainSvc, imConn, teamImportSvc, skillSvc, intakeSvc)
+	evalSvc := service.NewEvalService(st, bus)
+	trainingCfg := service.LoadTrainingConfig(ctx, settingsSvc)
+	judgeCfg := service.LoadJudgeConfig(ctx, settingsSvc)
+	proposerCfg := service.LoadProposerConfig(ctx, settingsSvc)
+	srv.SetEval(evalSvc, &trainingCfg, &judgeCfg, &proposerCfg)
+	if trainingCfg.Configured() {
+		logging.Infof("eval: training probes enabled (%s)", trainingCfg.String())
+	} else if reason := trainingCfg.MissingReason(); reason != "" {
+		logging.Infof("eval: %s", reason)
+	}
+	if judgeCfg.Configured() {
+		logging.Infof("eval: judge enabled (type=%s, budget=%.2f, timeout=%s)", judgeCfg.AssigneeType, judgeCfg.BudgetUSD, judgeCfg.Timeout)
+	} else if reason := judgeCfg.MissingReason(); reason != "" {
+		logging.Infof("eval: %s", reason)
+	}
+	if proposerCfg.Configured() {
+		logging.Infof("eval: proposer enabled (type=%s, budget=%.2f, timeout=%s)", proposerCfg.AssigneeType, proposerCfg.BudgetUSD, proposerCfg.Timeout)
+	} else if reason := proposerCfg.MissingReason(); reason != "" {
+		logging.Infof("eval: %s", reason)
+	}
 	srv.SetRSI(rsiSvc)
 	srv.SetBlueprint(blueprintSvc)
 	srv.SetTemplates(templateSvc, templateApplySvc)

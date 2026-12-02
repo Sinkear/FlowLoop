@@ -28,11 +28,12 @@ flowloop skill list
 ## goal（任务）
 
 ```bash
-flowloop create goal --title "修复登录超时" --domain "flowloop" --assignee "主程" --category hitl
+flowloop create goal --title "修复登录超时" --domain "flowloop" --assignee "主程"
 ```
 
 必填：`--title`、`--domain`；平台已有 agent 时 `--assignee` 也必填（`--assignee_type squad` 时传小队）。
-可选：`--description`、`--assignee_type`（默认 agent）、`--category`（默认 hitl，`hootl` 跳过人工复核）。
+可选：`--description`、`--assignee_type`（默认 agent）、`--blueprint`（钉工作流版本）、`--execution_mode`（`infer`/`train`）。
+`--category` 不是可选项：任务的验收级别从项目继承（`domain.acceptance_level`），传了只当断言，与项目不一致会被 400 拒绝。要免人工复核就改项目级别。
 
 ```json
 {"status":"created","message":"✅ 已创建任务：修复登录超时（goal 9f3c1a7b），agent 开始执行","entity":{"id":"9f3c1a7b2d4e5f6089ab7c6d5e4f3a21","title":"修复登录超时","status":"active","assignee_type":"agent"}}
@@ -92,7 +93,7 @@ flowloop create schedule --name "每日巡检" --title "每日巡检" --cron "0 
 ```
 
 必填：`--name`、`--title`（每次触发生成的任务标题）、`--cron`、`--domain`、`--assignee`（执行 agent 或小队）。
-可选：`--description`、`--assignee_type`、`--category`。
+可选：`--description`、`--assignee_type`。`--category` 同样从项目派生，不是自由选项。
 
 ```json
 {"status":"created","message":"✅ 已创建定时任务：每日巡检（0 9 * * *），下次执行 11-21 09:00（本地时间）","entity":{"id":"8091a2b3c4d5e6f708192a3b4c5d6e7f","name":"每日巡检","cron_expression":"0 9 * * *","domain_id":"d4e5f6a7b8c9d0e1f2a3b4c5d6e7f809"}}

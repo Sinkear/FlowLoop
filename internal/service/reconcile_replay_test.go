@@ -127,8 +127,8 @@ func TestReconcilePendingTerminalReplaysOwnerRun(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()
 	a := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: a, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: a, Status: "active", DomainID: domID})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}

@@ -141,8 +141,8 @@ func TestTerminalMentionReopensGoal(t *testing.T) {
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
 	agentB := seedAgent(t, st, "B")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active", Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active"})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}
@@ -182,8 +182,8 @@ func TestTerminalPlainCommentLandsOnly(t *testing.T) {
 	gs, rs, cs, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active", Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active"})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}
@@ -214,8 +214,8 @@ func TestTerminalAgentMentionNoReopen(t *testing.T) {
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
 	agentB := seedAgent(t, st, "B")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active", Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active"})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}
@@ -357,8 +357,8 @@ func TestDoneCancelsQueuedRuns(t *testing.T) {
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
 	agentB := seedAgent(t, st, "B")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active", Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "work", Description: "do it", DomainID: domID, AssigneeType: "agent", AssigneeID: agentA, Status: "active"})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}

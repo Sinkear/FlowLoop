@@ -31,9 +31,9 @@ func TestClaimFrictionExplainsMachineOffline(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()
 	a := seedAgent(t, st, "a")
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	g, err := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: a,
-		Status: "active", DomainID: domID, Category: "hootl"})
+		Status: "active", DomainID: domID})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}

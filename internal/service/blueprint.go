@@ -1287,6 +1287,36 @@ func (s *BlueprintService) ListBySquad(ctx context.Context, squadID string) ([]B
 	return out, rows.Err()
 }
 
+// ListBySquadForDomain is ListBySquad plus the hootl selection filter
+// (RSI-SCOPE-2026-12 A3): a hootl project cannot bind a workflow containing
+// gate nodes (V7), so the pick list must not OFFER one — the guarantee is the
+// validator, this is the experience layer that keeps a human from choosing an
+// option that will be rejected. Non-hootl projects see the unfiltered list.
+func (s *BlueprintService) ListBySquadForDomain(ctx context.Context, squadID, domainID string) ([]Blueprint, error) {
+	out, err := s.ListBySquad(ctx, squadID)
+	if err != nil || domainID == "" || len(out) == 0 {
+		return out, err
+	}
+	level, found, err := effectiveDomainLevel(ctx, s.st.DB(), domainID)
+	if err != nil {
+		return nil, err
+	}
+	if !found || level != AcceptanceHOOTL {
+		return out, nil
+	}
+	kept := out[:0]
+	for _, b := range out {
+		hasGate, err := blueprintHasGateInPublished(ctx, s.st.DB(), b.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !hasGate {
+			kept = append(kept, b)
+		}
+	}
+	return kept, nil
+}
+
 // ListVersions returns one blueprint's versions newest first.
 func (s *BlueprintService) ListVersions(ctx context.Context, blueprintID string) ([]BlueprintVersion, error) {
 	rows, err := s.st.DB().QueryContext(ctx,
@@ -1502,6 +1532,17 @@ func (s *GoalService) compileBlueprintTx(ctx context.Context, tx *sql.Tx, goalID
 		`SELECT title, COALESCE(description,''), COALESCE(source_ref,''), category, COALESCE(domain_id,''), COALESCE(connection_id,''), created_by_type FROM goal WHERE id=?`,
 		goalID).Scan(&title, &description, &sourceRef, &category, &domainID, &connID, &createdByType); err != nil {
 		return fmt.Errorf("load goal for compile: %w", err)
+	}
+	// V7 at the compile boundary (RSI-SCOPE-2026-12 D2): Activate re-checks
+	// the pin because the project's acceptance level may have changed to
+	// hootl AFTER the goal was created — a stale pin must not start an
+	// unattended run that parks on a human gate nobody is watching for.
+	if level, found, err := effectiveDomainLevel(ctx, tx, domainID); err != nil {
+		return err
+	} else if found {
+		if problems := ValidateAgainstAcceptance(&g, level); len(problems) > 0 {
+			return acceptanceGateError(versionID, problems)
+		}
 	}
 	goalFields := map[string]string{
 		"id": goalID, "title": title, "description": description, "source_ref": sourceRef,

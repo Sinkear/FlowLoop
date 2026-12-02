@@ -93,11 +93,17 @@ func TestIntakeCreateGoal(t *testing.T) {
 		t.Fatalf("first run must be queued for execution, got %q", runStatus)
 	}
 
-	// category passes through the intake path untouched: HOOTL goals are
-	// created with category=hootl (the service would default an empty value
-	// back to hitl).
+	// D1: the acceptance level comes from the PROJECT, and the intake path
+	// carries it through untouched — an unattended task is created on a hootl
+	// project, and the stored category follows without the caller saying so.
+	hootlDom, err := d.domainSvc.Create(ctx, service.Domain{
+		Name: "d-hootl", GitURL: "https://e.com/d-hootl.git", AcceptanceLevel: service.AcceptanceHOOTL,
+	})
+	if err != nil {
+		t.Fatalf("seed hootl domain: %v", err)
+	}
 	if r := d.intakeCreateGoal(ctx, intakeAction{Goal: goalAction{
-		Title: "免复检任务", AssigneeID: "a1", DomainID: domID, Category: "hootl",
+		Title: "免复检任务", AssigneeID: "a1", DomainID: hootlDom.ID,
 	}}).Message; !strings.Contains(r, "已创建任务") {
 		t.Fatalf("hootl creation reply, got %q", r)
 	}
@@ -107,7 +113,13 @@ func TestIntakeCreateGoal(t *testing.T) {
 		t.Fatalf("hootl goal must exist: %v", err)
 	}
 	if category != "hootl" {
-		t.Fatalf("intake must persist category=hootl, got %q", category)
+		t.Fatalf("intake must persist the project's category=hootl, got %q", category)
+	}
+	// A caller that tries to override the project's level is refused.
+	if r := d.intakeCreateGoal(ctx, intakeAction{Goal: goalAction{
+		Title: "越权任务", AssigneeID: "a1", DomainID: domID, Category: "hootl",
+	}}).Message; !strings.Contains(r, "conflicts") {
+		t.Fatalf("category override must be refused, got %q", r)
 	}
 	_ = d.intakeSvc.ClearDraft(ctx)
 
@@ -168,7 +180,13 @@ func TestIntakeCreateSchedule(t *testing.T) {
 	t.Parallel()
 	d, _ := newIntakeDaemon(t)
 	ctx := context.Background()
-	domID := firstID(t, ctx, d, `SELECT id FROM domain`)
+	hootlDom, err := d.domainSvc.Create(ctx, service.Domain{
+		Name: "d-sched-hootl", GitURL: "https://e.com/d-sched-hootl.git", AcceptanceLevel: service.AcceptanceHOOTL,
+	})
+	if err != nil {
+		t.Fatalf("seed hootl domain: %v", err)
+	}
+	hootlDomID := hootlDom.ID
 
 	reply := d.intakeCreateSchedule(ctx, intakeAction{Intent: "create_schedule", Schedule: struct {
 		Name         string `json:"name"`
@@ -179,7 +197,7 @@ func TestIntakeCreateSchedule(t *testing.T) {
 		AssigneeType string `json:"assignee_type"`
 		DomainID     string `json:"domain_id"`
 		Category     string `json:"category"`
-	}{Name: "每小时巡检", Title: "定时巡检", Cron: "0 * * * *", AssigneeID: "a1", DomainID: domID, Category: "hootl"}}).Message
+	}{Name: "每小时巡检", Title: "定时巡检", Cron: "0 * * * *", AssigneeID: "a1", DomainID: hootlDomID}}).Message
 	if !strings.Contains(reply, "已创建定时任务") {
 		t.Fatalf("expected creation reply, got %q", reply)
 	}
@@ -189,7 +207,7 @@ func TestIntakeCreateSchedule(t *testing.T) {
 		t.Fatalf("schedule must exist: %v", err)
 	}
 	if schedCategory != "hootl" {
-		t.Fatalf("intake must persist schedule category=hootl, got %q", schedCategory)
+		t.Fatalf("intake must persist the project's schedule category=hootl, got %q", schedCategory)
 	}
 	// Bad cron → the validator's message, not a crash.
 	if r := d.intakeCreateSchedule(ctx, intakeAction{Intent: "create_schedule", Schedule: struct {
@@ -201,7 +219,7 @@ func TestIntakeCreateSchedule(t *testing.T) {
 		AssigneeType string `json:"assignee_type"`
 		DomainID     string `json:"domain_id"`
 		Category     string `json:"category"`
-	}{Name: "坏cron", Title: "x", Cron: "not-a-cron", AssigneeID: "a1", DomainID: domID}}).Message; !strings.Contains(r, "创建定时任务失败") {
+	}{Name: "坏cron", Title: "x", Cron: "not-a-cron", AssigneeID: "a1", DomainID: hootlDomID}}).Message; !strings.Contains(r, "创建定时任务失败") {
 		t.Fatalf("bad cron must surface the validator message, got %q", r)
 	}
 

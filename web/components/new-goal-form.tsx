@@ -46,10 +46,6 @@ export function NewGoalForm({
   const [description, setDescription] = useState("");
   const [domainId, setDomainId] = useState("");
   const [domainErr, setDomainErr] = useState("");
-  // 验收级别优先级：任务级 > 项目默认 > 平台默认(HITL)。
-  // 默认模式「跟随项目」在提交时把项目当前级别固化成任务级值——项目之后
-  // 改级别不会回溯已有任务（创建时快照），这样任务页的徽章永远可信。
-  const [categoryMode, setCategoryMode] = useState<"inherit" | "hitl" | "hootl">("inherit");
   const [assigneeType, setAssigneeType] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [assigneeErr, setAssigneeErr] = useState("");
@@ -86,7 +82,7 @@ export function NewGoalForm({
   // 工作流列表按小队取：只有该小队的已发布工作流才出现在下拉里。
   // 没选小队时传一个不可能命中的 id，避免顺带拉全量列表（全局工作流不能钉）。
   const scopedSquadId = assigneeType === "squad" && assigneeId ? assigneeId : "__none__";
-  const { data: squadBlueprints, isPending: squadWorkflowsPending } = useBlueprints(scopedSquadId);
+  const { data: squadBlueprints, isPending: squadWorkflowsPending } = useBlueprints(scopedSquadId, domainId);
   const squadWorkflows = (squadBlueprints ?? []).filter((b) => b.latest_version_id);
 
   const selectedSquad = (squads ?? []).find((s) => s.id === assigneeId);
@@ -204,8 +200,9 @@ export function NewGoalForm({
     const lvl = domains?.find((d) => d.id === domainId)?.acceptance_level;
     return lvl === "hitl" || lvl === "hootl" ? lvl : "";
   })();
-  const effectiveCategory: "hitl" | "hootl" =
-    categoryMode === "inherit" ? (projectLevel || "hitl") : categoryMode;
+  // 验收级别是项目级不变量（RSI-SCOPE-2026-12 D1）：任务从项目继承，
+  // 没有任务级覆盖。项目未设置按 HITL，与后端 EffectiveAcceptanceLevel 一致。
+  const effectiveCategory: "hitl" | "hootl" = projectLevel || "hitl";
   // 迭代工作流跟工作流走：自动拆解没有可迭代的图，UI 不展示开关，
   // 提交端也强制 infer，防止「先勾选再切回自动拆解」把 train 带出去。
   const executionMode: ExecutionMode = workflowInEffect && review ? "train" : "infer";
@@ -445,36 +442,23 @@ export function NewGoalForm({
             ))}
           </select>
         </Field>
-        {/* 验收级别：优先级 任务 > 项目 > 平台默认。选「跟随项目」时按项目
-            当前级别在创建时固化；显式选 HITL/HOOTL 则覆盖项目默认。 */}
+        {/* 验收级别是项目级不变量（RSI-SCOPE-2026-12 D1）：任务只继承、
+            不能覆盖。要改这里看到的结论，去项目页改项目的验收级别。 */}
         <Field
-          label="验收级别"
+          label="验收级别（继承自项目）"
           hint={
-            categoryMode === "inherit"
-              ? projectLevel === "hootl"
-                ? "跟随项目：HOOTL 免复检（创建时固化）"
-                : projectLevel === "hitl"
-                  ? "跟随项目：HITL 人工验收（创建时固化）"
-                  : domainId
-                    ? "项目未设置验收级别 → 按 HITL"
-                    : "选择项目后继承；未选项目默认 HITL"
-              : "任务级覆盖项目默认——只影响本任务"
+            projectLevel === "hootl"
+              ? "HOOTL 免复检——由所属项目决定；改项目级别才能改"
+              : projectLevel === "hitl"
+                ? "HITL 人工验收——由所属项目决定；改项目级别才能改"
+                : domainId
+                  ? "项目未设置验收级别 → 按 HITL"
+                  : "选择项目后继承；未选项目默认 HITL"
           }
         >
-          <select
-            value={categoryMode}
-            onChange={(e) => {
-              const v = e.target.value;
-              setCategoryMode(v === "inherit" ? "inherit" : v === "hootl" ? "hootl" : "hitl");
-            }}
-            className={inputCls}
-          >
-            <option value="inherit">
-              跟随项目{projectLevel ? `（当前：${projectLevel === "hootl" ? "HOOTL" : "HITL"}）` : domainId ? "（项目未设置 → HITL）" : "（选项目后继承，否则 HITL）"}
-            </option>
-            <option value="hitl">HITL · 人工验收（任务级覆盖）</option>
-            <option value="hootl">HOOTL · 免复检（任务级覆盖）</option>
-          </select>
+          <div className={`${inputCls} flex items-center`}>
+            {effectiveCategory === "hootl" ? "HOOTL · 免复检" : "HITL · 人工验收"}
+          </div>
         </Field>
         <Field label="负责人类型">
           <select

@@ -203,7 +203,12 @@ type goalAction struct {
 	AssigneeID   string `json:"assignee_id"`
 	AssigneeType string `json:"assignee_type"` // "agent" (default) | "squad"
 	DomainID     string `json:"domain_id"`
-	Category     string `json:"category"` // "hitl" (default) | "hootl"
+	// Category mirrors the project's acceptance level. Kept parseable for old
+	// callers; the service derives the stored value from the project and
+	// rejects a disagreement, so this is an assertion, not a choice.
+	Category           string `json:"category"`
+	ExecutionMode      string `json:"execution_mode"`       // "infer" (default) | "train"
+	BlueprintVersionID string `json:"blueprint_version_id"` // pinned workflow, optional
 }
 
 // agentAction carries the create_agent fields. Technical config (env/model/
@@ -545,14 +550,16 @@ func (d *Daemon) doCreateGoal(ctx context.Context, g goalAction, hasAgents bool)
 		assigneeID = d.resolveAssigneeID(ctx, assigneeType, assigneeID)
 	}
 	createdGoal, err := d.goalSvc.Create(ctx, service.Goal{
-		Title:         g.Title,
-		Description:   g.Description,
-		DomainID:      domainID,
-		AssigneeType:  assigneeType,
-		AssigneeID:    assigneeID,
-		Status:        "active",
-		Category:      g.Category,
-		CreatedByType: "human",
+		Title:              g.Title,
+		Description:        g.Description,
+		DomainID:           domainID,
+		AssigneeType:       assigneeType,
+		AssigneeID:         assigneeID,
+		Status:             "active",
+		Category:           g.Category,
+		ExecutionMode:      g.ExecutionMode,
+		BlueprintVersionID: g.BlueprintVersionID,
+		CreatedByType:      "human",
 	})
 	if err != nil {
 		return reply("创建任务失败：" + err.Error())

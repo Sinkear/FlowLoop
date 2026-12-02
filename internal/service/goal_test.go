@@ -41,6 +41,20 @@ func newTestCluster(t *testing.T) (*GoalService, *RunService, *CommentService, *
 // goal-level 验收级别 now: a HITL goal (the default) parks completed runs in
 // review; tests that want the auto-complete path create the goal with
 // Category "hootl". Agent-executed goals require a domain (DESIGN.md §2).
+// seedHootlDomain seeds a project whose acceptance level is hootl: D1 makes
+// the project the only place that承诺 "no human reviews this", so a test that
+// wants an unattended goal must set the PROJECT.
+func seedHootlDomain(t *testing.T, st *store.Store) string {
+	t.Helper()
+	ctx := context.Background()
+	ds := NewDomainService(st, events.NewBus())
+	d, err := ds.Create(ctx, Domain{Name: "test-hootl-domain", GitURL: "https://example.com/hootl.git", AcceptanceLevel: AcceptanceHOOTL})
+	if err != nil {
+		t.Fatalf("seed hootl domain: %v", err)
+	}
+	return d.ID
+}
+
 func seedDomain(t *testing.T, st *store.Store) string {
 	t.Helper()
 	ctx := context.Background()
@@ -92,8 +106,8 @@ func TestReconcileNormalCompletion(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
-	domID := seedDomain(t, st)
-	g, err := gs.Create(ctx, Goal{Title: "do thing", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, err := gs.Create(ctx, Goal{Title: "do thing", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}
@@ -160,9 +174,9 @@ func TestHandoffNoteClearedOnOwnerDone(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "A")
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	// Pre-seed a handoff note directly (Assign takes one, or a child wake sets it).
-	g, err := gs.Create(ctx, Goal{Title: "x", AssigneeType: "agent", AssigneeID: agentA, Status: "active", HandoffNote: "scope note", DomainID: domID, Category: "hootl"})
+	g, err := gs.Create(ctx, Goal{Title: "x", AssigneeType: "agent", AssigneeID: agentA, Status: "active", HandoffNote: "scope note", DomainID: domID})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}

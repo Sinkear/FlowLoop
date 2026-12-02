@@ -59,6 +59,16 @@ type Server struct {
 	// blueprintSvc: the spec-graph service (Phase A, docs/BLUEPRINT-PROPOSAL.md
 	// — optional in tests, nil = blueprint endpoints report "not configured").
 	blueprintSvc *service.BlueprintService
+	// evalSvc: Phase E evaluation sets (optional; nil = endpoints 503).
+	evalSvc *service.EvalService
+	// judgeCfg: resolved judge identity (optional; nil or unconfigured = the
+	// execution endpoints answer 409 naming the judge).
+	judgeCfg *service.JudgeConfig
+	// proposerCfg: resolved asking identity (optional).
+	proposerCfg *service.ProposerConfig
+	// trainingCfg: resolved probe config (optional; nil = GET /eval/training
+	// reports "not loaded").
+	trainingCfg *service.TrainingConfig
 	// hookSvc: the lifecycle-hooks registry + executor (optional in tests).
 	hookSvc *service.HookService
 }
@@ -72,6 +82,15 @@ func New(st *store.Store, bus *events.Bus, d *daemon.Daemon, goalSvc *service.Go
 // SetRSI wires the training-session / trace-analysis service (kept out of
 // New's parameter list, like SetTemplates).
 func (s *Server) SetRSI(rsi *service.RSIService) { s.rsiSvc = rsi }
+
+// SetEval wires the evaluation-set service + probe config (Phase E). Setter
+// style keeps New's parameter list stable; nil service = eval endpoints 503.
+func (s *Server) SetEval(eval *service.EvalService, cfg *service.TrainingConfig, judge *service.JudgeConfig, proposer *service.ProposerConfig) {
+	s.evalSvc = eval
+	s.trainingCfg = cfg
+	s.judgeCfg = judge
+	s.proposerCfg = proposer
+}
 
 // SetBlueprint wires the spec-graph service (Phase A) — setter style like
 // SetRSI: New's parameter list stays stable; nil = blueprint endpoints 503.
@@ -198,6 +217,10 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		Connection:   service.NewConnectionService(s.st, s.bus),
 		ProjectSquad: service.NewProjectSquadService(s.st),
 		RSI:          s.rsiSvc,
+		Eval:         s.evalSvc,
+		Judge:        s.judgeCfg,
+		Proposer:     s.proposerCfg,
+		EvalExec:     evalRuntime(s),
 		Blueprint:    s.blueprintSvc,
 		Hooks:        s.hookSvc,
 		ChatHistory:  service.NewChatHistoryService(s.st),
@@ -1406,4 +1429,31 @@ func envChangeRPCError(err error) *link.RPCError {
 		code = link.CodeInvalidParams
 	}
 	return &link.RPCError{Code: code, Message: err.Error()}
+}
+
+// evalRuntime assembles the executor/judge pair the eval execution endpoints
+// need. Today only the executor has a real implementation (live probes via the
+// goal pipeline); the judge has no provider wired yet, so execution endpoints
+// answer 409 with the missing half named rather than running a round whose
+// qualitative points would silently be "unknown".
+func evalRuntime(s *Server) *service.EvalRuntime {
+	if s.evalSvc == nil {
+		return nil
+	}
+	var ex service.CaseExecutor
+	if s.trainingCfg != nil && s.goalSvc != nil {
+		ex = service.NewTrainingExecutor(s.goalSvc, s.st, *s.trainingCfg)
+	}
+	var judge service.CaseJudge
+	if s.judgeCfg != nil && s.goalSvc != nil {
+		judge = service.NewAgentJudge(s.goalSvc, s.st, *s.judgeCfg)
+	}
+	var proposer *service.AgentProposer
+	if s.proposerCfg != nil && s.goalSvc != nil {
+		proposer = service.NewAgentProposer(s.goalSvc, s.st, *s.proposerCfg)
+	}
+	if ex == nil && judge == nil && proposer == nil {
+		return nil
+	}
+	return &service.EvalRuntime{Executor: ex, Judge: judge, Proposer: proposer}
 }

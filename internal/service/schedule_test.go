@@ -8,28 +8,28 @@ import (
 	"github.com/Sinkear/flowloop/internal/events"
 )
 
-// TestScheduleCategoryPersists: the schedule's HITL/HOOTL mode is persisted
-// on create and selected back by Get/List, so the daemon can clone it onto
-// every fired goal.
+// TestScheduleCategoryPersists: a schedule's HITL/HOOTL mode is DERIVED from
+// its project (RSI-SCOPE-2026-12 D1), persisted on create and selected back by
+// Get/List so the UI can show it; a task-level value that disagrees with the
+// project is rejected instead of silently overriding it.
 func TestScheduleCategoryPersists(t *testing.T) {
 	ctx := context.Background()
 	st := newTestStore(t)
 	bus := events.NewBus()
 	svc := NewScheduleService(st, bus)
 	agent := seedAgent(t, st, "scheduler")
-	domainID := seedDomain(t, st)
+	domainID := seedHootlDomain(t, st)
 
 	sch, err := svc.Create(ctx, Schedule{
 		Name: "nightly", TitleTemplate: "nightly task", Description: "d",
 		AssigneeType: "agent", AssigneeID: agent, DomainID: domainID,
 		CronExpression: "0 9 * * *", Timezone: "UTC",
-		Category: "hootl",
 	})
 	if err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}
 	if sch.Category != "hootl" {
-		t.Fatalf("created schedule category = %q, want hootl", sch.Category)
+		t.Fatalf("created schedule category = %q, want the project's hootl", sch.Category)
 	}
 
 	got, err := svc.Get(ctx, sch.ID)
@@ -55,20 +55,28 @@ func TestScheduleCategoryPersists(t *testing.T) {
 		t.Fatalf("persisted category = %q, want hootl", raw)
 	}
 
-	// Empty category normalizes to the default hitl.
-	def, err := svc.Create(ctx, Schedule{
-		Name: "defaulted", TitleTemplate: "t", Description: "d",
+	// An explicit value that disagrees with the project is a client bug.
+	if _, err := svc.Create(ctx, Schedule{
+		Name: "override", TitleTemplate: "t", Description: "d",
 		AssigneeType: "agent", AssigneeID: agent, DomainID: domainID,
-		CronExpression: "0 10 * * *", Timezone: "UTC",
-	})
-	if err != nil {
-		t.Fatalf("create default schedule: %v", err)
+		CronExpression: "0 10 * * *", Timezone: "UTC", Category: "hitl",
+	}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("override on create must be ErrValidation, got %v", err)
 	}
-	if def.Category != "hitl" {
-		t.Fatalf("empty category must default to hitl, got %q", def.Category)
+	if _, err := svc.Update(ctx, sch.ID, Schedule{
+		Name: sch.Name, TitleTemplate: sch.TitleTemplate, Description: sch.Description,
+		AssigneeType: sch.AssigneeType, AssigneeID: sch.AssigneeID, DomainID: sch.DomainID,
+		CronExpression: sch.CronExpression, Timezone: sch.Timezone,
+		Category: "hitl",
+	}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("override on update must be ErrValidation, got %v", err)
 	}
 
-	// Update persists a mode change.
+	// The project is the only place to change the commitment: flip it to hitl,
+	// then the same edit is legal and the stored column follows.
+	if _, err := NewDomainService(st, bus).SetAcceptanceLevel(ctx, domainID, "hitl"); err != nil {
+		t.Fatalf("flip project level: %v", err)
+	}
 	updated, err := svc.Update(ctx, sch.ID, Schedule{
 		Name: sch.Name, TitleTemplate: sch.TitleTemplate, Description: sch.Description,
 		AssigneeType: sch.AssigneeType, AssigneeID: sch.AssigneeID, DomainID: sch.DomainID,

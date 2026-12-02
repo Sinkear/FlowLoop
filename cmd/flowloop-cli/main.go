@@ -1216,9 +1216,21 @@ func buildCreateAction(kind string, args []string) map[string]any {
 		fs.StringVar(&s3, "assignee", "", "assignee agent/squad id or name")
 		fs.StringVar(&s4, "assignee_type", "", "agent (default) | squad")
 		fs.StringVar(&s5, "domain", "", "domain id or name (required)")
-		fs.StringVar(&s6, "category", "", "hitl (default) | hootl (skip human recheck)")
+		fs.StringVar(&s6, "execution_mode", "", "infer (default) | train (optimize the pinned workflow)")
+		fs.StringVar(&s7, "blueprint", "", "pinned workflow version id")
+		fs.StringVar(&s8, "category", "", "assertion only: the project's acceptance level (hitl|hootl); a disagreement is rejected")
 		fs.Parse(args)
-		return map[string]any{"intent": intent, "goal": map[string]any{"title": s1, "description": s2, "assignee_id": s3, "assignee_type": s4, "domain_id": s5, "category": s6}}
+		goal := map[string]any{"title": s1, "description": s2, "assignee_id": s3, "assignee_type": s4, "domain_id": s5}
+		if s6 != "" {
+			goal["execution_mode"] = s6
+		}
+		if s7 != "" {
+			goal["blueprint_version_id"] = s7
+		}
+		if s8 != "" {
+			goal["category"] = s8
+		}
+		return map[string]any{"intent": intent, "goal": goal}
 	case "agent":
 		fs.StringVar(&s1, "name", "", "agent name (required)")
 		fs.StringVar(&s2, "runtime", "", "runtime id or name (required)")

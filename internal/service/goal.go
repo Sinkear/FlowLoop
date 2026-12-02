@@ -315,19 +315,30 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 	if g.CreatedByType == "" {
 		g.CreatedByType = "human"
 	}
-	// v3 HITL/HOOTL acceptance precedence: an explicit task-level category
-	// (hitl/hootl) always wins; when the task leaves it empty, inherit the
-	// project default from the domain's 验收级别 (acceptance_level), and fall
-	// back to the platform default hitl. Any other value is a client bug and
-	// must be rejected rather than silently treated as hitl (it would
-	// park/goal-done the wrong way).
-	if g.Category == "" {
-		g.Category = s.inheritAcceptanceCategory(ctx, g.DomainID)
+	// v4 (RSI-SCOPE-2026-12 D1): the PROJECT's acceptance level is the
+	// invariant and goal.category is DERIVED from it — a single task must not
+	// promise a different human commitment than its project. An explicit
+	// value that disagrees with the project is a client bug: rejected (400)
+	// rather than silently overridden. An agreeing value is still accepted so
+	// old clients keep working. A project left unset ("") behaves as hitl —
+	// the human checkpoint is the safe default.
+	level, domainFound, err := effectiveDomainLevel(ctx, s.st.DB(), g.DomainID)
+	if err != nil {
+		return nil, err
 	}
-	switch g.Category {
-	case "hitl", "hootl":
-	default:
+	if g.Category != "" && g.Category != AcceptanceHITL && g.Category != AcceptanceHOOTL {
 		return nil, NewValidationError("category must be hitl or hootl")
+	}
+	if g.Category != "" && domainFound && g.Category != level {
+		return nil, NewValidationError(fmt.Sprintf(
+			"category %q conflicts with the project's acceptance level %q: goal.category is derived from the project and cannot be overridden (change the project's acceptance level instead)",
+			g.Category, level))
+	}
+	if domainFound {
+		g.Category = level
+	}
+	if g.Category == "" {
+		g.Category = AcceptanceHITL
 	}
 	// Note: review is a transitive status (the checkpoint gate) — reject it at
 	// creation so callers can't plant a goal in a waiting state. (blocked was
@@ -407,6 +418,7 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 	// a PUBLISHED version, and an owned workflow must match the task's squad.
 	// Legacy (squad_id='') pins stay readable for already-pinned goals/tests;
 	// new UI never offers them.
+	pinnedByDefault := false
 	if g.BlueprintVersionID == "" && g.AssigneeType == "squad" && g.AssigneeID != "" && !g.SkipDefaultWorkflow {
 		var defWorkflow string
 		if err := s.st.DB().QueryRowContext(ctx,
@@ -422,6 +434,7 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 				return nil, fmt.Errorf("load squad default workflow version: %w", err)
 			}
 			g.BlueprintVersionID = defaultPin
+			pinnedByDefault = defaultPin != ""
 			if defaultPin != "" && !modeProvided {
 				g.ExecutionMode = "train"
 			}
@@ -445,6 +458,28 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 		if ownerSquad != "" {
 			if g.AssigneeType != "squad" || g.AssigneeID != ownerSquad {
 				return nil, NewValidationError("workflow belongs to a different squad — pick one of this task's squad workflows or use auto-decomposition")
+			}
+		}
+		// V7 (RSI-SCOPE-2026-12 D2): a hootl project must not bind a workflow
+		// containing gate nodes — a gate is a human decision point. Checked
+		// here (binding) because blueprints are squad-owned and carry no
+		// domain: the project level is only knowable at the binding site.
+		if problems, err := pinnedVersionAcceptanceProblem(ctx, s.st.DB(), g.BlueprintVersionID, g.Category); err != nil {
+			return nil, err
+		} else if len(problems) > 0 {
+			if pinnedByDefault {
+				// The pin came from the squad's default workflow, not from the
+				// caller: refusing creation would brick the project until the
+				// squad republishes. Drop the default instead (auto-decompose)
+				// — same degradation the schedule firer uses — and say so.
+				logging.Warnf("goal: hootl project %s cannot use squad %s's gate-bearing default workflow %s — creating without a workflow",
+					g.DomainID, g.AssigneeID, g.BlueprintVersionID)
+				g.BlueprintVersionID = ""
+				// No pin, no subject to optimise: train without a workflow
+				// would open an RSI session that never sees a spec.
+				g.ExecutionMode = "infer"
+			} else {
+				return nil, acceptanceGateError(g.BlueprintVersionID, problems)
 			}
 		}
 	}

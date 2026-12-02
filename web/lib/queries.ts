@@ -141,6 +141,14 @@ import {
   getPlanAlignment,
   getEnvChanges,
   resolveHeldGate,
+  listEvalSuites,
+  createEvalSuite,
+  getEvalSuite,
+  addEvalCase,
+  freezeEvalSuite,
+  listEvalRuns,
+  getEvalTrainingStatus,
+  proposeEvalPatch,
 } from "./api";
 import { useWSEvent } from "./ws";
 import type {
@@ -1358,10 +1366,10 @@ export function useSquadWorkflows(squadId: string, limit = 10) {
 // 只读查询；写操作（新草稿/改草稿/发布）走 mutation 后失效 blueprints 键。
 
 // 工作流列表（列表页）。
-export function useBlueprints(squadId?: string) {
+export function useBlueprints(squadId?: string, domainId?: string) {
   return useQuery({
-    queryKey: [...qk.blueprints, { squadId: squadId ?? "" }],
-    queryFn: () => listBlueprints(squadId),
+    queryKey: [...qk.blueprints, { squadId: squadId ?? "", domainId: domainId ?? "" }],
+    queryFn: () => listBlueprints(squadId, domainId),
   });
 }
 
@@ -1570,5 +1578,73 @@ export function useBlueprintAB(blueprintId: string | null, goalA: string | null,
     queryKey: qk.blueprintAB(blueprintId!, goalA!, goalB!),
     queryFn: () => compareBlueprintAB(blueprintId!, goalA!, goalB!),
     enabled: !!blueprintId && !!goalA && !!goalB,
+  });
+}
+
+// ── Phase E 评测集：suite 是版本化的（冻结后不可改），因此 key 带 id。
+export function useEvalSuites(domainId?: string) {
+  return useQuery({
+    queryKey: ["eval-suites", domainId ?? ""],
+    queryFn: () => listEvalSuites(domainId),
+  });
+}
+
+export function useEvalSuite(id?: string) {
+  return useQuery({
+    queryKey: ["eval-suite", id ?? ""],
+    queryFn: () => getEvalSuite(id!),
+    enabled: !!id,
+  });
+}
+
+export function useEvalRuns(suiteId?: string) {
+  return useQuery({
+    queryKey: ["eval-runs", suiteId ?? ""],
+    queryFn: () => listEvalRuns(suiteId!, 200),
+    enabled: !!suiteId,
+  });
+}
+
+export function useEvalTrainingStatus() {
+  return useQuery({ queryKey: ["eval-training"], queryFn: getEvalTrainingStatus });
+}
+
+export function useCreateEvalSuite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: createEvalSuite,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-suites"] }),
+  });
+}
+
+export function useAddEvalCase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, body }: { suiteId: string; body: Parameters<typeof addEvalCase>[1] }) =>
+      addEvalCase(suiteId, body),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", v.suiteId] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useFreezeEvalSuite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: freezeEvalSuite,
+    onSuccess: (su) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", su.id] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useProposeEvalPatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, baseVersionId }: { suiteId: string; baseVersionId: string }) =>
+      proposeEvalPatch(suiteId, baseVersionId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-runs"] }),
   });
 }
