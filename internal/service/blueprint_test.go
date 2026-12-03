@@ -46,7 +46,7 @@ func bpJSON(title, brief2 string) string {
      "task": {"assignee": "agent:WORKER", "brief": "do {{goal.title}} first"}},
     {"id": "n2", "type": "task", "title": "step two",
      "task": {"assignee": "agent:WORKER", "brief": "` + brief2 + `"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n1", "source_handle": "done", "target": "n2"},
@@ -321,12 +321,12 @@ func TestBlueprintConditionPrunesAtCompile(t *testing.T) {
     {"id": "t_root", "type": "task", "title": "root",
      "task": {"assignee": "agent:` + worker + `", "brief": "always runs"}},
     {"id": "c1", "type": "condition", "title": "branch?",
-     "condition": {"expr": "goal.category == \"hitl\"", "cases": [{"id": "hot", "test": "goal.category == \"hitl\""}]}},
+     "condition": {"cases": [{"id": "hot", "test": "goal.category == \"hitl\""}]}},
     {"id": "t_hot", "type": "task", "title": "hot path",
      "task": {"assignee": "agent:` + worker + `", "brief": "only for hitl"}},
     {"id": "t_cold", "type": "task", "title": "cold path",
      "task": {"assignee": "agent:` + worker + `", "brief": "only for hootl"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "t_root", "source_handle": "done", "target": "c1"},
@@ -558,4 +558,70 @@ func TestBlueprintSquadAssigneeCompilesToLeader(t *testing.T) {
 			t.Fatalf("sub_goal %s assignee = %q, want leader agent %q (squad ids deadlock Claim)", r.id, r.assignee, leader)
 		}
 	}
+}
+
+// TestValidateSpecTaskPortsAreBroadcast (方案 A, 2026-12): a task/spawn
+// declares exactly one output port, done, and that port is a BROADCAST
+// dependency — several edges on it are all live at once. There is no
+// "failed" port: failure is the work item's lifecycle, not a graph branch.
+// Only an exact duplicate (same source, handle AND target) is rejected.
+func TestValidateSpecTaskPortsAreBroadcast(t *testing.T) {
+	task := func(id, title string) SpecNode {
+		return SpecNode{ID: id, Type: "task", Title: title,
+			Task: &SpecTask{Assignee: "agent:w", Brief: "do " + id}}
+	}
+	end := func(id string) SpecNode {
+		return SpecNode{ID: id, Type: "end", Title: "fin"}
+	}
+	edge := func(src, handle, dst string) SpecEdge {
+		return SpecEdge{Source: src, SourceHandle: handle, Target: dst}
+	}
+	graph := func(nodes []SpecNode, edges []SpecEdge) *SpecGraph {
+		return &SpecGraph{Name: "ports", Nodes: nodes, Edges: edges}
+	}
+
+	t.Run("done fans out", func(t *testing.T) {
+		g := graph(
+			[]SpecNode{task("n1", "root"), task("n2", "left"), task("n3", "right"), end("n9")},
+			[]SpecEdge{edge("n1", "done", "n2"), edge("n1", "done", "n3"),
+				edge("n2", "done", "n9"), edge("n3", "done", "n9")})
+		if probs := ValidateSpec(g); len(probs) != 0 {
+			t.Fatalf("fan-out should validate, got %v", probs)
+		}
+	})
+
+	t.Run("failed port is gone", func(t *testing.T) {
+		g := graph(
+			[]SpecNode{task("n1", "root"), task("n2", "next"), end("n9")},
+			[]SpecEdge{edge("n1", "done", "n2"), edge("n1", "failed", "n9"),
+				edge("n2", "done", "n9")})
+		probs := strings.Join(ValidateSpec(g), "\n")
+		if !strings.Contains(probs, `"failed" is not a declared port`) {
+			t.Fatalf("failed handle must be rejected, got %v", probs)
+		}
+	})
+
+	t.Run("exact duplicate rejected", func(t *testing.T) {
+		g := graph(
+			[]SpecNode{task("n1", "root"), task("n2", "next"), end("n9")},
+			[]SpecEdge{edge("n1", "done", "n2"), edge("n1", "done", "n2"),
+				edge("n2", "done", "n9")})
+		probs := strings.Join(ValidateSpec(g), "\n")
+		if !strings.Contains(probs, "duplicate edge") {
+			t.Fatalf("exact duplicate must be rejected, got %v", probs)
+		}
+	})
+
+	t.Run("done is mandatory", func(t *testing.T) {
+		g := graph(
+			[]SpecNode{task("n1", "root"), task("n2", "next"), end("n9")},
+			[]SpecEdge{edge("n1", "done", "n2"), edge("n2", "done", "n9"),
+				edge("n1", "done", "n9")})
+		// n1 has done edges, n2 has done → valid; now drop n2's only edge.
+		g.Edges = []SpecEdge{edge("n1", "done", "n2"), edge("n1", "done", "n9")}
+		probs := strings.Join(ValidateSpec(g), "\n")
+		if !strings.Contains(probs, `mandatory port "done" has no outbound edge`) {
+			t.Fatalf("missing done edge must be rejected, got %v", probs)
+		}
+	})
 }

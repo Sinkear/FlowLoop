@@ -88,11 +88,11 @@ blueprint_version.content ──(编译: CompileBlueprint)──▶ sub_goal row
 
 | 类型 | 语义 | 端口（出边 handle） | 编译映射 |
 |---|---|---|---|
-| `task` | 派给 agent 的执行节点；**verify 是它的属性**（对应 sub_goal 同时承担工作+质量责任，符合 domain model） | `done` / `failed` | 1:1 编译为 sub_goal（assignee、verifier 来自节点配置；重试循环是引擎内部行为，不出现在图上——LangGraph/Temporal 同样把 retry 视为引擎内部） |
+| `task` | 派给 agent 的执行节点；**verify 是它的属性**（对应 sub_goal 同时承担工作+质量责任，符合 domain model） | `done`（唯一出口；同端口多条出边＝广播依赖） | 1:1 编译为 sub_goal（assignee、verifier 来自节点配置；重试循环是引擎内部行为，不出现在图上——LangGraph/Temporal 同样把 retry 视为引擎内部） |
 | `condition` | **确定性**分支：受限操作符表达式（存在性/相等/比较/包含，参照 Dify if-else 操作符集），编译后在 Go 里求值，零 LLM | 每个声明的 case id + `else` | 求值结果记入 blueprint_node.resolved_config；按命中 case 释放下游 |
 | `router` | **受限 LLM 选择分支**（见 §4.4）：给定选项、LLM 选 ID | 每个 class id + `fallback` | 释放时跑一次 processor 型路由 run（结构化输出约束枚举），决策写入 resolved_config 可审计 |
 | `gate` | 决策点：表单/证据 + 决策按钮 + **可选的运行时自动判定**（`auto`）+ 超时策略（Dify Human Input 同构） | 每个 action id + 可选 `timeout`（无/无 action = park）；`auto.action` 只能取已声明 action | 复用 goal review 态机制（status='review' + review_request + human_iterations）；sweeper 每轮先按 `auto.when` 对**直接上游节点的 sealed output** 求值，命中即以 `decided_by=auto` 落决策，否则等人/超时 |
-| `spawn` | 动态拆分口袋：运行时由指定 agent 拆分出**基数不定但必须登记**的子任务 | `done` / `failed`（spawn 自身在全部登记子项 settle 后 settle） | 拆分产物 = sub_goal + blueprint_node 行（node_key=`<spawn键>#<序号>`，带 parent_key）——**受控涌现：图知道范围** |
+| `spawn` | 动态拆分口袋：运行时由指定 agent 拆分出**基数不定但必须登记**的子任务 | `done`（同端口可扇出；spawn 自身在全部登记子项 settle 后 settle） | 拆分产物 = sub_goal + blueprint_node 行（node_key=`<spawn键>#<序号>`，带 parent_key）——**受控涌现：图知道范围** |
 | `end` | 终点汇（显式终点让校验与渲染干净，Dify 同款） | —（汇） | 编译完成判据的一部分 |
 
 ### 4.3 边与分支编码（Dify 模式）
@@ -135,7 +135,7 @@ blueprint JSON 是唯一规范格式。**校验器是纯代码（零 LLM），�
 
 | # | 规则 | 治什么 |
 |---|---|---|
-| V1 | node id 唯一且匹配 `[a-z][a-z0-9_]{0,63}`；边引用的节点必须存在；source_handle 必须是源节点声明过的端口 | 结构完整性 |
+| V1 | node id 唯一且匹配 `[a-z][a-z0-9_]{0,63}`；边引用的节点必须存在；source_handle 必须是源节点声明过的端口（task/spawn 只有 `done`，同端口可多条出边；精确重复拒绝） | 结构完整性 |
 | V2 | 无环（拓扑排序）；从起点可达所有节点；每个节点可达某个 end（无死路） | 治"漏跑一半的图" |
 | V3 | condition 每个声明的 case、router 每个 class、gate 每个 action **都必须有出边**；router 必须声明 fallback；gate 的 timeout 可选，声明了 `action` 才要求 timeout 出边（无 action = park）；`auto.when` 必须是单条 `node.<id>.output <op> "literal"` 运行时测试，且该节点是 gate 的**直接上游**，`auto.action` 必须是已声明 action（2026-11-21 实现，见 [use-case BUG-4](use-cases/2026-11-21-blueprint-self-iteration/findings-bug4-plan-vs-actual.md)） | 治"分支悬空"与"自动判定无证据/无出口" |
 | V4 | task 的 assignee 必须解析到已注册 agent/squad | 治"派给不存在的执行者" |
@@ -371,9 +371,8 @@ AFlow 式 MCTS 在补丁空间搜索，A/B 门控，预算（goal.budget_usd）�
         },
         "condition": {
           "type": "object",
-          "required": ["expr", "cases"],
+          "required": ["cases"],
           "properties": {
-            "expr":  { "type": "string", "comment": "受限操作符表达式，字段引用 {{goal.<field>}}" },
             "cases": { "type": "array", "minItems": 1,
                        "items": { "type": "object", "required": ["id", "test"],
                                   "properties": { "id": { "$ref": "#/$defs/portId" },
@@ -424,7 +423,7 @@ AFlow 式 MCTS 在补丁空间搜索，A/B 门控，预算（goal.budget_usd）�
             "max_children": { "type": "integer", "minimum": 1 }
           }
         },
-        "end": { "type": "object", "properties": { "outcome": { "enum": ["success", "failure"] } } }
+        "end": { "type": "object" }
       }
     },
     "edge": {
@@ -465,18 +464,16 @@ AFlow 式 MCTS 在补丁空间搜索，A/B 门控，预算（goal.budget_usd）�
       "gate": { "prompt": "复核修复 {{node.n_fix.output}}",
                 "actions": [ { "id": "approve", "label": "通过" }, { "id": "reject", "label": "打回" } ],
                 "timeout": { "after": "72h", "action": "reject" } } },
-    { "id": "n_end_ok", "type": "end",    "title": "完成", "end": { "outcome": "success" } },
-    { "id": "n_end_no", "type": "end",    "title": "失败", "end": { "outcome": "failure" } }
+    { "id": "n_end_ok", "type": "end",    "title": "完成" },
+    { "id": "n_end_no", "type": "end",    "title": "失败" }
   ],
   "edges": [
     { "source": "n_repro", "source_handle": "done",   "target": "n_route" },
-    { "source": "n_repro", "source_handle": "failed", "target": "n_end_no" },
     { "source": "n_route", "source_handle": "local_fix",  "target": "n_fix" },
     { "source": "n_route", "source_handle": "spec_first", "target": "n_gate" },
+    { "source": "n_route", "source_handle": "fallback",   "target": "n_gate" },
     { "source": "n_fix",   "source_handle": "done",   "target": "n_split" },
-    { "source": "n_fix",   "source_handle": "failed", "target": "n_end_no" },
     { "source": "n_split", "source_handle": "done",   "target": "n_gate" },
-    { "source": "n_split", "source_handle": "failed", "target": "n_end_no" },
     { "source": "n_gate",  "source_handle": "approve", "target": "n_end_ok" },
     { "source": "n_gate",  "source_handle": "reject",  "target": "n_end_no" },
     { "source": "n_gate",  "source_handle": "timeout",  "target": "n_end_no" }
@@ -527,7 +524,7 @@ AFlow 式 MCTS 在补丁空间搜索，A/B 门控，预算（goal.budget_usd）�
 ### 11.4 spawn 节点语义（队内扇出的结构化替代，登记式拆分）
 
 - **动机**：Phase A 后 blueprint goal 内 `CreateSubGoal` 对所有人结构拒绝——队长无法把节点工作再拆给队员。这是 leader 认领制与规范图的真实残留冲突：要改的不是认领制（认领只是派发方式），而是队内扇出缺结构化通道。
-- **规范**：`spawn{assignee, brief, child_type:"task", max_children}`，端口 done|failed；`max_children` 上限 8（引擎级常量）。
+- **规范**：`spawn{assignee, brief, child_type:"task", max_children}`，唯一端口 `done`（可扇出成广播依赖）；`max_children` 上限 8（引擎级常量）。
 - **编译拍 1**：spawn 节点编译为一个 sub_goal（assignee 按上表解析，`squad:` → 队长），`team_squad_id` 记为该节点小队——队长 run 的简报带全名册。
 - **运行拍（spawn 完成）**：引擎在 spawn sub_goal 的 verified 事务内解析其 run result_summary 的 JSON 数组（brief 指令要求最后一行输出 ```json [{title,brief,assignee}]```），确定性物化子任务：
   - 每项 assignee 必须是 spawn 小队的非 reviewer 成员（越界 → spawn 失败可重试）；
@@ -669,7 +666,7 @@ Phase C 里 finding→patch 是人工翻译。Phase D 把其中**可确定性翻
   执行图只是线索）；链→fork 时末成员的 done 边必须直达唯一的 end 节点。
 - 数据流检查：被拆分/替换/删除的 task，若其 brief（或 gate prompt）被另一个
   节点的 `{{node.X.output}}` 引用，翻译器放弃该条——fork 会断引用。链→fork
-  另外保守检查链外节点对非末成员的引用（V1 的单端口出边使这种引用在合法
+  另外保守检查链外节点对非末成员的引用（端口可有多条出边使这种引用在合法
   spec 里几乎不可达，但一旦存在就是静默断流，宁可放弃）。
 - 团队边界：`split_candidate` 只翻译 assignee 为 `squad:`/`capability:` 的
   task。compile 只为这两类挂 `team_squad_id`；`agent:` 归属的 spawn 子项只能

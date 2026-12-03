@@ -102,7 +102,7 @@ func (s *session) Prompt(ctx context.Context, prompt string) (*proto.Run, error)
 
 	events := make(chan proto.Event, 256)
 	results := make(chan proto.Result, 1)
-	fwd := &eventForwarder{events: events}
+	fwd := newEventForwarder(events)
 	s.curMu.Lock()
 	s.current = fwd
 	s.curMu.Unlock()

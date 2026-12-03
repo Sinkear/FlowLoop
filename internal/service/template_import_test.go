@@ -207,7 +207,7 @@ func TestPracticeImportWorkflowRequiresOwnerAndRewritesAssignees(t *testing.T) {
           "nodes": [
             {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "agent:wf-lead", "brief": "拆解发布"}},
             {"id": "review", "type": "task", "title": "复核", "task": {"assignee": "squad:owner", "brief": "复核结果"}},
-            {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+            {"id": "done", "type": "end", "title": "完成"}
           ],
           "edges": [
             {"source": "plan", "source_handle": "done", "target": "review"},
@@ -272,7 +272,7 @@ func TestPracticeImportWorkflowRejectsCrossSquadAndMissingOwner(t *testing.T) {
       "spec": {"graph": {"name": "跨队流程",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "squad:其他小队", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}
@@ -291,7 +291,7 @@ func TestPracticeImportWorkflowRejectsCrossSquadAndMissingOwner(t *testing.T) {
       "spec": {"graph": {"name": "无归属流程",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "capability:developer", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}
@@ -382,7 +382,7 @@ func TestPracticeImportMissingAgentFailsClearly(t *testing.T) {
       "spec": {"graph": {"name": "缺 Agent",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "agent:missing-dev", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}

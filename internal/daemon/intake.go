@@ -976,7 +976,7 @@ func (d *Daemon) blueprintSpecHint(ctx context.Context) string {
 	b.WriteString("工作流内容是一个 SpecGraph JSON，字段形状必须是：\n")
 	b.WriteString(`{"name":"图名","description":"可选说明","nodes":[`)
 	b.WriteString(`{"id":"t1","type":"task","title":"第一步","task":{"assignee":"agent:<agent-id>","brief":"要做的事"}},`)
-	b.WriteString(`{"id":"end_ok","type":"end","title":"完成","end":{"outcome":"success"}}`)
+	b.WriteString(`{"id":"end_ok","type":"end","title":"完成"}`)
 	b.WriteString(`],"edges":[{"source":"t1","source_handle":"done","target":"end_ok"}]}` + "\n")
 	b.WriteString("node.id 只能是小写字母开头 + 小写字母/数字/下划线；至少一个 end 节点（outcome=success|failure）；task 必须嵌套在 \"task\" 对象里；可选节点类型 condition/router/gate/spawn（Phase B）。\n")
 	if d.platformHasAgents(ctx) {

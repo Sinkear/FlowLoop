@@ -41,7 +41,7 @@ func chain4JSON(withDataFlow bool) string {
      "task": {"assignee": "agent:WORKER", "brief": "third independent step"}},
     {"id": "t4", "type": "task", "title": "step four",
      "task": {"assignee": "agent:WORKER", "brief": "fourth independent step"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t2"},
@@ -301,7 +301,7 @@ func TestPhaseDAutoProposalIgnoresInferGoals(t *testing.T) {
 	// each depending on the previous one.
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "D3 infer goal", AssigneeType: "agent", AssigneeID: worker,
-		Status: "active", DomainID: dom, ExecutionMode: "train", SampleRate: 1, 
+		Status: "active", DomainID: dom, ExecutionMode: "train", SampleRate: 1,
 	})
 	if err != nil {
 		t.Fatalf("goal: %v", err)

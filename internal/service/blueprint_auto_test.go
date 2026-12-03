@@ -28,8 +28,8 @@ func autoGateJSON(workerID, autoJSON string) string {
      "task": {"assignee": "agent:WORKER", "brief": "ship the approved work"}},
     {"id": "n_no", "type": "task", "title": "rework",
      "task": {"assignee": "agent:WORKER", "brief": "rework per rejection"}},
-    {"id": "n_end_ok", "type": "end", "title": "fin-ok", "end": {"outcome": "success"}},
-    {"id": "n_end_no", "type": "end", "title": "fin-no", "end": {"outcome": "failure"}}
+    {"id": "n_end_ok", "type": "end", "title": "fin-ok"},
+    {"id": "n_end_no", "type": "end", "title": "fin-no"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_gate"},

@@ -1,14 +1,14 @@
 # 「自动升级流水线」三任务对照复盘与提案闭环问题记录
 
 > 生成时间：2026-11-26 20:30（本地 UTC+8）
-> 数据来源：ouroflow 沙箱数据库 `/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/flowloop.db`（blueprint / blueprint_version / blueprint_proposal / goal / run / sub_goal / verification_result / gate_decision / agent / rsi_report / rsi_round / rsi_finding / comment 表）、daemon 日志 `/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/daemon.log`（时区 +08:00）、goal 评论原文、制品目录 `/root/job-envs/sandboxes/ouroflow-1795367359/jobEnvPackage-backup-20261126/`。
+> 数据来源：ouroflow 沙箱数据库 `/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/workloop.db`（blueprint / blueprint_version / blueprint_proposal / goal / run / sub_goal / verification_result / gate_decision / agent / rsi_report / rsi_round / rsi_finding / comment 表）、daemon 日志 `/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/daemon.log`（时区 +08:00）、goal 评论原文、制品目录 `/root/job-envs/sandboxes/ouroflow-1795367359/jobEnvPackage-backup-20261126/`。
 > **时区约定：数据库时间戳一律为 UTC，daemon 日志为 +08:00。本文除标注 (UTC) 外均为本地时间（UTC+8）。** 本文档前序口头分析中有两处时区/归因错误，已在 §9 勘误。
 
 ---
 
 ## 0. 背景与问题缘起
 
-用户在 FlowLoop Web 端查看「自动升级流水线」蓝本的版本提案 1/2/3，**感觉三个版本没有区别**。经查证：三个版本拓扑（节点/连线/布局）完全相同，差异仅存在于节点属性字段（assignee、brief）中，画布视图不可见。进一步复盘发现该蓝本在 11-26 以同一版本（v1）并发跑了三个升级任务（作为 RSI 训练对照），三轮分析产出 9 条 findings、2 条提案、1 条发布版本，但学习闭环在多个环节断裂。
+用户在 WorkLoop Web 端查看「自动升级流水线」蓝本的版本提案 1/2/3，**感觉三个版本没有区别**。经查证：三个版本拓扑（节点/连线/布局）完全相同，差异仅存在于节点属性字段（assignee、brief）中，画布视图不可见。进一步复盘发现该蓝本在 11-26 以同一版本（v1）并发跑了三个升级任务（作为 RSI 训练对照），三轮分析产出 9 条 findings、2 条提案、1 条发布版本，但学习闭环在多个环节断裂。
 
 本文档记录：① 三任务与学习链的完整取证数据；② 两条产品/机制改进诉求（版本对比视图字段级高亮、同基线提案冲突提示/rebase）；③ 其余在复盘中发现的系统性问题。
 
@@ -364,8 +364,8 @@ R3 delta（对照 R2）：dispatch_wait 705ms（-99.99%）、human_wait 507,000m
 ## 10. 复验命令附录
 
 ```bash
-DB=/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/flowloop.db
-LOG=/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/daemon.log
+DB=/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/workloop.db
+LOG=/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/daemon.log
 
 # 1. 版本与差异
 sqlite3 $DB "SELECT id,version,status,content_hash,changelog,created_at FROM blueprint_version WHERE blueprint_id='051dbbd8f71ef729a1050ae9aa78a099' ORDER BY version;"

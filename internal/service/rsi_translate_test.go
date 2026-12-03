@@ -145,7 +145,7 @@ const plainTaskEndJSON = `{
   "nodes": [
     {"id": "t1", "type": "task", "title": "only step",
      "task": {"assignee": "agent:WORKER", "brief": "do the thing"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [{"source": "t1", "source_handle": "done", "target": "end_ok"}]
 }`
@@ -160,7 +160,7 @@ const twoTaskEndJSON = `{
      "task": {"assignee": "agent:WORKER", "brief": "one"}},
     {"id": "t2", "type": "task", "title": "second step",
      "task": {"assignee": "agent:WORKER", "brief": "two"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t2"},
@@ -175,7 +175,7 @@ const splitFixtureJSON = `{
     {"id": "n1", "type": "task", "title": "heavy one", "task": {"assignee": "squad:WORKER", "brief": "one"}},
     {"id": "n2", "type": "task", "title": "heavy two", "task": {"assignee": "squad:WORKER", "brief": "two"}},
     {"id": "n3", "type": "task", "title": "light", "task": {"assignee": "agent:WORKER", "brief": "three"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n1", "source_handle": "done", "target": "n2"},
@@ -238,7 +238,7 @@ func TestFindingTranslatorsProduceLegalProposals(t *testing.T) {
     {"id": "l2", "type": "task", "title": "leaf two", "task": {"assignee": "agent:WORKER", "brief": "l2"}},
     {"id": "r3", "type": "task", "title": "root three", "task": {"assignee": "agent:WORKER", "brief": "r3"}},
     {"id": "l3", "type": "task", "title": "leaf three", "task": {"assignee": "agent:WORKER", "brief": "l3"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "r1", "source_handle": "done", "target": "l1"},
@@ -295,7 +295,7 @@ func TestFindingTranslatorsProduceLegalProposals(t *testing.T) {
     {"id": "l2", "type": "task", "title": "leaf two", "task": {"assignee": "agent:WORKER2", "brief": "l2"}},
     {"id": "r3", "type": "task", "title": "root three", "task": {"assignee": "agent:WORKER", "brief": "r3"}},
     {"id": "l3", "type": "task", "title": "leaf three", "task": {"assignee": "agent:WORKER2", "brief": "l3"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "r1", "source_handle": "done", "target": "l1"},
@@ -360,7 +360,7 @@ func TestFindingTranslatorsProduceLegalProposals(t *testing.T) {
   "nodes": [
     {"id": "t1", "type": "task", "title": "work", "task": {"assignee": "agent:WORKER", "brief": "do"}},
     {"id": "rsi_review_pack", "type": "task", "title": "人工审核证据包", "task": {"assignee": "agent:WORKER", "brief": "evidence"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "rsi_review_pack"},
@@ -384,7 +384,7 @@ func TestFindingTranslatorsProduceLegalProposals(t *testing.T) {
   "nodes": [
     {"id": "a", "type": "task", "title": "busy work", "task": {"assignee": "agent:WORKER", "brief": "a"}},
     {"id": "b", "type": "task", "title": "idle work", "task": {"assignee": "agent:WORKER2", "brief": "b"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "a", "source_handle": "done", "target": "b"},

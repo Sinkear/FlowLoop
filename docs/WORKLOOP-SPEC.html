@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FlowLoop 项目规范与详细说明（2026-11）</title>
+<title>WorkLoop 项目规范与详细说明（2026-12）</title>
 <style>
   :root{
     --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#ffffff; --bgsoft:#f8fafc;
@@ -152,6 +152,21 @@
     .wrap{max-width:none;padding:0}
     body{font-size:12px}
   }
+  .lead{color:var(--muted);font-size:15px;margin:6px 0 14px}
+  .vflow{display:flex;flex-direction:column;margin:14px 0}
+  .vstep{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--teal);border-radius:10px;padding:10px 14px;background:var(--tealsoft)}
+  .vstep .k{flex:none;min-width:62px;font-weight:800;color:var(--teal);font-size:13px;letter-spacing:.04em}
+  .vstep small{display:block;color:var(--muted);font-size:12.5px;line-height:1.55}
+  .varrow{color:var(--teal);font-weight:900;text-align:center;line-height:1.2;margin:3px 0;font-size:13px}
+  .androw{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+  @media(max-width:720px){.androw{grid-template-columns:1fr 1fr}}
+  .cond{border:1.5px solid var(--blue);border-radius:10px;padding:10px 12px;background:var(--bluesoft)}
+  .cond b{display:block;color:#1e40af;font-size:13.5px}
+  .cond small{color:var(--muted);font-size:12px;line-height:1.5}
+  .gatebar{margin:6px 0 2px;padding:8px 14px;border-radius:8px;background:var(--violet);color:#fff;font-weight:700;font-size:13.5px;text-align:center}
+  .lanes{font-size:13px}
+  .lanes td.lane{font-weight:800;color:var(--teal);text-align:center}
+  .lanes td{vertical-align:top}
 </style>
 </head>
 <body>
@@ -160,7 +175,7 @@
 <div class="navscrim" id="navscrim" aria-hidden="true"></div>
 <div class="shell">
 <aside class="sidenav" id="sidenav" aria-label="章节快速跳转">
-  <div class="side-head">FLOWLOOP · SPEC</div>
+  <div class="side-head">WORKLOOP · SPEC</div>
   <a class="toplink" href="#overview">◎ 项目全貌速览</a>
   <div class="grp">第一篇 · 项目全貌</div>
   <a href="#ch1"><span class="n">1</span>产品定位与闭环</a>
@@ -182,9 +197,9 @@
   <a href="#ch16"><span class="n">16</span>角色词汇表</a>
   <a href="#ch17"><span class="n">17</span>四道结构性闸门</a>
   <a href="#ch18"><span class="n">18</span>管家三角色</a>
-  <a href="#ch19"><span class="n">19</span>自迭代闭环</a>
-  <a href="#ch20"><span class="n">20</span>指标四层金字塔</a>
-  <a href="#ch21"><span class="n">21</span>收敛条件</a>
+  <a href="#ch19"><span class="n">19</span>RSI 闭环全流程</a>
+  <a href="#ch20"><span class="n">20</span>指标与质量</a>
+  <a href="#ch21"><span class="n">21</span>收敛与成本</a>
   <a href="#ch22"><span class="n">22</span>命名</a>
   <a href="#ch23"><span class="n">23</span>实践案例</a>
   <a href="#ch24"><span class="n">24</span>名词与指标字典</a>
@@ -194,21 +209,21 @@
 <div class="wrap">
 
 <header class="hero">
-  <div class="kicker">FLOWLOOP · 项目详细说明 · 2026-11</div>
-  <h1>FlowLoop<br>图驱动的 AI 工作流操作系统</h1>
-  <p class="subtitle">从产品定义、系统架构、调度执行、协作与交付，到工作流蓝图（Blueprint）与 RSI 自迭代的全项目详细说明；Phase A–D + §14 已全量落地。</p>
+  <div class="kicker">WORKLOOP · 项目详细说明 · 2026-12</div>
+  <h1>WorkLoop<br>图驱动的 AI 工作流操作系统</h1>
+  <p class="subtitle">从产品定义、系统架构、调度执行、协作与交付，到工作流蓝图（Blueprint）与 RSI 自迭代的全项目详细说明；Phase A–D + §14 已部署，Phase E（评测集 / 训练闭环）的 P1 已落地，P2 见第 21 章。</p>
   <div class="meta">
     <span class="chip">产品版本：v0.0.1-beta.1（build.sh 默认）</span>
-    <span class="chip">代码基线：<code>6e6a6a7</code>（2026-11）</span>
+    <span class="chip">代码基线：<code>97b2e48</code>（<code>feat/rsi-eval-loop</code>，2026-12）</span>
     <span class="chip">Phase A–D + §14：已部署</span>
-    <span class="chip">Phase E（评测集 / 训练闭环）：P1 已落地（标签不变量 · 评测集 · 训练轮 · 补丁流水线 · replay/live 执行器），HTTP/UI 待接</span>
+    <span class="chip">Phase E（评测集 / 训练闭环）：P1 已落地（验收不变量 · 评测集 · 训练轮 · 补丁流水线 · LLM 提案/判读 · HTTP/UI）；P2（三条件收敛 · 反作弊）未落地</span>
     <span class="chip">注解：正文 <sup class="nref"><a href="#n1">n</a></sup> = 出处编号，见 <a href="#notes">文末注解</a></span>
   </div>
 </header>
 
 <div class="callout emerald">
   <span class="t">维护约定（必读）</span>
-  <b>本文档是 FlowLoop 整个项目的详细说明总入口。</b>任何影响行为、架构、流程、接口、配置或运维方式的改动，都必须在同一个 PR 内同步更新本文档对应章节；只改代码不改这里，视为文档债。
+  <b>本文档是 WorkLoop 整个项目的详细说明总入口。</b>任何影响行为、架构、流程、接口、配置或运维方式的改动，都必须在同一个 PR 内同步更新本文档对应章节；只改代码不改这里，视为文档债。
   <span class="doc-role">文档分工：本文档＝全项目详细说明；<code>design/DESIGN.md</code>＝产品与架构决策基线（代码注释 <code>DESIGN.md §N</code> 指向它）；<code>design/Collaboration.v2.md</code>＝协作模型终稿；<code>BLUEPRINT-PROPOSAL.md</code>＝蓝图设计依据（已落地）；<code>PATHS.md</code> / <code>UPGRADE.md</code> / <code>TEMPLATES.md</code> / <code>RSI.md</code>＝专题操作指南。</span>
 </div>
 
@@ -218,7 +233,7 @@
 
 <div class="overview-scroll">
   <a href="blueprint-overview.html" target="_blank" rel="noopener" title="点开交互版">
-    <img class="overview-img" src="blueprint-overview.png" alt="FlowLoop 图驱动自迭代总览：入口 → 引擎 → 拍板权 → 蓝本版本链 → RSI 优化闭环">
+    <img class="overview-img" src="blueprint-overview.png" alt="WorkLoop 图驱动自迭代总览：入口 → 引擎 → 拍板权 → 蓝本版本链 → RSI 优化闭环">
   </a>
 </div>
 
@@ -231,7 +246,7 @@
   <span class="t">三句话读这张图</span>
   ① <b>蓝色带（引擎）</b>是确定性外壳：Goal 钉死一个蓝本版本，激活时一次编译成带依赖的子任务，全部终态才允许 Done。<br>
   ② <b>琥珀带与青色带</b>是「谁说了算」：批准、发布、采纳这三个按钮永远在人手里，机器产出止于 pending。<br>
-  ③ <b>紫色带（RSI）</b>是闭环：执行图被读出来做九类结构分析，翻译器只把可机读的病灶转成结构化补丁提案，人批完才生成 v<sub>N+1</sub>。
+  ③ <b>紫色带（RSI）</b>是闭环：执行图被读出来做十二类确定性分析；确定性翻译器与 LLM 提案者都只写 pending 补丁，经评测集配对训练、四条件准入后，人发布才生成 v<sub>N+1</sub>。
 </div>
 
 <div class="toc">
@@ -256,10 +271,10 @@
     <li><a href="#ch16">16 Agent 小队的结构化：角色词汇表</a></li>
     <li><a href="#ch17">17 篡位残留怎么治：四道结构性闸门</a></li>
     <li><a href="#ch18">18 管家角色的更新：三个各司其职的身份</a></li>
-    <li><a href="#ch19">19 自迭代的完整流程：优化闭环</a></li>
-    <li><a href="#ch20">20 指标考核：四层金字塔与诚实边界</a></li>
-    <li><a href="#ch21">21 收敛条件怎么定义</a></li>
-    <li><a href="#ch22">22 命名：FlowLoop（流程闭环）</a></li>
+    <li><a href="#ch19">19 RSI 闭环：从创建任务到一次准入</a></li>
+    <li><a href="#ch20">20 指标与质量：RSI 看什么、完成质量怎么判</a></li>
+    <li><a href="#ch21">21 收敛、成本与闭环什么时候停</a></li>
+    <li><a href="#ch22">22 命名：WorkLoop（流程闭环）</a></li>
     <li><a href="#ch23">23 实践案例：一个完整迭代</a></li>
     <li><a href="#ch24">24 名词与指标字典</a></li>
     <li><a href="#notes">25 注解与出处：每个结论从哪来</a></li>
@@ -272,7 +287,7 @@
 
 <h2 id="ch1"><span class="no">1</span>产品定位与闭环</h2>
 
-<p><b>FlowLoop 是「AI 干活的流水线操作系统」。</b>它把 agent 从一次性的对话框里拎出来，放进一条可触发、可验证、可卡点、可交付的自动流水线：平台管「活怎么流」，人只管「门什么时候开」。一句话概括分工——<b>系统管活，人管门</b>。当前版本 <code>v0.0.1-beta.1</code>，定位是单机、单用户的个人开发者基础设施，架构上焊死单用户，不做多租户。</p>
+<p><b>WorkLoop 是「AI 干活的流水线操作系统」。</b>它把 agent 从一次性的对话框里拎出来，放进一条可触发、可验证、可卡点、可交付的自动流水线：平台管「活怎么流」，人只管「门什么时候开」。一句话概括分工——<b>系统管活，人管门</b>。当前版本 <code>v0.0.1-beta.1</code>，定位是单机、单用户的个人开发者基础设施，架构上焊死单用户，不做多租户。</p>
 
 <table>
   <thead><tr><th style="width:16%">维度</th><th>定义</th></tr></thead>
@@ -317,7 +332,7 @@
 
 <h2 id="ch2"><span class="no">2</span>快速开始</h2>
 
-<p>FlowLoop 由一个 Go daemon、一个 agent/机器侧 CLI、一个 Next.js Web 控制台组成。最短可用路径是：<b>起 daemon → 起 Web → 在 Web 里完成首次登记 → 在目标机器上 <code>connect</code> → 建第一个 goal</b>。</p>
+<p>WorkLoop 由一个 Go daemon、一个 agent/机器侧 CLI、一个 Next.js Web 控制台组成。最短可用路径是：<b>起 daemon → 起 Web → 在 Web 里完成首次登记 → 在目标机器上 <code>connect</code> → 建第一个 goal</b>。</p>
 
 <table>
   <thead><tr><th>前置</th><th>版本 / 说明</th></tr></thead>
@@ -330,9 +345,9 @@
 </table>
 
 <p><b>构建后端与启动 daemon：</b></p>
-<pre><code>./build.sh                        # 产出 build/flowloop 与 build/flowloop-daemon
-./build/flowloop-daemon           # 默认监听 127.0.0.1:47813
-# 可选：--db /path/to/flowloop.db
+<pre><code>./build.sh                        # 产出 build/workloop 与 build/workloop-daemon
+./build/workloop-daemon           # 默认监听 127.0.0.1:47813
+# 可选：--db /path/to/workloop.db
 # 监听 0.0.0.0 前必须先配置 platform.worker_token，否则启动被拒绝</code></pre>
 
 <p><b>启动 Web 控制台：</b></p>
@@ -345,48 +360,48 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th>产物 / 命令</th><th>用途</th></tr></thead>
   <tbody>
-    <tr><td><code>build/flowloop-daemon</code></td><td>控制面：HTTP/WS 服务、SQLite、调度器、交付与守卫；子命令 <code>version</code> / <code>paths</code> / <code>backup</code> / <code>export-template</code>。</td></tr>
-    <tr><td><code>build/flowloop</code></td><td>双身份：① 注入 agent 的 <code>PATH</code>，作为协作工具；② <code>flowloop connect</code> 把一台机器注册为执行节点。</td></tr>
-    <tr><td><code>./package.sh</code></td><td>发布包 <code>dist/flowloop-v&lt;版本&gt;-&lt;os&gt;-&lt;arch&gt;.tar.gz</code>：<code>bin/</code> + <code>web/</code> + <code>start-all.sh</code>，daemon 47813 / Web 47814。</td></tr>
+    <tr><td><code>build/workloop-daemon</code></td><td>控制面：HTTP/WS 服务、SQLite、调度器、交付与守卫；子命令 <code>version</code> / <code>paths</code> / <code>backup</code> / <code>export-template</code>。</td></tr>
+    <tr><td><code>build/workloop</code></td><td>双身份：① 注入 agent 的 <code>PATH</code>，作为协作工具；② <code>workloop connect</code> 把一台机器注册为执行节点。</td></tr>
+    <tr><td><code>./package.sh</code></td><td>发布包 <code>dist/workloop-v&lt;版本&gt;-&lt;os&gt;-&lt;arch&gt;.tar.gz</code>：<code>bin/</code> + <code>web/</code> + <code>start-all.sh</code>，daemon 47813 / Web 47814。</td></tr>
   </tbody>
 </table>
 
 <p><b>在目标机器上接入执行节点：</b></p>
-<pre><code>./build/flowloop connect --server http://127.0.0.1:47813
-# 可选：--name build-box --scan ~/src --scan '~/work/*' --agents ~/.flowloop/agents.yaml
-./build/flowloop status           # 查看 machine id、探测到的 CLI、最后一次心跳</code></pre>
+<pre><code>./build/workloop connect --server http://127.0.0.1:47813
+# 可选：--name build-box --scan ~/src --scan '~/work/*' --agents ~/.workloop/agents.yaml
+./build/workloop status           # 查看 machine id、探测到的 CLI、最后一次心跳</code></pre>
 
 <p>首次登记（推荐在 Web 的「新建」页按对话引导完成，也可用 CLI）：创建项目（domain）→ 选择运行时（runtime，connect 探测后自动出现）→ 创建智能体（agent）→ 创建 goal。CLI 的 <code>create</code> 走的是管家登记通道：</p>
-<pre><code>./build/flowloop create domain --name demo --type scratch
-./build/flowloop create agent  --name dev --runtime &lt;runtime-id&gt;
-./build/flowloop create goal   --title "修复登录超时" --domain demo --assignee dev</code></pre>
+<pre><code>./build/workloop create domain --name demo --type scratch
+./build/workloop create agent  --name dev --runtime &lt;runtime-id&gt;
+./build/workloop create goal   --title "修复登录超时" --domain demo --assignee dev</code></pre>
 
-<p>判断首次链路是否打通，看三个信号：<code>flowloop status</code> 有心跳、<code>/runtimes</code> 出现探测到的 CLI、goal 详情出现 <code>queued → running</code> 的 run。若机器已注册但任务不派发，先确认 agent 绑定的 runtime 属于哪台 machine（<code>runtime.machine_id</code>）——daemon 不会把 run 派给「没有机器」的 runtime。</p>
+<p>判断首次链路是否打通，看三个信号：<code>workloop status</code> 有心跳、<code>/runtimes</code> 出现探测到的 CLI、goal 详情出现 <code>queued → running</code> 的 run。若机器已注册但任务不派发，先确认 agent 绑定的 runtime 属于哪台 machine（<code>runtime.machine_id</code>）——daemon 不会把 run 派给「没有机器」的 runtime。</p>
 
 <table>
   <thead><tr><th>环境变量</th><th>作用</th></tr></thead>
   <tbody>
-    <tr><td><code>FLOWLOOP_HOME</code></td><td>数据根，默认 <code>~/.flowloop</code>；生产建议独立持久目录（如 <code>/root/flowloop-data</code>）。</td></tr>
-    <tr><td><code>FLOWLOOP_DB</code></td><td>单独覆盖 SQLite 路径，默认 <code>$FLOWLOOP_HOME/flowloop.db</code>。</td></tr>
-    <tr><td><code>FLOWLOOP_SERVER_URL</code></td><td>CLI 访问 daemon 的基地址，默认 <code>http://127.0.0.1:47813</code>。</td></tr>
-    <tr><td><code>FLOWLOOP_DAEMON_PORT</code></td><td>仅构建期参与前端 rewrite；运行期改它不会迁移已固化的反代目标。</td></tr>
-    <tr><td><code>FLOWLOOP_COMPILE_VERSION</code></td><td>覆盖 <code>build.sh</code> 的版本戳，两个二进制必须同戳。</td></tr>
+    <tr><td><code>WORKLOOP_HOME</code></td><td>数据根，默认 <code>~/.workloop</code>；生产建议独立持久目录（如 <code>/root/workloop-data</code>）。</td></tr>
+    <tr><td><code>WORKLOOP_DB</code></td><td>单独覆盖 SQLite 路径，默认 <code>$WORKLOOP_HOME/workloop.db</code>。</td></tr>
+    <tr><td><code>WORKLOOP_SERVER_URL</code></td><td>CLI 访问 daemon 的基地址，默认 <code>http://127.0.0.1:47813</code>。</td></tr>
+    <tr><td><code>WORKLOOP_DAEMON_PORT</code></td><td>仅构建期参与前端 rewrite；运行期改它不会迁移已固化的反代目标。</td></tr>
+    <tr><td><code>WORKLOOP_COMPILE_VERSION</code></td><td>覆盖 <code>build.sh</code> 的版本戳，两个二进制必须同戳。</td></tr>
   </tbody>
 </table>
 
 <h2 id="ch3"><span class="no">3</span>系统架构</h2>
 
-<p>FlowLoop 是<b>控制面 / 执行面分离</b>的单机系统：daemon 只做状态、调度与交付，真正的代码执行全部发生在运行 <code>flowloop connect</code> 的机器上。daemon 从不 <code>spawn</code> agent 进程（早期本地 transport 已退役），这既是安全边界，也是「一台笔记本控制多台构建机」的扩展点。</p>
+<p>WorkLoop 是<b>控制面 / 执行面分离</b>的单机系统：daemon 只做状态、调度与交付，真正的代码执行全部发生在运行 <code>workloop connect</code> 的机器上。daemon 从不 <code>spawn</code> agent 进程（早期本地 transport 已退役），这既是安全边界，也是「一台笔记本控制多台构建机」的扩展点。</p>
 
 <table>
   <thead><tr><th>进程 / 目录</th><th>角色</th><th>权威</th></tr></thead>
   <tbody>
-    <tr><td><code>flowloop-daemon</code></td><td>HTTP/WS 控制面；持有 SQLite；跑调度、仲裁、交付、守卫、探针与恢复循环。</td><td>全部状态的唯一权威。</td></tr>
+    <tr><td><code>workloop-daemon</code></td><td>HTTP/WS 控制面；持有 SQLite；跑调度、仲裁、交付、守卫、探针与恢复循环。</td><td>全部状态的唯一权威。</td></tr>
     <tr><td><code>internal/service</code></td><td>领域规则与事务边界：goal/run/sub-goal/change/review 的状态转换都在这里。</td><td>业务规则权威（代码注释指向 DESIGN.md）。</td></tr>
-    <tr><td><code>internal/store</code></td><td>单文件 SQLite（WAL）；<code>schema.sql</code> 42 张表 + 启动期增量迁移。</td><td>持久化权威。</td></tr>
+    <tr><td><code>internal/store</code></td><td>单文件 SQLite（WAL）；<code>schema.sql</code> 51 张表 + 启动期增量迁移。</td><td>持久化权威。</td></tr>
     <tr><td><code>internal/daemon</code></td><td>调度 tick、机器派发、deliver、verify/gate sweeper、watchdog、worktree 生命周期。</td><td>运行时编排权威。</td></tr>
     <tr><td><code>internal/server</code> + <code>internal/link</code></td><td>HTTP/WS 路由、鉴权；机器侧 JSON-RPC 协议常量与参数类型。</td><td>接口边界。</td></tr>
-    <tr><td><code>cmd/flowloop-cli</code></td><td>agent 协作工具（comment / subgoal / change / env-change）+ 机器侧 <code>connect</code> worker + ACP 执行器。</td><td>执行面。</td></tr>
+    <tr><td><code>cmd/workloop-cli</code></td><td>agent 协作工具（comment / subgoal / change / env-change）+ 机器侧 <code>connect</code> worker + ACP 执行器。</td><td>执行面。</td></tr>
     <tr><td><code>web/</code>、<code>site/</code></td><td>Next.js 控制台与独立营销站；Web 只是 daemon 的客户端，不持业务状态。</td><td>展示面。</td></tr>
   </tbody>
 </table>
@@ -406,7 +421,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   <div class="step"><b>⑥ 判定与交付</b><small>review / done / retry → approve 后 merge+push</small></div>
 </div>
 
-<p><b>模块边界</b>：依赖方向是 <code>server → service → store</code>；HTTP handler 只做参数校验与调用，不自己发明状态机；daemon 只做编排、原子 stamp 与外部副作用（git / 进程 / 队列）；<code>cmd/flowloop-cli</code> 只经 HTTP 或 <code>/rpc</code> 说话，不直接碰 daemon 的数据库。新增能力优先落在 service（规则）或 daemon（编排），跨层直写是腐化的开始。</p>
+<p><b>模块边界</b>：依赖方向是 <code>server → service → store</code>；HTTP handler 只做参数校验与调用，不自己发明状态机；daemon 只做编排、原子 stamp 与外部副作用（git / 进程 / 队列）；<code>cmd/workloop-cli</code> 只经 HTTP 或 <code>/rpc</code> 说话，不直接碰 daemon 的数据库。新增能力优先落在 service（规则）或 daemon（编排），跨层直写是腐化的开始。</p>
 
 <p><b>部署形态</b>：单机裸进程（systemd 或 <code>start-all.sh</code>）是最常见形态；daemon 默认只绑定 <code>127.0.0.1</code>，Web 同机反代。也可以把 Web 与 daemon 装在同一台机器、把 <code>connect</code> 指向多台构建机。没有 Kubernetes、消息队列或外部数据库依赖——SQLite 与文件系统就是全部基础设施。JEM 沙箱部署见 <code>docs/UPGRADE.md</code> 与第 12 章。</p>
 
@@ -474,7 +489,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   </tbody>
 </table>
 
-<p><b>执行协议</b>：机器侧统一走 <b>ACP over stdio</b>；<code>internal/proto</code> 另有 JSONL / JSON-RPC 两种 backend 作为扩展位，当前派发不会选择它们。每次 run 会重写 staged <code>AGENTS.md</code>（人设 + RunProfile + 技能索引），把 <code>flowloop</code> shim 注入 <code>PATH</code>，并下发 per-run token；agent 的权限请求由 autopermit 按角色策略自动应答（consult 只读，见第 11 章）。事件按 100ms 或 64 条批量回传，终态上报带 HeadSHA / SessionID / WorkDir。</p>
+<p><b>执行协议</b>：机器侧统一走 <b>ACP over stdio</b>；<code>internal/proto</code> 另有 JSONL / JSON-RPC 两种 backend 作为扩展位，当前派发不会选择它们。每次 run 会重写 staged <code>AGENTS.md</code>（人设 + RunProfile + 技能索引），把 <code>workloop</code> shim 注入 <code>PATH</code>，并下发 per-run token；agent 的权限请求由 autopermit 按角色策略自动应答（consult 只读，见第 11 章）。事件按 100ms 或 64 条批量回传，终态上报带 HeadSHA / SessionID / WorkDir。</p>
 
 <p><b>失败与恢复</b>：机器失败按 attempt ≤3 重试，退避 30s / 60s（上限 5 分钟）；确定性错误（模型/配置/认证）直接失败并标注「重试无效」。运行超 <code>max_run_duration</code>（默认 7200s）由 runaway reaper 标 <code>cancelled(runaway)</code>，不消耗 attempt；idle watchdog 2 分钟只通知、不再自动取消。daemon 启动执行一串恢复：<code>RecoverStuckRunning</code>（running→queued）→ 回放未仲裁终态 → 重 derive attention → verify / gate sweeper → review 窗口恢复 → 交付补偿（10 分钟一轮）。</p>
 
@@ -508,7 +523,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <h2 id="ch7"><span class="no">7</span>验收与交付</h2>
 
-<p><b>验收级别</b>是当前唯一的验收开关，优先级：goal 显式 <code>category</code> → domain <code>acceptance_level</code> → 平台默认 <code>hitl</code>。接口校验只接受 <code>hitl</code> / <code>hootl</code>；domain 的清空必须走 <code>PATCH /domains/{id}/acceptance</code>（普通 PATCH 的空值表示保持旧值）。平台自身的 digest / team-import goal 有额外的自动批准白名单，普通任务不走该白名单。</p>
+<p><b>验收级别</b>是项目级不变量（<code>domain.acceptance_level</code>），不再由 goal 的 <code>category</code> 选择——goal 的 <code>category</code> 由项目派生（决策 D1）。未设置的项目一律按 <code>hitl</code> 运行：「忘了配」绝不能被解读成「可以无人值守」。<code>hitl → hootl</code> 的切换需要显式确认，且要求当前没有在途 goal、没有已发布的含 gate 蓝图（D4）；<code>hootl</code> 项目不得钉含 gate 的版本（<b>V7</b>），在 goal 创建绑定与激活编译两处各校验一次。domain 的清空必须走 <code>PATCH /domains/{id}/acceptance</code>（普通 PATCH 的空值表示保持旧值）。平台自身的 digest / team-import goal 有额外的自动批准白名单，普通任务不走该白名单。</p>
 
 <div class="dual">
   <div class="col spec">
@@ -556,13 +571,13 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <h2 id="ch8"><span class="no">8</span>数据与存储</h2>
 
-<p>全部业务状态在一只 SQLite 文件里（WAL 模式），默认 <code>$FLOWLOOP_HOME/flowloop.db</code>；文件系统负责 run 的 worktree、共享裸仓、技能包与摘要。daemon 与机器侧<b>各有独立的数据根</b>，升级时只替换制品、不碰数据根（见第 12 章与 <code>docs/PATHS.md</code>）。</p>
+<p>全部业务状态在一只 SQLite 文件里（WAL 模式），默认 <code>$WORKLOOP_HOME/workloop.db</code>；文件系统负责 run 的 worktree、共享裸仓、技能包与摘要。daemon 与机器侧<b>各有独立的数据根</b>，升级时只替换制品、不碰数据根（见第 12 章与 <code>docs/PATHS.md</code>）。</p>
 
 <table>
   <thead><tr><th>路径</th><th>内容</th><th>升级必须保留</th></tr></thead>
   <tbody>
-    <tr><td><code>$FLOWLOOP_HOME/flowloop.db</code>（+ <code>-wal</code>/<code>-shm</code>）</td><td>42 张表：域、goal、run、协作、调度、蓝图、RSI、设置。</td><td><span class="pill p-ok">必须</span></td></tr>
-    <tr><td><code>runs/repos/&lt;domainID&gt;/</code></td><td>每域的共享 bare 仓（机器推送的 <code>flowloop/*</code> 分支在此汇合）。</td><td><span class="pill p-ok">必须</span></td></tr>
+    <tr><td><code>$WORKLOOP_HOME/workloop.db</code>（+ <code>-wal</code>/<code>-shm</code>）</td><td>51 张表：域、goal、run、协作、调度、蓝图、RSI、评测、设置。</td><td><span class="pill p-ok">必须</span></td></tr>
+    <tr><td><code>runs/repos/&lt;domainID&gt;/</code></td><td>每域的共享 bare 仓（机器推送的 <code>workloop/*</code> 分支在此汇合）。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>runs/scratch/&lt;domain&gt;/goals/&lt;goalID&gt;/</code></td><td>scratch 项目的产物目录（不依赖 git）。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>runs/skills/&lt;skillID&gt;/</code></td><td>技能包与解压内容。</td><td><span class="pill p-ok">必须</span></td></tr>
     <tr><td><code>agents.yaml</code>、<code>digest/</code></td><td>机器侧 CLI 清单；日报摘要缓存。</td><td><span class="pill p-wait">建议</span></td></tr>
@@ -570,16 +585,17 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   </tbody>
 </table>
 
-<p><b>表分组</b>（共 42 张）：</p>
+<p><b>表分组</b>（共 51 张）：</p>
 <table>
   <thead><tr><th>组</th><th>表</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td>核心域（10）</td><td>domain、goal、run、sub_goal、change、change_revision、verification_result、gate_decision、handoff_event、consult_request</td><td>状态机与仲裁的权威表；<code>run.reconciled_at</code> 是仲裁边界。</td></tr>
-    <tr><td>会话与审计（3）</td><td>comment、chat_message、activity_log</td><td>评论是协作入口；chat_message 属于 run；activity_log 只追加。</td></tr>
-    <tr><td>组织与执行（8）</td><td>machine、runtime、agent、agent_pin、skill、squad、squad_member、squad_role</td><td>runtime 记录每台机器探测出的 CLI 启动规格；本地 transport 字段已退役。</td></tr>
+    <tr><td>核心域（11）</td><td>domain、goal、run、sub_goal、change、change_revision、verification_result、gate_decision、handoff_event、consult_request、mention_intent</td><td>状态机与仲裁的权威表；<code>run.reconciled_at</code> 是仲裁边界；mention_intent 是 run 期间被 park 的待投递寻址。</td></tr>
+    <tr><td>会话与审计（4）</td><td>comment、chat_message、chat_conversation、activity_log</td><td>评论是协作入口；chat_message 属于 run；activity_log 只追加。</td></tr>
+    <tr><td>组织与执行（9）</td><td>machine、runtime、agent、agent_pin、skill、squad、squad_member、squad_role、project_squad</td><td>runtime 记录每台机器探测出的 CLI 启动规格；project_squad 是「哪个小队能接哪个项目」的连接。</td></tr>
     <tr><td>调度与蓝图（12）</td><td>schedule、schedule_run、blueprint、blueprint_version、blueprint_node、blueprint_proposal、infer_shape、workflow_edge、blueprint_write、hook、hook_binding、hook_run</td><td>蓝图版本不可变；<code>blueprint_node</code> 是每 goal 的施工账本。</td></tr>
     <tr><td>集成与平台（5）</td><td>connection、webhook_delivery、team_import、env_change、app_settings</td><td>connection 是 squad↔repo 绑定；app_settings 存平台参数与凭据。</td></tr>
     <tr><td>训练与 RSI（4）</td><td>training_session、rsi_report、rsi_finding、rsi_round</td><td>goal 终态触发一次训练会话与报告。</td></tr>
+    <tr><td>评测与准入（6）</td><td>eval_suite、eval_case、eval_point、eval_run、eval_constraint、eval_round</td><td>Phase E：套件／题／评分点／执行证据／项目约束／训练轮；套件冻结后内容不可改。</td></tr>
   </tbody>
 </table>
 
@@ -622,7 +638,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <div class="callout amber">
   <span class="t">MCP 的现状</span>
-  agent 的 <code>mcp_servers</code> 会作为额外 MCP server 在建立 ACP 会话时传入，agent 可以自带 MCP 工具。但平台<b>没有</b> workspace MCP server（无 <code>/mcp/{runID}</code> 路由）：协作工具面是注入 <code>PATH</code> 的 <code>flowloop</code> CLI → <code>/rpc</code>。DESIGN.md 4-13/5-2 的「MCP 替代 CLI」属于设计目标，未落地，写集成时不要假设存在平台 MCP 工具。
+  agent 的 <code>mcp_servers</code> 会作为额外 MCP server 在建立 ACP 会话时传入，agent 可以自带 MCP 工具。但平台<b>没有</b> workspace MCP server（无 <code>/mcp/{runID}</code> 路由）：协作工具面是注入 <code>PATH</code> 的 <code>workloop</code> CLI → <code>/rpc</code>。DESIGN.md 4-13/5-2 的「MCP 替代 CLI」属于设计目标，未落地，写集成时不要假设存在平台 MCP 工具。
 </div>
 
 <h2 id="ch10"><span class="no">10</span>Web UI</h2>
@@ -643,7 +659,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <p><b>任务看板与详情</b>：按 goal 状态分列；详情页把 run、sub-goal、change、评论、时间线、蓝图执行图、计划对齐、环境变更、hooks 放在同一工作区，review 卡点直接给出 approve / reject / redirect。所有写操作走后端事务，前端以服务端返回为准刷新。</p>
 
-<p><b>对话式创建</b>：选择类型并说一句话，管家（steward）通过 <code>flowloop create</code> 落库；没有在线机器时同一页可退回手动表单。会话状态放在模块级 store，切页不丢现场。<b>聊天工作台</b>可 @ 多个智能体共享上下文；未 @ 时由管家回应。</p>
+<p><b>对话式创建</b>：选择类型并说一句话，管家（steward）通过 <code>workloop create</code> 落库；没有在线机器时同一页可退回手动表单。会话状态放在模块级 store，切页不丢现场。<b>聊天工作台</b>可 @ 多个智能体共享上下文；未 @ 时由管家回应。</p>
 
 <p><b>RSI / 训练</b>：<code>/training</code> 列表按状态与 7/30 天筛选，<code>/training/{id}</code> 看单次会话、发现与轮次；没有独立的 <code>/rsi</code> 页面。<b>设置</b>：平台参数不在全局设置页，而在 IM / 项目等对应页面；<code>/settings</code> 只管浏览器主题（Studio Paper / Terminal Studio）与本机缓存。</p>
 
@@ -654,7 +670,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <h2 id="ch11"><span class="no">11</span>权限、安全与隔离</h2>
 
-<p>威胁模型先钉死：<b>单用户、单机、可信本机</b>。FlowLoop 不是多租户系统，也不假设 agent 是恶意的；它防的是「agent 手滑」「误触发」「外部 webhook 伪造」「把控制面裸奔到公网」。部署者的第一原则：<b>不要在没有 token 与 TLS 的情况下把 daemon 暴露到非 loopback</b>。</p>
+<p>威胁模型先钉死：<b>单用户、单机、可信本机</b>。WorkLoop 不是多租户系统，也不假设 agent 是恶意的；它防的是「agent 手滑」「误触发」「外部 webhook 伪造」「把控制面裸奔到公网」。部署者的第一原则：<b>不要在没有 token 与 TLS 的情况下把 daemon 暴露到非 loopback</b>。</p>
 
 <table>
   <thead><tr><th>控制</th><th>机制</th><th>边界</th></tr></thead>
@@ -669,7 +685,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   </tbody>
 </table>
 
-<p><b>危险操作</b>：取消 goal 会级联停 sub-goal 与 queued run，但保留 Change/Verification 历史；agent/squad 有活跃工作时删除被守卫拒绝，goal 删除则是物理级联（run、评论、子目标、Change/Verification 一并清理，不可恢复）；<code>stop run</code> 不消耗 attempt、不改 goal 状态，后续由人决定 continue 或放弃；分支清理只发生在成功/已合并/取消/删除，失败保留证据。域 git 凭据、webhook secret、平台 token 由 daemon 本地保管，安全等级取决于主机与 <code>FLOWLOOP_HOME</code> 的文件权限——部署时应限制目录权限并备份加密。</p>
+<p><b>危险操作</b>：取消 goal 会级联停 sub-goal 与 queued run，但保留 Change/Verification 历史；agent/squad 有活跃工作时删除被守卫拒绝，goal 删除则是物理级联（run、评论、子目标、Change/Verification 一并清理，不可恢复）；<code>stop run</code> 不消耗 attempt、不改 goal 状态，后续由人决定 continue 或放弃；分支清理只发生在成功/已合并/取消/删除，失败保留证据。域 git 凭据、webhook secret、平台 token 由 daemon 本地保管，安全等级取决于主机与 <code>WORKLOOP_HOME</code> 的文件权限——部署时应限制目录权限并备份加密。</p>
 
 <div class="callout red">
   <span class="t">不要把「单用户」误解成「无边界」</span>
@@ -678,7 +694,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <h2 id="ch12"><span class="no">12</span>运维与文档地图</h2>
 
-<p>运维的第一原则：<b><code>bin/</code> 与 <code>web/</code> 是无状态制品，可以整体替换；<code>FLOWLOOP_HOME</code> 是状态，必须独立持久化。</b>升级只做「停 → 备份 → 换制品 → 起 → 校验」，绝不 <code>deploy</code> / <code>delete</code> 数据目录。完整脚本化流程见 <code>docs/UPGRADE.md</code>（含 JEM 的 <code>scripts/jem-swap-release.sh</code>）。</p>
+<p>运维的第一原则：<b><code>bin/</code> 与 <code>web/</code> 是无状态制品，可以整体替换；<code>WORKLOOP_HOME</code> 是状态，必须独立持久化。</b>升级只做「停 → 备份 → 换制品 → 起 → 校验」，绝不 <code>deploy</code> / <code>delete</code> 数据目录。完整脚本化流程见 <code>docs/UPGRADE.md</code>（含 JEM 的 <code>scripts/jem-swap-release.sh</code>）。</p>
 
 <div class="flow">
   <div class="step"><b>① stop</b><small>停 daemon，轮询确认</small></div>
@@ -697,21 +713,21 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th>操作</th><th>命令 / 入口</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td>看数据布局</td><td><code>flowloop-daemon paths</code>、<code>flowloop paths</code></td><td>daemon 与机器侧分别输出 JSON；升级前先确认 home 与 db。</td></tr>
-    <tr><td>备份</td><td><code>flowloop-daemon backup -out DIR [-db PATH] [-with-files]</code></td><td>VACUUM INTO 一致快照，运行中可用；<code>-with-files</code> 打 runs/skills + agents.yaml。</td></tr>
+    <tr><td>看数据布局</td><td><code>workloop-daemon paths</code>、<code>workloop paths</code></td><td>daemon 与机器侧分别输出 JSON；升级前先确认 home 与 db。</td></tr>
+    <tr><td>备份</td><td><code>workloop-daemon backup -out DIR [-db PATH] [-with-files]</code></td><td>VACUUM INTO 一致快照，运行中可用；<code>-with-files</code> 打 runs/skills + agents.yaml。</td></tr>
     <tr><td>健康检查</td><td><code>GET /healthz?verbose=1</code></td><td>返回 home / db 路径；发布脚本用它发现真实数据根。</td></tr>
-    <tr><td>日志</td><td><code>GET /logs</code>、<code>PUT /logs/level</code>、<code>$FLOWLOOP_HOME/daemon.log</code></td><td>10MB × 3 压缩轮转；级别持久在 <code>app_settings</code>。</td></tr>
+    <tr><td>日志</td><td><code>GET /logs</code>、<code>PUT /logs/level</code>、<code>$WORKLOOP_HOME/daemon.log</code></td><td>10MB × 3 压缩轮转；级别持久在 <code>app_settings</code>。</td></tr>
     <tr><td>卡点统计</td><td><code>GET /gate-decisions/stats</code></td><td>按 <code>gate_rule</code> / 决策统计评审耗时与通过率。</td></tr>
-    <tr><td>版本</td><td><code>flowloop-daemon version</code>、<code>flowloop version</code></td><td>两个二进制必须同版本戳；connect 注册时不一致会告警。</td></tr>
+    <tr><td>版本</td><td><code>workloop-daemon version</code>、<code>workloop version</code></td><td>两个二进制必须同版本戳；connect 注册时不一致会告警。</td></tr>
   </tbody>
 </table>
 
-<p><b>故障排查入口</b>：先看 <code>GET /healthz</code> 与 <code>daemon.log</code>，再看 goal 详情的活动时间线与 run 终态；「agent 全空」通常是 <code>FLOWLOOP_HOME</code> 指错，「database is locked」多半是旧进程或 WAL 未清，「502」先查 Web 反代是否指向旧 daemon 端口。恢复数据库时先停服务、删 <code>-wal</code>/<code>-shm</code>、再放回快照。</p>
+<p><b>故障排查入口</b>：先看 <code>GET /healthz</code> 与 <code>daemon.log</code>，再看 goal 详情的活动时间线与 run 终态；「agent 全空」通常是 <code>WORKLOOP_HOME</code> 指错，「database is locked」多半是旧进程或 WAL 未清，「502」先查 Web 反代是否指向旧 daemon 端口。恢复数据库时先停服务、删 <code>-wal</code>/<code>-shm</code>、再放回快照。</p>
 
 <table>
   <thead><tr><th>文档</th><th>角色</th><th>关系</th></tr></thead>
   <tbody>
-    <tr><td><code>docs/FLOWLOOP-SPEC.html</code>（本文）</td><td>全项目详细说明总入口</td><td>产品、架构、运行、接口、运维的第一入口；蓝图与 RSI 在第 13–24 章。</td></tr>
+    <tr><td><code>docs/WORKLOOP-SPEC.html</code>（本文）</td><td>全项目详细说明总入口</td><td>产品、架构、运行、接口、运维的第一入口；蓝图与 RSI 在第 13–24 章。</td></tr>
     <tr><td><code>docs/design/DESIGN.md</code></td><td>产品与架构决策基线</td><td>代码注释里的 <code>DESIGN.md §N</code> 指向它；本文第 1–12 章把它的决策转述为当前实现。</td></tr>
     <tr><td><code>docs/design/Collaboration.v2.md</code></td><td>协作模型终稿（Approved）</td><td>协作原语、Change/Integration、16 条 runtime invariants 的权威来源。</td></tr>
     <tr><td><code>docs/BLUEPRINT-PROPOSAL.md</code></td><td>蓝图设计依据（Phase A–D + §14 已落地）</td><td>schema、节点契约、编译两拍、里程碑与决策记录；Phase E 的实现范围见 <code>design/RSI-SCOPE-2026-12.md</code>。</td></tr>
@@ -724,7 +740,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <div class="callout emerald">
   <span class="t">维护约定</span>
-  本文档是 FlowLoop 整个项目的详细说明总入口：<b>任何影响行为、架构、流程、接口、配置或运维方式的改动，都必须在同一个 PR 内同步到本文件对应章节</b>。新增章节请沿用第 1–12 章的结构（产品 → 运行 → 领域 → 协作 → 交付 → 数据 → 接口 → UI → 安全 → 运维），并在 <code>docs/README.md</code> 索引中登记；只改代码不改这里，视为文档债。设计决策仍以 DESIGN.md / Collaboration.v2.md 为准，本文负责解释「当前实现长什么样、为什么这样、边界在哪」。
+  本文档是 WorkLoop 整个项目的详细说明总入口：<b>任何影响行为、架构、流程、接口、配置或运维方式的改动，都必须在同一个 PR 内同步到本文件对应章节</b>。新增章节请沿用第 1–12 章的结构（产品 → 运行 → 领域 → 协作 → 交付 → 数据 → 接口 → UI → 安全 → 运维），并在 <code>docs/README.md</code> 索引中登记；只改代码不改这里，视为文档债。设计决策仍以 DESIGN.md / Collaboration.v2.md 为准，本文负责解释「当前实现长什么样、为什么这样、边界在哪」。
 </div>
 <div class="part-label">第二篇 · 蓝图与 RSI 规范：从管家编排到图驱动自迭代</div>
 
@@ -762,7 +778,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   <div class="arrow">→</div>
   <div class="step"><b>③ 守卫</b><small>goal 完成判据=规范图全节点终态；图外建子任务被结构拒绝</small></div>
   <div class="arrow">→</div>
-  <div class="step"><b>④ 优化闭环</b><small>执行图→RSI 发现→结构化补丁提案→人工批准→新版本→同题 A/B→采纳</small></div>
+  <div class="step"><b>④ 优化闭环</b><small>执行图→RSI 发现→结构化补丁（翻译器 / LLM，只写草稿）→人工批准→冻结评测集→配对训练→四条件准入→人发布→下一轮</small></div>
 </div>
 
 <details>
@@ -776,13 +792,16 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
     <tr><td>finalization guard</td><td>goal 终态守卫：还有节点未 settle 就不允许 goal 完成</td></tr>
     <tr><td>capability</td><td>按角色词派工的节点写法：<code>capability:implementer</code>，编译期解析到具体 agent</td></tr>
     <tr><td>角色词汇表</td><td>小队注册的岗位词集合（squad_role 表），词表门强制成员角色从词表取</td></tr>
-    <tr><td>RSI</td><td>Recursive Self-Improvement：对执行图的九类结构分析（finding）</td></tr>
+    <tr><td>RSI</td><td>Recursive Self-Improvement：对执行图做十二类确定性分析，产出 finding（诊断行）</td></tr>
     <tr><td>涌现固化</td><td>infer 模式同域 3 次同构执行 → 自动起草蓝本 v1（只起草不发布）</td></tr>
     <tr><td>近似固化</td><td>骨架（L0）3 次同构而细节（L1）不同 → 仍起草，命名键用骨架签名</td></tr>
-    <tr><td>同题 A/B</td><td>两个 goal 分别钉 v1/v2 跑同类任务，七项指标对比定采纳</td></tr>
+    <tr><td>同题 A/B</td><td>两个 goal 分别钉 v1/v2 跑同类任务，读 ABMetricKeys 十二项（常用七项）由人拍板</td></tr>
     <tr><td>rsi.max_auto_rounds</td><td>自动迭代轮次上限（默认 10，0=关，只封机器不封人）</td></tr>
     <tr><td>rsi.max_training_runs</td><td>训练探针并发上限（默认 1，0=关训练，越界回落默认）</td></tr>
     <tr><td>rsi.max_patches_per_round</td><td>每轮候选数上限（默认 2＝1 主+1 备，1–3，越界/脏值回落 2）</td></tr>
+    <tr><td>评测集 eval_suite</td><td>冻结的一组题 + 评分点 + 钉住的蓝图版本；训练只在它上面做配对</td></tr>
+    <tr><td>准入 admission</td><td>四条布尔条件的合取（强制点全过、效率不劣化、回归不挂、配对显著）；没有总分</td></tr>
+    <tr><td>fail-closed</td><td>失败关闭：unknown、解析失败、缺证据一律按不通过处理</td></tr>
   </tbody>
 </table>
 <p style="color:var(--muted);font-size:13px;margin:8px 0 0">这只是速查版；<b>完整的名词与指标字典</b>（含口径、代码锚点、阈值表、读数演算）见 <a href="#ch24">第 24 章 名词与指标字典</a>，会随对话持续增补。</p>
@@ -848,7 +867,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
                 "timeout": { "after": "24h", "action": "reject" } } },
     { "id": "t_ship",      "type": "task",   "title": "执行上线", "task": { … } },
     { "id": "t_rework",    "type": "task",   "title": "返工修改", "task": { … } },
-    { "id": "end_ok",      "type": "end",    "title": "成功收口", "end": { "outcome": "success" } }
+    { "id": "end_ok",      "type": "end",    "title": "成功收口" }
   ],
   "edges": [
     { "source": "n_proposal", "source_handle": "done",    "target": "n_gate" },
@@ -868,10 +887,10 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
         <td>一个可执行的工作项，必有执行者与验收</td>
         <td>编译成一个 sub_goal；依赖全 verified 后释放运行；完成走机器验收 / verifier agent 复核</td>
         <td><code>assignee</code>（agent: / squad: / capability:）、<code>brief</code>（支持模板）、<code>verify{mode, verifier}</code></td></tr>
-    <tr><td><span class="tag t-condition">condition 条件</span></td>
-        <td>启动时一次性求值的确定性分流<sup class="nref"><a href="#n16">16</a></sup></td>
+    <tr><td><span class="tag t-condition">condition 静态分支</span></td>
+        <td>激活期一次性求值、<b>只按 goal 元数据</b>分流（看不到任何运行产出）<sup class="nref"><a href="#n16">16</a></sup></td>
         <td>编译期求值（只允许引用 goal 字段），未选中的分支连同后代标记 skipped，不产生 sub_goal</td>
-        <td><code>expr</code>（如 <code>goal.category == "hitl"</code>）、<code>cases[{id,test}]</code>、<code>else</code></td></tr>
+        <td><code>cases[{id,test}]</code>（单子句：<code>goal.&lt;field&gt; ==|!=|contains|starts_with|ends_with|exists|empty</code>）、<code>else</code></td></tr>
     <tr><td><span class="tag t-router">router 路由</span></td>
         <td><b>受限弹性</b>：LLM 从注册类里选一个<sup class="nref"><a href="#n1">1</a></sup></td>
         <td>编译成一个「分类 run」（决策执行者=leader）；输出契约是围栏 JSON <code>{"class":"quick"}</code>；未命中/乱写/无围栏 → <b>一律 fallback，永不重试</b>；决策快照进 resolved_config 可审计</td>
@@ -885,23 +904,27 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
         <td>编译成一个「规划者 run」，输出围栏 JSON 子任务清单 <code>[{title,brief,assignee}]</code>；平台物化成真 sub_goal 并把下游挂到全部子项上；成员越界/超上限→违规重试（≤3）后失败</td>
         <td><code>assignee</code>、<code>brief</code>、<code>child_type:"task"</code>、<code>max_children</code>（0–8）</td></tr>
     <tr><td><span class="tag t-end">end 终点</span></td>
-        <td>收口，标记成败</td>
-        <td>ledger 行：全部活路径任务 settle 后翻 settled；<code>outcome</code> 记入 resolved_config</td>
-        <td><code>outcome: success|failure</code></td></tr>
+        <td>图的完成标记</td>
+        <td>ledger 行：全部活路径任务 settle 后翻 settled。没有专属字段，也<b>不标记成败</b>——成功/失败由 goal 仲裁与 gate 决策决定</td>
+        <td>无</td></tr>
   </tbody>
 </table>
 <div class="callout">
   <span class="t">「固定节点 + 弹性环节」怎么同时成立</span>
   弹性被装进三个受控口袋，而不是散落在提示词里：<b>router</b>（选择自由、选项封闭）、<b>spawn</b>（拆解自由、契约封闭、产物必过校验）、<b>节点内 brief</b>（表达自由、结构封闭）。第四个口袋是整个 infer 模式：goal 不绑蓝本时，一切照旧由 owner 动态拆解——两种模式共存，互不强制<sup class="nref"><a href="#n4">4</a></sup><sup class="nref"><a href="#n9">9</a></sup><sup class="nref"><a href="#n11">11</a></sup>。
 </div>
+<div class="callout amber">
+  <span class="t">task 的出边是广播，不是分支</span>
+  task / spawn 只有<b>一个出口 <code>done</code></b>，同一端口可以接多条出边：源节点 verified 后，这些边上的下游<b>全部释放</b>。这不是条件分支，而是<b>广播依赖</b>。原来的 <code>failed</code> 端口已删除——失败是工作项的<b>生命周期</b>（同节点返工、升级 owner、级联失败），不是图上的一条路。真正按端口剪枝的只有 <b>condition</b>（激活期求值）、<b>router</b>（分类选择）、<b>gate</b>（人决策）三种决策节点。2026-11-28 的沙箱案例（<code>docs/use-cases/2026-11-28-blueprint-conditional-edge-semantics</code>）曾记录「画了 failed 边却没有执行语义」的落差；2026-12-03 的结论是删掉这个假语法，而不是把 task 升级成决策节点。
+</div>
 
 <h3>15.3 发布前的六道校验（V1–V6）</h3>
 <table>
   <thead><tr><th style="width:10%">校验</th><th>校验什么（发布门全部 fail-closed：不过不许发布）</th></tr></thead>
   <tbody>
-    <tr><td><b>V1 形状</b></td><td>节点 id 匹配 <code>^[a-z][a-z0-9_]{0,63}$</code>；边引用的节点存在；<code>source_handle</code> 必须是源节点<b>声明过</b>的端口（task 隐式端口 done/failed；condition=cases[].id+else；router=classes[].id+fallback；gate=actions[].id+timeout）；重复出边拒绝；各类型 body 完整性（router ≥2 类、gate 超时可解析等）</td></tr>
+    <tr><td><b>V1 形状</b></td><td>节点 id 匹配 <code>^[a-z][a-z0-9_]{0,63}$</code>；边引用的节点存在；<code>source_handle</code> 必须是源节点<b>声明过</b>的端口（task/spawn 只有隐式端口 <code>done</code>，同端口可多条出边＝广播；condition=cases[].id+else；router=每个 classes[].id（fallback 指回某个 class，不另开端口）；gate=actions[].id+timeout）；仅拒绝<b>完全重复</b>的边（同 source、handle、target）；各类型 body 完整性（router ≥2 类、gate 超时可解析等）</td></tr>
     <tr><td><b>V2 可达</b></td><td>无环（Kahn）；根必须是 task|spawn（决策节点必须有上游语境）；从根前向可达全部节点；从 end 后向可达全部节点——<b>没有孤岛，没有死路</b></td></tr>
-    <tr><td><b>V3 端口</b></td><td>每个声明的分支端口必须有出边：condition 每 case、router 每 class + fallback、gate 每 action + timeout；gate 的 timeout 端口必须与 timeout.action 同向（无人值守路径的结构声明与行为编码不得漂移）</td></tr>
+    <tr><td><b>V3 端口</b></td><td>每个声明的分支端口必须有出边：task/spawn 至少一条 <code>done</code> 出边、condition 每 case + <code>else</code>、router 每个 class（fallback 即其中一个 class，共用端口）、gate 每个 action（写了 <code>timeout.action</code> 才加 timeout）；gate 的 timeout 端口必须与 timeout.action 同向（无人值守路径的结构声明与行为编码不得漂移）</td></tr>
     <tr><td><b>V4 指名</b></td><td><code>agent:xx / squad:xx</code> 必须解析到已注册实体（<code>capability:</code> 只查词形，真实解析在编译期 fail-closed——因为词汇域取决于 goal 绑的小队）</td></tr>
     <tr><td><b>V5 模板</b></td><td><code>{{goal.*}}</code> 引用限白名单 9 字段；<code>{{node.&lt;id&gt;.output}}</code> 的目标必须是 task 节点且是上游——解析不了的引用在发布时就被拒绝，而不是运行时留空洞</td></tr>
     <tr><td><b>V6 完整性</b></td><td><code>content_hash = sha256(content)</code> 落库；每次读取重新校验，<b>库被旁路改动（漂移）即拒绝编译</b>——激活时若校验失败，goal 留在 backlog，绝不带着一张说不清来路的图开跑</td></tr>
@@ -993,139 +1016,636 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   不是消灭提示词，是让它退回<b>擅长表达的东西</b>：节点内的任务简报（brief——对「这步干什么」的语义描述）、给规划者的拆解指令、给人看的决策 prompt、汇报文风。被移走的只有一样：<b>执行顺序与完成判据的权威</b><sup class="nref"><a href="#n6">6</a></sup>。从此顺序写在边上、判据写在守卫里、角色写在词汇表里——全部是数据，全部可校验。
 </div>
 
-<!-- ============ 19 自迭代闭环 ============ -->
-<h2 id="ch19"><span class="no">19</span>自迭代的完整流程：优化闭环怎么做</h2>
+<!-- ============ 19 RSI 闭环 ============ -->
+<h2 id="ch19"><span class="no">19</span>RSI 闭环：从创建任务到一次准入</h2>
 
-<h3>19.1 主循环：七步一闭环</h3>
+<p class="lead">本章对应分支 <code>feat/rsi-eval-loop</code> 的新方案：<b>执行环</b>产出事实，<b>优化环</b>改写下一次使用的蓝图，两个环靠「不可变版本」交接。RSI 在这里指 <b>Recursive Self-Improvement</b>（递归自我改进）——让平台依据自己跑出来的执行图，改进工作流蓝图；<b>不是</b>训练模型权重，也不自动发布任何版本。</p>
+
+<div class="callout">
+  <span class="t">一句话分工（读完本章应能复述）</span>
+  <b>规则分析器</b>负责诊断（确定性阈值，不调用 LLM）；<b>LLM</b> 负责两件窄活——把诊断改写成结构化补丁（proposer，提案者），以及按评分点判读产物（judge，判读者）；<b>平台</b>负责校验、跑评测、算准入；<b>人</b>负责批准提案、发布版本、拍板例外。<b>准入没有合成分数</b>，只有若干条布尔条件的合取（AND）。
+</div>
+
+<h3>19.1 两条环、三个阶段、四个不变量</h3>
+
+<p>把一次完整迭代拆成 11 个动作，按「谁在写什么」分成三段。注意：<b>诊断段只读</b>，<b>改图段只写草稿</b>，<b>验证段只写证据</b>——任何一段都不能直接把改动生效。</p>
+
+<div class="fig">
+<div class="vflow">
+  <div class="vstep"><span class="k">① 创建</span><div><b>人／定时器／下一轮动作创建 goal</b><small>写 <code>goal</code>：项目、负责人、<code>execution_mode=train</code>、是否钉版、采样率、预算。验收级别由项目决定，不在 goal 上选。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">② 编译</span><div><b>平台把钉住的蓝图版本编译成子任务 DAG</b><small>写 <code>sub_goal</code> + <code>blueprint_node</code>：六个节点类型 → 可执行 holder；依赖来自显式边。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">③ 调度</span><div><b>agent／小队按 run 领取任务并执行</b><small>写 <code>run</code>：owner／subgoal／verify／consult／review 五种角色；机器通过 WS 拉取，ACP 起会话。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">④ 协作</span><div><b>评论 mention、咨询、转交、spawn、验收在 run 之间流动</b><small>写 <code>comment</code>／<code>consult_request</code>／<code>handoff_event</code>／<code>verification_result</code>。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑤ 收口</span><div><b>终态守卫通过 → 冻结训练会话</b><small>写 <code>training_session</code>：采样、快照、状态 <code>waiting → analyzing</code>；<code>infer</code> 模式不采集。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑥ 装配</span><div><b>从实体表重建执行图并算指标</b><small>写 <code>rsi_report</code>：节点／边／时间／并行／等待／质量；图一旦冻结<b>只读</b>。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑦ 发现</span><div><b>12 类确定性规则产出 finding</b><small>写 <code>rsi_finding</code> + <code>rsi_round</code>：每条带证据、严重度、置信级、得分。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑧ 起草</span><div><b>finding → 结构化补丁提案（pending）</b><small>两条通道：确定性翻译器（11 类模板）＋ LLM proposer（只看 spec 图与失败题标题）。都只写 <code>blueprint_proposal</code>。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑨ 校验</span><div><b>补丁套到基版 → V1–V7 → 草稿版本</b><small>写 <code>blueprint_version</code>（draft）。agent 不能指定版本号、不能发布。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑩ 复测</span><div><b>冻结评测集上跑 smoke → 全量配对</b><small>写 <code>eval_run</code>／<code>eval_round</code>：逐点判读、成本、胜负、p 值。规则检查与 judge 合并。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">⑪ 准入</span><div><b>四条条件 AND + 例外升级 → 人发布 → 下一轮</b><small>写 <code>eval_round.patch_status=admitted|rejected</code>；发布后才成为新的权威版本。</small></div></div>
+</div>
+<div class="cap">图 19-1　RSI 闭环的 11 个动作。①–⑤ 是执行环（采集事实），⑥–⑦ 只读诊断，⑧–⑨ 只写草稿，⑩–⑪ 花预算验证并等人拍板。</div>
+</div>
+
+<table>
+  <thead><tr><th style="width:14%">不变量</th><th>内容</th><th style="width:34%">为什么必须这样</th></tr></thead>
+  <tbody>
+    <tr><td><b>双簿记</b></td><td>规范图（蓝图版本）是计划，执行图是记录；执行图冻结后<b>永不被优化器改写</b></td><td>否则「证据」会随结论一起被改，复测失去意义</td></tr>
+    <tr><td><b>只起草不生效</b></td><td>分析、翻译、提案、判读都只写中间产物；<b>发布</b>是唯一让改动生效的动作，且只能由人做</td><td>自动化上限：机器永远不能自批自己</td></tr>
+    <tr><td><b>失败关闭（fail-closed）</b></td><td>判读 <code>unknown</code>、规则无法解析、证据缺失、约束未绑定检查——一律按「不通过／禁止训练」处理</td><td>缺证据时放行＝把不确定性变成默认通过</td></tr>
+    <tr><td><b>同口径比较</b></td><td>只比同一评测集版本、同一钉版基线的配对样本；样本不足时不宣称显著</td><td>「跑得更快」可能只是题更容易或机器更空</td></tr>
+  </tbody>
+</table>
+
+<div class="grid2">
+  <div class="card"><b>确定性部分（可复现、可审计）</b><br><small>指标计算、12 类规则、finding 评分、补丁套用与 V1–V7、规则检查 <code>rule:*</code>、配对符号检验、准入合取。相同输入必得相同输出。</small></div>
+  <div class="card"><b>LLM 部分（窄、盲、可拒绝）</b><br><small>proposer 只输出补丁 JSON；judge 只输出逐点 verdict。两者都看不到对自己有利的上下文（judge 不看提案理由，proposer 不看评分点全文），且任何格式不合规直接被拒。</small></div>
+</div>
+
+<h3>19.2 阶段 0 · 创建任务：一次把「可比性」定下来</h3>
+
+<p>创建动作本身不复杂，但它决定了这次执行<b>能不能进入闭环</b>、<b>和谁可比</b>。当前有四条入口：Web <code>/goals/new</code>、CLI <code>workloop create goal</code>、对话式 intake（<code>workloop-chat-create</code> 技能，含五次确认）、定时器 <code>schedule</code>（以及人点的「开始下一轮」）。</p>
+
+<table>
+  <thead><tr><th style="width:20%">字段</th><th style="width:44%">写什么</th><th>闭环里的作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>domain_id</code></td><td>项目（repo 或 scratch 工作区）</td><td>决定验收级别、评测集归属、基线样本域</td></tr>
+    <tr><td><code>assignee_type/id</code></td><td><code>agent</code> 或 <code>squad</code>；squad 的 leader 成为 owner</td><td>决定谁接 owner run、capability 从哪个小队词表解析</td></tr>
+    <tr><td><code>blueprint_version_id</code></td><td>可选；只能钉 <code>published</code> 版本</td><td>钉了＝按图施工；不钉＝<code>infer</code> 自由拆解，没有规范权威</td></tr>
+    <tr><td><code>execution_mode</code></td><td><code>infer</code>（默认，零采集）或 <code>train</code></td><td><b>只有 train 才冻结执行图并进入 RSI</b></td></tr>
+    <tr><td><code>content_capture</code></td><td><code>none</code> / <code>redacted</code> / <code>full</code></td><td>控制产物留存粒度；默认 redacted</td></tr>
+    <tr><td><code>sample_rate</code></td><td>(0,1]，默认 1</td><td>train 会话创建时掷一次骰子；未命中记 <code>skipped</code>，不分析</td></tr>
+    <tr><td><code>budget_usd</code></td><td>展示与上限用，默认 2</td><td>不参与准入判定，避免「省钱」被误读成「更好」</td></tr>
+    <tr><td><code>category</code></td><td><b>派生字段，不由人填</b></td><td>由项目的 <code>acceptance_level</code> 推出 <code>hitl</code> / <code>hootl</code></td></tr>
+  </tbody>
+</table>
+
+<p><b>验收级别（acceptance level）是项目级不变量</b>（决策 D1）：<code>hitl</code>＝human-in-the-loop，终态要人审；<code>hootl</code>＝human-out-of-the-loop，无人值守。项目没设置时一律归一为 <code>hitl</code>——「忘了配」绝不能变成「无人值守放行」。goal 不再能覆盖它；<code>hitl → hootl</code> 的切换要额外确认，且要求没有在途 goal、没有已发布的含 gate 蓝图（决策 D4）。<b>V7</b> 是配套的硬约束：<code>hootl</code> 项目不得钉含 gate 节点的版本（gate 意味着等人，与无人值守矛盾），在创建绑定和激活编译两处各查一次。</p>
+
 <div class="fig">
 <div class="flow">
-  <div class="step"><b>① 执行</b><small>goal 钉蓝本版本跑，产出执行图（只读事实）</small></div><div class="arrow">→</div>
-  <div class="step"><b>② 度量</b><small>执行图实时装配指标（结构/时间/质量）</small></div><div class="arrow">→</div>
-  <div class="step"><b>③ 发现</b><small>RSI 九类结构分析，产出 finding</small></div><div class="arrow">→</div>
-  <div class="step"><b>④ 提案</b><small>结构化补丁（5 种操作符），翻译者=人 或 Phase D 确定性翻译器</small></div><div class="arrow">→</div>
-  <div class="step"><b>⑤ 批准</b><small>人工批准 → 开新草稿，changelog=假设</small></div><div class="arrow">→</div>
-  <div class="step"><b>⑥ 复测</b><small>同题 A/B：两个 goal 钉 v1/v2 各跑一次，七项指标对比</small></div><div class="arrow">→</div>
-  <div class="step"><b>⑦ 采纳</b><small>指标支持假设 → 发布 v2；不支持 → 拒绝，v1 不受任何影响</small></div>
+  <div class="step"><b>入口</b><small>Web／CLI／chat／schedule／下一轮</small></div><div class="arrow">→</div>
+  <div class="step"><b>定项目</b><small>读 <code>acceptance_level</code>，派生 <code>category</code></small></div><div class="arrow">→</div>
+  <div class="step"><b>定可比性</b><small>钉不钉版、是否 <code>train</code>、采样率</small></div><div class="arrow">→</div>
+  <div class="step"><b>写 goal</b><small>状态 <code>backlog</code>；创建评论 + activity_log</small></div><div class="arrow">→</div>
+  <div class="step"><b>train？</b><small>是则 <code>EnsureSession</code> 建训练会话（先 <code>waiting</code>）</small></div>
 </div>
-<div class="backnote">⑦ 之后回到 ①，下一轮迭代开始 —— 每一轮的产物都是不可变版本链上的一环，可回滚可审计</div>
+<div class="cap">图 19-2　创建路径。定时器触发时还会重验「钉的版本仍存在且已发布」以及 V7；不满足就以「无工作流」方式起跑，而不是带一张不合法的图。</div>
 </div>
-
-<h3>19.2 每一步的关键机制</h3>
-<ul>
-  <li><b>提案是结构化补丁，不是自然语言建议</b>。五种操作符：<code>add_node / update_node / delete_node / add_edge / delete_edge</code><sup class="nref"><a href="#n21">21</a></sup><sup class="nref"><a href="#n22">22</a></sup>。创建提案时立即把补丁应用到基准版本上跑全部 V1–V6 校验——<b>不合法的提案根本进不了列表</b>；批准时再校验一次（防库被旁路改动后漂移）。批准的语义=以假设（hypothesis）为 changelog 开新草稿，<b>不自动发布</b>；重复批准/拒绝已被决策的提案 → 结构化冲突拒绝。</li>
-  <li><b>diff 是三色的、可读的</b>：改动前后两张规范图并排渲染 + 节点增删改/边增删清单（+绿 −红 ±黄），人不用读 JSON<sup class="nref"><a href="#n26">26</a></sup>。</li>
-  <li><b>Phase D 确定性翻译器</b>（机器翻译 finding 的第一条通道）：目前只翻 <code>serial_chain</code>（关键路径 ≥4 节点）为「并行化串行链」提案，且带四道安全检查——goal 必须钉版本（infer 不翻）、链上 brief 双向查 <code>{{node.X.output}}</code> 数据引用（有真依赖就不许并）、以<b>spec 图为真相</b>核对链形、补丁 all-or-nothing。触发不了就静默跳过，产出仍是 <b>pending 提案，永不自动发布</b>。其余八类 finding 一律人工翻译——LLM+P 分工：模型只建议，合法性交给确定性校验器<sup class="nref"><a href="#n23">23</a></sup>。</li>
-  <li><b>同题 A/B</b>：没有评测集之前，复测=人挑两个可比的 goal 分别钉 v1/v2 跑同类任务，A/B 卡并排七项指标 + Δ。采纳标准不是"全面变好"而是<b>效率指标改善且质量指标不掉</b>。</li>
-</ul>
-
-<h3>19.3 入口坡道：涌现固化（infer → blueprint 的收敛通道）</h3>
-<div class="flow">
-  <div class="step"><b>infer 执行</b><small>goal 不绑蓝本，owner 动态拆解（弹性全保留）</small></div><div class="arrow">→</div>
-  <div class="step"><b>签名记录</b><small>每次 done 都记形状签名进 infer_shape（L1 精确 + L0 骨架）</small></div><div class="arrow">→</div>
-  <div class="step"><b>3 次同构</b><small>同域连续 3 次签名全等 → 判定"这已经是事实上的固定流程"</small></div><div class="arrow">→</div>
-  <div class="step"><b>自动起草 v1</b><small>确定性翻译执行图→蓝本草稿（只起草，永不自动发布）</small></div>
-</div>
-<p>这是「第三派动态多 agent」向「图即代码」收敛的通道<sup class="nref"><a href="#n11">11</a></sup><sup class="nref"><a href="#n27">27</a></sup>：弹性先自由地试，试出稳定形状后沉淀为可版本化、可 diff、可优化的规范。起草名撞名即跳过（签名即命名键，天然去重不堆积）。</p>
 
 <div class="callout amber">
-  <span class="t">人工闸门清单——闭环里永远属于人的四个按钮</span>
-  <b>批准提案</b>（机器只许起草）· <b>发布版本</b>（草稿永远不生效）· <b>采纳结论</b>（A/B 只呈现证据，不替人拍板）· <b>gate 拍板</b>（超时有兜底分支，但默认等人）。自动化的上限被明确设计在这里：<b>平台永远不机器自批机器提案</b><sup class="nref"><a href="#n20">20</a></sup><sup class="nref"><a href="#n25">25</a></sup>。
+  <span class="t">定时任务的三个特殊口径</span>
+  ① 错过的触发超过 1 分钟<b>直接跳过</b>，不补跑；② 模板里的默认值在 fire 时补齐（<code>infer</code>／<code>redacted</code>／采样 1／预算 2）；③ 整个「插 goal + 活动日志 + 创建评论 + schedule_run + 首个 run」在一个事务里，提交后才建训练会话并发事件。
 </div>
 
-<!-- ============ 20 指标金字塔 ============ -->
-<h2 id="ch20"><span class="no">20</span>指标考核：四层金字塔与诚实边界</h2>
+<h3>19.3 阶段 1 · 编译：蓝图版本怎么变成可调度的子任务</h3>
+
+<p>goal 被激活（<code>Activate</code>）时，平台在<b>一个事务</b>里把规范图编译成执行单元。编译是确定性的、全量的、fail-closed 的：任何一处解析不到具体执行者，整个激活失败，goal 留在 <code>backlog</code>。</p>
 
 <table>
-  <thead><tr><th style="width:16%">层</th><th style="width:34%">内容</th><th>作用</th></tr></thead>
+  <thead><tr><th style="width:16%">spec 节点</th><th style="width:30%">编译产物</th><th>调度行为</th></tr></thead>
   <tbody>
-    <tr><td><b>第 1 层<br>执行图指标</b></td><td>结构（node/edge/depth/lane）、时间（wall / critical_path / work_sum / serialization_loss）、并行（parallel_speedup=work_sum÷wall）、等待拆分（dependency / dispatch / queue / human_wait）、质量（rework_ratio、retry_amplification、verify_rounds、verify_overhead_ratio、review_busy、consult_count）</td><td>单次执行的体检报告；RSI 分析与 A/B 的原始数据</td></tr>
-    <tr><td><b>第 2 层<br>A/B 比较集</b></td><td>七个键（有序）：<code>critical_path_ms · wall_ms · parallel_speedup · rework_ratio · <u>verify_pass_rate</u> · verify_overhead_ratio · human_wait_ms</code></td><td>版本间可判定对比——质量指标（一次通过率）与效率指标并列，防止"更快但更烂"</td></tr>
-    <tr><td><b>第 3 层<br>RSI 九类结构发现</b></td><td>serial_chain（人为串行）/ split_candidate（重节点该拆）/ lost_parallelism（并行潜力流失）/ merge_candidate（小兄弟聚尾）/ wrong_assignee（派错人）/ retry_amplification（重试放大）/ ping_pong（来回踢）/ brief_quality（简报太烂）/ consult_repeat（重复咨询）</td><td>把"哪里不对"翻译成"哪个 finding 类别 + 建议"，每条带证据与置信级<sup class="nref"><a href="#n24">24</a></sup></td></tr>
-    <tr><td><b>第 4 层<br>闭环信号</b></td><td>提案的 expected_metric + expected_direction（假设声明）、router 的 fallback 率（高=选项描述差）、gate 超时率、形状签名计数（收敛观测）</td><td>闭环自身的健康度——优化器也在被度量<sup class="nref"><a href="#n27">27</a></sup></td></tr>
+    <tr><td><span class="tag t-task">task</span></td><td><code>sub_goal</code>（assignee、brief、depends_on、verifier）+ <code>blueprint_node</code> 台账行</td><td>无依赖则立即入队；有依赖则挂起，等上游 verified 后释放</td></tr>
+    <tr><td><span class="tag t-spawn">spawn</span></td><td>一个 planner <code>sub_goal</code>（带 <code>max_children</code>）</td><td>planner 结束时的 <code>```json</code> 子计划被物化成真实子任务；直接后继等整个扇出验收完</td></tr>
+    <tr><td><span class="tag t-gate">gate</span></td><td>一条持卡 <code>sub_goal</code> + 决策卡</td><td><b>永不入队执行</b>；等人选 action，或超时走声明好的兜底分支</td></tr>
+    <tr><td><span class="tag t-router">router</span></td><td><code>sub_goal</code>（编译到 goal owner）</td><td>按分类选择分支；fallback 是显式声明的</td></tr>
+    <tr><td><span class="tag t-condition">condition 静态分支</span></td><td>仅 <code>blueprint_node</code> 台账行</td><td>激活期按 goal 元数据求值，取首个为真的分支（否则 else）；求值错误＝激活失败</td></tr>
+    <tr><td><span class="tag t-end">end</span></td><td>仅台账行</td><td>用于终态守卫清点「规范图是否全 settle」</td></tr>
   </tbody>
 </table>
 
-<ul>
-  <li><b>verify_pass_rate（Phase D 落地）</b>：一次通过率 = verified 节点中 Reworks==0 的占比（数据源=verification_result/sub_goal 表，零新埋点）。cost_per_success <b>诚实缺席</b>：run 表没有 token/成本列，平台不造数——什么时候接入计费，什么时候这个键才出现。</li>
-  <li><b>从"事后测量"到"结构性不可能"的降维</b>：蓝图模式下，unexecuted_node（漏跑）/ order_violation（乱序）/ scope_creep（越权）三个断言不再需要事后检测<sup class="nref"><a href="#n8">8</a></sup>——guard、depends_on、结构拒绝让它们<b>发生不了</b>。度量留给真正需要测的东西：耗时、并行度、质量。</li>
-</ul>
+<p><b>执行者怎么定</b>：节点写 <code>agent:xx</code> 就直接用；写 <code>squad:xx</code> 取该队 leader，并把 teamSquad 设为该队；写 <code>capability:implementer</code> 则按 owner 小队的<b>角色词表</b>（<code>squad_role</code>，即岗位词与说明书）解析，排除 reviewer、选当前负载最低者，解析不到就失败关闭。任务节点的 verifier 只在 <code>verify.mode=agent</code> 时写入，且 verifier ≠ assignee（Player-Referee：干活的人不能给自己判分）。</p>
 
-<!-- ============ 21 收敛条件 ============ -->
-<h2 id="ch21"><span class="no">21</span>收敛条件怎么定义</h2>
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>published 版本</b><small><code>content</code> JSON + <code>content_hash</code></small></div><div class="arrow">→</div>
+  <div class="step"><b>V1–V6 + V7</b><small>形状／可达／端口／指名／模板／完整性 + 验收</small></div><div class="arrow">→</div>
+  <div class="step"><b>编译事务</b><small>解析 assignee、建 sub_goal、写 depends_on</small></div><div class="arrow">→</div>
+  <div class="step"><b>台账</b><small>每个 goal 一套 <code>blueprint_node</code>（spec id ↔ sub_goal id）</small></div><div class="arrow">→</div>
+  <div class="step"><b>入队</b><small>就绪节点立即 enqueue；gate 只持卡</small></div>
+</div>
+<div class="cap">图 19-3　编译与台账。台账是后面「把执行图节点反查回 spec 节点」的唯一桥；没有台账，翻译器拒绝凭空提案。</div>
+</div>
 
-<h3>21.1 涌现固化的收敛：双层签名（§14.1）</h3>
-<p>收敛判定不引入任何 LLM 判断，两层都是确定性多重集哈希，可解释可复现：</p>
+<p>两个容易忽略的守卫：<b>漂移检查</b>——编译前重算 <code>content_hash</code>，与库里的不一致就拒绝编译（<code>refusing to compile a drifted spec</code>）；<b>重开检查</b>——如果这个 goal 已经有 <code>blueprint_node</code> 行，说明它之前编译过，再次激活只记 <code>blueprint_manual_followup</code>，新工作不再受规范图约束。无钉版 goal 直接跳过编译，由 owner 自由拆解，这正是 <code>infer</code> 模式的弹性来源。</p>
+
+<h3>19.4 阶段 2 · 调度：agent 与小队的活是怎么被领走的</h3>
+
+<p>平台没有「推任务给 agent」的 RPC；执行是<b>拉取制</b>：机器侧常驻进程通过 WebSocket <code>/connect</code> 发 <code>run.poll</code>，daemon 用一条原子 SQL 完成领取并回 <code>run.claimed</code>。一次领取＝一次 run，run 的 <code>role</code> 决定 agent 拿到的提示词与可用的协作工具。</p>
+
 <table>
-  <thead><tr><th>镜头</th><th>看什么</th><th>收敛条件</th><th>触发动作</th></tr></thead>
+  <thead><tr><th style="width:14%">run 角色</th><th style="width:30%">谁跑／触发</th><th>干什么</th></tr></thead>
   <tbody>
-    <tr><td><b>L1 精确</b></td><td>全部节点 kind 多重集 + (from|to|edge) 三元组多重集</td><td>同域最近 3 条 <b>全量同构</b></td><td>起草「<b>固化</b>：签名·域名」</td></tr>
-    <tr><td><b>L0 骨架</b></td><td>剥掉运行间噪声：verify/review/consult 节点、seq/verified_by/consult 边</td><td>3 条<b>骨架同构</b>（L1 允许不同——多一轮咨询、一次返工不再破坏收敛）</td><td>起草「<b>近似固化</b>：骨架签名·域名」</td></tr>
+    <tr><td><code>owner</code></td><td>goal 的负责人（agent 或 squad leader）</td><td>拆解、派发、汇总、提交评审；唯一能发起 consult 的角色</td></tr>
+    <tr><td><code>subgoal</code></td><td>子任务的 assignee</td><td>执行 brief；产出写进 run 的 result_summary／产物</td></tr>
+    <tr><td><code>verify</code></td><td>子任务声明的 verifier</td><td>按证据给 pass/reject；多轮则 <code>attempt</code>／<code>quality_iteration</code> 增长</td></tr>
+    <tr><td><code>consult</code></td><td>被 mention 的 agent（同 goal）</td><td>回答 owner 的问题；写 <code>consult_request</code> 与回复评论</td></tr>
+    <tr><td><code>review</code></td><td>goal 进入 <code>review</code> 后由人触发</td><td>评审冻结执行；新 run 只能排队，不能领取</td></tr>
   </tbody>
 </table>
-<ul>
-  <li>近似固化按 <b>L0 骨架签名为命名键</b>——后续 near-miss 继续去重进同一份草稿，不堆积；</li>
-  <li>两层都<b>只起草、不发布</b>：误命中最坏结果=多一份等人审的零风险草稿（宁欠勿滥）；欠触发代价也为零（infer 弹性全在，不收敛就不固化，没有任何损失）；</li>
-  <li>诚实标注：多重集签名是便宜的滤网，不是图 canonization——它做的是"够用的收敛检测"，不是"形状等价判定"。</li>
-</ul>
 
-<h3>21.2 迭代轮次上限：rsi.max_auto_rounds（§14.2）</h3>
-<ul>
-  <li>配置在 <code>app_settings</code> 表，<b>默认 10</b>；<code>0</code>=关闭自动产出；改完即生效，无需重启。</li>
-  <li>只封<b>机器的自动工件</b>：涌现固化按域计（infer_shape.drafted 行数）、翻译器按 distinct blueprint 计（pending/approved 的 rsi-translator 提案）。</li>
-  <li><b>分析永不被封</b>（可见性不倒退：finding、报告、metrics 照常产出）；<b>人工动作永不在内</b>（人批多少提案、发多少版本都不限）——上限防的是"机器自己刷自己"，到上限只记日志跳过，不报错不断流。</li>
-</ul>
+<p><b>领取条件</b>（任何一条不满足就继续排队，<code>ClaimFriction</code> 会给出可读原因）：runtime 存在且未标记 absent；机器型 runtime 必须在线；goal 处于 <code>active</code>（或 <code>review</code> 且角色是 review）；同一 owner goal 不并行；同一 sub_goal 不并行；同一 agent 在同一 goal 上默认<b>单飞</b>（owner／subgoal／consult 互斥，除非 <code>max_concurrent &gt; 1</code>）；重试退避未到期的 run 不领。</p>
 
-<h3>21.3 采纳的收敛与 Phase E 现状</h3>
-<ul>
-  <li><b>旧路径（仍在）</b>：采纳=同题 A/B 七项指标支持假设（效率改善且质量不掉）+ 人拍板发布。</li>
-  <li><b>Phase E 已落地</b>：评测集（<code>eval_suite/eval_case/eval_point</code>）、约束（<code>eval_constraint</code>）、运行证据（<code>eval_run</code>）、训练轮（<code>eval_round</code>）四组表 + 服务层；训练轮状态机 <code>none→smoke→full→admitted|rejected</code>，smoke 失败只留 smoke 行、不产生 full 行；准入是四项布尔合取（mandatory 全过 ∧ 效率不劣化 ∧ 回归不挂 ∧ 配对显著），<b>没有合成分数</b>（A11）。</li>
-  <li><b>Phase E 待接</b>：HTTP/UI（建套、跑轮、看 verdict）、training assignee 配置、best checkpoint 标注。</li>
-  <li><b>成本诚实说明</b>：复测=真实执行=花钱花时间；平台已用四层措施限制它——smoke 只淘汰不排序（3 条探针）、基线行复用（同一发布版同一 case 只跑一次）、<code>rsi.max_auto_rounds</code> 只封机器不封人、训练探针并发上限 <code>rsi.max_training_runs</code> 且永不插生产队的队。</li>
-</ul>
+<div class="callout emerald">
+  <span class="t">训练与判读是「二等公民」</span>
+  以 <code>rsi:training:</code> 或 <code>rsi:judge:</code> 开头的 goal 属于探针。它们只在<b>运行中的探针数 &lt; <code>rsi.max_training_runs</code></b>（默认 1；0＝禁止领取）且<b>没有更早的生产 run 在排队</b>时才能被领走；排序永远是生产优先、再 FIFO。训练因此不会拖慢真实交付，代价是复测可能等一会儿。该上限在开事务<b>之前</b>读取——SQLite 单连接下嵌套查询会自死锁。
+</div>
 
-<h3>21.4 评测集与训练闭环（Phase E · P1 实现）</h3>
-<table>
-  <thead><tr><th style="width:18%">零件</th><th>落点</th><th>为什么这样切</th></tr></thead>
+<div class="fig">
+<table class="lanes">
+  <thead><tr><th style="width:12%">时刻</th><th style="width:26%">daemon</th><th style="width:26%">machine</th><th>agent 进程</th></tr></thead>
   <tbody>
-    <tr><td>评测集</td><td><code>eval_suite</code>（一行=一个版本，<code>content_hash</code> 内容指纹）</td><td>改内容=开新版本；同内容重复冻结被拒（"byte-identical … reuse that version"），历史分数才可比</td></tr>
-    <tr><td>题目</td><td><code>eval_case</code> + <code>eval_point</code></td><td>评分点分 functional/constraint/efficiency，每点必须有 <code>check_ref</code> 与证据定位；双向校验（参考实现必过、劣化变体必挂）不过则 case 记 rejected</td></tr>
-    <tr><td>规则检查</td><td><code>rule:nonempty|contains=|absent=|regex=</code></td><td>确定性判断不该交给 LLM；规则结果压过 judge，解析失败在写入时就拒（不留到跑轮时才发现）</td></tr>
-    <tr><td>判读</td><td><code>CaseJudge</code>：逐点 <code>pass/fail/unknown + evidence</code></td><td>无 score、无总分、无裁决；unknown 一律按不通过（fail-closed）</td></tr>
-    <tr><td>执行器</td><td><code>ReplayExecutor</code>（零成本重放已记录 artifact）/ <code>LiveExecutor</code>（真实 goal 生命周期，<code>source_ref</code> 以 <code>rsi:training:</code> 开头）</td><td>无预算上限拒绝、超预算按事故、<code>review</code> 态报错（训练不能等人）；replay 无记录时报错，不许凭空造证据</td></tr>
-    <tr><td>队列隔离</td><td><code>Claim</code> 的 training 分支 + <code>rsi.max_training_runs</code></td><td>探针是二等公民：只在「运行中探针数 &lt; 上限」且「没有更早的生产 run 在排队」时可被领取；生产先跑，探针永不插队；<code>ClaimFriction</code> 单独给出两条原因（上限命中 / 让位给生产）</td></tr>
-    <tr><td>补丁流水线</td><td><code>StageCandidate</code>：ops → V1–V6 → V7 → 草稿版本</td><td>proposer 只能交 <code>{ops, expected_effect, retest_plan}</code>；基版必须是套所钉版本；agent 不写版本、不发布</td></tr>
-    <tr><td>轮次调度</td><td><code>RunPatchRound</code>：主提案跑完，仅在被准入拒绝时测备提案</td><td>备用是"补一轮"，不是"两候选排序"——3 条 smoke 排不出顺序</td></tr>
-    <tr><td>判读（agent）</td><td><code>AgentJudge</code> / <code>GoalJudgeInvoker</code></td><td>判读走 goal 流水线（与执行同一套路由）；prompt 只含任务+产物+rubric，结构上不可能看到提案理由/历史分数；unknown 保留，未知 point_id 报错；<code>review</code> 态报错（判读不能等人）</td></tr>
-    <tr><td>提案（agent）</td><td><code>AgentProposer</code> / <code>AskPrompt</code></td><td>只看到 spec graph 与失败用例<b>标题</b>（不看 rubric，防过拟合）；回包闭枚举严格解析，缺失任一字段即拒；平台 V1–V6→V7→草稿，人发布</td></tr>
-    <tr><td>HTTP 面</td><td><code>/eval/*</code>（handler/eval.go，12 条路由）</td><td>读与编辑永远可用；<code>validate</code>/<code>rounds</code>/<code>rejudge</code> 在缺 executor 或 judge 时返回 <b>409 并点名缺哪一半</b>——半个配置的部署要说明缺什么，不能假装端点不存在；执行器只来自 daemon 配置，客户端无法注入</td></tr>
-    <tr><td>界面</td><td><code>/training/eval</code></td><td>套件列表/详情/用例/评分点/运行记录；冻结后写入面关闭（服务端也拒）；训练配置的缺失原因直接显示在页头</td></tr>
-    <tr><td>验收锚</td><td>A6–A11（服务层已过 A6/A7/A8/A10/A11；A9 由训练门覆盖）</td><td>A7 是类型级保证：<code>CaseInput</code> 无评分点字段，反射测试锁死</td></tr>
+    <tr><td class="lane">t0</td><td>写 <code>run.queued</code>，带 <code>queued_at</code>、role、runtime</td><td>—</td><td>—</td></tr>
+    <tr><td class="lane">t1</td><td>收到 <code>run.poll</code> → 原子 UPDATE…RETURNING 领取</td><td>发 poll（带 token／机器身份）</td><td>—</td></tr>
+    <tr><td class="lane">t2</td><td>回 <code>run.claimed</code>；发 <code>run:claimed</code> 事件</td><td>准备 worktree／环境</td><td>—</td></tr>
+    <tr><td class="lane">t3</td><td>—</td><td>用 ACP 起会话，注入 goal/run 上下文与 <code>workloop</code> CLI</td><td>跑 brief，期间可 comment／consult／spawn</td></tr>
+    <tr><td class="lane">t4</td><td>收 <code>run.event_batch</code>，写 <code>run</code> 状态与实体表</td><td>转发日志／事件</td><td>结束，回 <code>run.finished</code></td></tr>
+    <tr><td class="lane">t5</td><td><code>Finish</code> 条件更新终态 → <code>reconcileRun</code> 重放进 goal 层</td><td>清理／保留 worktree</td><td>—</td></tr>
   </tbody>
 </table>
+<div class="cap">图 19-4　一次 run 的拉取时序。领取与完成都是条件更新（<code>RowsAffected=0</code> 表示已被别处终结），因此重投递／崩溃恢复是幂等的。</div>
+</div>
+
+<p><b>为什么是 run 而不是「任务」</b>：一个 sub_goal 可能经历多次 attempt、多次 verify、多次 consult；run 是「一次执行」的记账单位，sub_goal 是「一件事」的状态单位。执行图里 <code>sg:</code>／<code>v:</code>／<code>consult:</code>／<code>review:</code> 前缀就是这两层在冻结图中的投影。</p>
+
+<h3>19.5 阶段 3 · 通信：六条原语，全部留下结构化记录</h3>
+
+<p>agent 之间不直接对话，所有协作都落成平台记录，再由平台决定是否派 run。这样「谁在什么时候因为什么问了谁」才能进入执行图，成为 <code>ping_pong</code>、<code>consult_repeat</code> 等规则的证据。</p>
+
+<div class="grid2">
+  <div class="card"><b>① 评论 mention</b><br><small>语法 <code>[@名字](mention://agent|squad|human|all/&lt;id&gt;)</code>。mention agent → 同 goal 起一条 consult run；mention squad → 起 leader run；mention human → 只渲染链接，不派发。</small></div>
+  <div class="card"><b>② consult（咨询）</b><br><small>只有 owner 能发起；写 <code>consult_request</code>（requester、target、触发评论、guest run）。被咨询者拿到的是一次完整 run，不是免费问答。</small></div>
+  <div class="card"><b>③ handoff（转交）</b><br><small>把 goal 的当前负责人从 A 换成 B，写 <code>handoff_event</code>（from/to、reason、from_run_id）。转交≥4 次会写 attention 提示「换手过频」。</small></div>
+  <div class="card"><b>④ verify（验收）</b><br><small>verifier 给出 pass/reject 与证据，写 <code>verification_result</code>；reject 回到执行，attempt 增长。一次通过率是后续质量指标。</small></div>
+  <div class="card"><b>⑤ spawn（扇出）</b><br><small>planner 在 summary 末尾放 <code>```json</code> 子计划数组；平台物化成子任务，后继等整个扇出结束。解析失败走有界重试，不会静默成功。</small></div>
+  <div class="card"><b>⑥ gate／ask-human</b><br><small>决策卡持卡等待，人选 action 或在超时后走兜底；决策写 <code>gate_decision</code>，等待时长进 <code>human_wait_ms</code>。</small></div>
+</div>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>owner run</b><small>发现 brief 缺上下文</small></div><div class="arrow">→</div>
+  <div class="step"><b>评论 + mention</b><small>写 comment，解析 mention</small></div><div class="arrow">→</div>
+  <div class="step"><b>consult run</b><small>被问者执行，写回复评论</small></div><div class="arrow">→</div>
+  <div class="step"><b>owner 继续</b><small>若 owner 还在跑，mention 先 park</small></div><div class="arrow">→</div>
+  <div class="step"><b>合并投递</b><small>run 终态后一次性交付，避免并发踩踏</small></div>
+</div>
+<div class="cap">图 19-5　咨询的最小闭环。run 期间到达的 mention 不打断当前 run，而是排队到终态后合并成一次后续 run（issue #44）。</div>
+</div>
+
+<p><b>防呆</b>：mention 链有循环计数，超限强制失败；跨 goal 的 consult 不允许（协作边界就是 goal）；机器侧通过 per-run token 调 <code>/rpc</code>，平台只认 token 里的身份，不信任 agent 自报的 id。</p>
+
+<h3>19.6 阶段 4 · 收口：质量门、终态守卫与训练会话冻结</h3>
+
+<p>「任务完成」不是 agent 说完成就完成。平台按三层清点：子任务是否 verified、规范图节点是否全部 settle、goal 是否过了终态守卫（finalization guard）。guard 会把未结算的子任务、变更、咨询、待人类回答、未落地的蓝图节点都算进去——少一个就不允许 done。</p>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>子任务 verified</b><small>机器记账或 verifier 裁决</small></div><div class="arrow">→</div>
+  <div class="step"><b>规范图全 settle</b><small>task／spawn／gate／end 逐项清点</small></div><div class="arrow">→</div>
+  <div class="step"><b>终态守卫</b><small>未结算项 / 待人工 / 未落地节点</small></div><div class="arrow">→</div>
+  <div class="step"><b>hitl：review</b><small>冻结执行，等人 approve／reject</small></div><div class="arrow">→</div>
+  <div class="step"><b>终态</b><small>done／failed／cancelled → 触发训练会话封存</small></div>
+</div>
+<div class="cap">图 19-6　收口路径。<code>hootl</code> 不经过 review，但同样要过终态守卫；仓库型 hootl 当前不会自动合入默认分支（见 7.6）。</div>
+</div>
+
+<p><b>训练会话是怎么被冻结的</b>：<code>OnGoalTerminal</code> 只在 <code>execution_mode=train</code> 时工作。创建时已经掷过一次采样骰子：未命中就是 <code>skipped</code>，终态直接返回；命中则把状态从 <code>waiting</code> 条件更新为 <code>analyzing</code>，记录 <code>sealed_at</code>，然后异步跑分析（5 分钟超时，进程内串行，避免并发分析同一库）。会话还会快照当时的 squad／workflow／版本，之后即使 goal 被改绑，分析仍按<b>执行当时</b>的口径进行。失败可重试，重试会先清空旧的节点数／关键路径／加速比／finding 数，保证幂等。</p>
+
 <div class="callout">
-  <span class="t">实现与设计的已知偏离</span>
-  <ul>
-    <li>V7（hootl 项目不得钉 gate 工作流）落在<b>创建绑定 + 激活编译</b>两处，而不是发布期：<code>blueprint</code> 表没有 <code>domain_id</code>，蓝图归 squad 所有，发布时无法知道会被哪个项目使用。</li>
-    <li>judge/proposer 走 <b>agent 通道</b>（goal 流水线 + ACP 运行时），不是进程内 LLM 调用：仓库内没有 LLM 客户端，这正是选 ACP 的理由——复用已注册运行时的登录/模型路由。代价是每次判读/提案都是一次真实 agent 轮次（有超时与预算上限）。</li>
-    <li>显著性用<b>单侧</b>精确二项检验：<code>min_pairs=5</code> 下双侧最好情况（5-0）也只有 p=0.0625，永远判不显著；决策规则只朝"更好"方向，单侧合法。</li>
-    <li>约束表名为 <code>eval_constraint</code>：<code>CONSTRAINT</code> 是 SQLite 保留字。</li>
-  </ul>
+  <span class="t">冻结什么，不冻结什么</span>
+  冻结的是<b>图与指标</b>：<code>rsi_report.workflow_json</code> 存下当时的节点／边／指标，供后续规则与 A/B 读取；<code>rsi_finding</code> 与 <code>rsi_round</code> 是它的派生物。冻结<b>不</b>包含 agent 的完整工具调用日志——<code>content_capture</code> 控制的是产物留存，指标只依赖结构化实体行。这就是「记录不可被优化器改写」的边界。
+</div>
+
+<h3>19.7 阶段 5 · 分析器：指标怎么算，规则怎么触发</h3>
+
+<p>分析器（<code>internal/service/rsi_analyze.go</code>）是纯确定性的：读实体表 → 装配图 → 算指标 → 跑规则 → 排序写库。整个过程中没有 LLM 调用。规则命中不是「模型觉得不对」，而是<b>阈值＋结构条件</b>。</p>
+
+<h4>19.7.1 执行图怎么装配</h4>
+<p>根节点是 <code>goal</code>；每个子任务一条 <code>sg:&lt;sub_goal_id&gt;</code>；每轮验收一条 <code>v:</code>；每次咨询一条 <code>consult:</code>；评审一条 <code>review:</code>；变更集成一条 <code>chg:</code>。边有六类：<code>created</code>、<code>depends_on</code>（显式 DAG）、<code>seq</code>（按时间推断，<b>只用于展示和排队分析，永不进关键路径</b>）、<code>verified_by</code>、<code>consult</code>、<code>integrated</code>。装配完成后图被标记 <code>Frozen</code>。</p>
+
+<table>
+  <thead><tr><th style="width:24%">指标</th><th style="width:34%">公式／口径</th><th>读法</th></tr></thead>
+  <tbody>
+    <tr><td><code>wall_ms</code> 墙钟</td><td>最早非 review 节点开始 → 最晚结束</td><td>人实际等了多久；含派发、依赖、人工三类空洞</td></tr>
+    <tr><td><code>work_sum_ms</code></td><td>Σ 节点耗时（排除 review）</td><td>「无限并发下要多少机时」</td></tr>
+    <tr><td><code>critical_path_ms</code></td><td>沿显式依赖边的最长耗时链（review 不参与）</td><td>依赖约束下的理论最短墙钟；<code>depth</code> 是这条链的<b>节点数</b>（含 0 时长 verify）</td></tr>
+    <tr><td><code>parallel_speedup</code></td><td><code>work_sum / wall</code></td><td>实际达到几车道；1.0＝全串行</td></tr>
+    <tr><td><code>idle_gap_share</code></td><td><code>(wall − cp) / wall</code></td><td>串行损失占比；高＝并行潜力没兑现</td></tr>
+    <tr><td><code>agent_busy_share</code></td><td>agent 忙碌时长／总工作量</td><td>高＝瓶颈在「人／agent 太少」，不是依赖</td></tr>
+    <tr><td><code>dependency_wait_ms</code></td><td>Σ(<code>ready_at − created_at</code>)</td><td>等上游；依赖声明过强或上游太慢</td></tr>
+    <tr><td><code>dispatch_wait_ms</code></td><td>Σ(<code>started_at − ready_at</code>)</td><td>已就绪却没开跑：并发容量／派发节奏</td></tr>
+    <tr><td><code>human_wait_ms</code></td><td>gate 决策等待（实体级）+ 交付评审</td><td>卡在人身上的时间，直接进墙钟</td></tr>
+    <tr><td><code>verify_pass_rate</code></td><td>verified 节点中 <code>Reworks==0</code> 的占比</td><td>一次通过率；过程质量的主指标</td></tr>
+    <tr><td><code>rework_ratio</code></td><td>被拒轮数／验证轮数</td><td>返工磁铁；常配 <code>brief_quality</code></td></tr>
+    <tr><td><code>retry_amplification</code></td><td>单节点最大 attempt</td><td>失败模式重复；≥3 触发规则</td></tr>
+  </tbody>
+</table>
+
+<p><b>基线（baseline）</b>不是「上次这一条」，而是同项目最近 20 个 <code>ready</code> 分析会话的<b>中位数</b>，且要剔掉三类样本：自己、目标里出现过不可重试失败（配额／计费／模型不可用）的会话、指标 schema 版本 &lt; 3 的旧报告。有效样本不足 5 条时基线为空，报告只做单次观察。<b>delta</b> 才是「和上一条可比轮次比」：有 workflow 时按<b>同一 owning squad + 同一 workflow</b> 分组，自动拆解的会话按项目分组。</p>
+
+<h4>19.7.2 12 类规则（11 类可翻译成补丁；全部硬编码阈值，改阈值＝改代码）</h4>
+<table>
+  <thead><tr><th style="width:15%">finding 类别</th><th style="width:44%">触发条件（全满足）</th><th style="width:10%">严重度</th><th>它在说什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>serial_chain</code></td><td>关键路径上连续 agent 节点 ≥4，且这条链占墙钟 ≥60%</td><td>warn</td><td>人为串行：链上的依赖可能不是数据依赖</td></tr>
+    <tr><td><code>split_candidate</code></td><td>某 agent 节点耗时 ≥ 其忙碌时长的 50%（至少 1 个）</td><td>warn</td><td>一个节点太重，内部可再拆（图看不见节点内部并行）</td></tr>
+    <tr><td><code>lost_parallelism</code></td><td>理论加速 ≥2.0，且串行损失占比 &gt;30%，且 agent 工作占总工作 ≥50%</td><td>info</td><td>有能力并行却没用上，且主要是派工问题</td></tr>
+    <tr><td><code>merge_candidate</code></td><td>≥3 个汇聚叶子；结束时间差 ≤ 最长叶子的 60%；同 assignee／verifier；合并后新增墙钟 ≤ min(5min, 10%)</td><td>info</td><td>并行过度：碎任务聚尾，合并更省</td></tr>
+    <tr><td><code>wrong_assignee</code></td><td>≥2 条 lane；最忙 lane ≥5min；其余中位数为 0，或最忙 ≥2×中位数，或最忙占比 ≥60% 且 lane ≥3</td><td>warn</td><td>活压在一个人身上；并发开了但没摊开</td></tr>
+    <tr><td><code>ping_pong</code></td><td>同一对 requester↔target <b>每个方向</b>都 ≥2 次咨询（合计 ≥4）</td><td>warn</td><td>来回踢皮球：一次问清就能解决</td></tr>
+    <tr><td><code>brief_quality</code></td><td>返工率 ≥50%，且（涉及 ≥2 个任务且拒绝 ≥3 次，或单任务被拒 ≥2 次）</td><td>warn</td><td>brief（任务说明）缺验收标准／上下文</td></tr>
+    <tr><td><code>consult_repeat</code></td><td>同一 sub_goal 在执行中途咨询 ≥2 次</td><td>info</td><td>上下文没给全；中途咨询把墙钟拉长</td></tr>
+    <tr><td><code>retry_amplification</code></td><td>单节点最大 attempt ≥3</td><td>warn</td><td>失败原因重复，重试本身不修复它；超基线时置信度升 <b>L2</b></td></tr>
+    <tr><td><code>human_wait</code></td><td>人工等待占比 ≥30% 且 ≥10min，<b>或</b>绝对等待 ≥1h</td><td>info</td><td>最大非机器等待；两条触发形状防止长墙钟稀释占比</td></tr>
+    <tr><td><code>dispatch_wait</code></td><td>派发等待 ≥5min 且占墙钟 ≥15%</td><td>info</td><td>就绪到开跑的延迟；若含 gate 且峰值并行 ≤1，建议改为指向串行链／人工卡点</td></tr>
+    <tr><td><code>plan_deviation</code></td><td>钉了版，但执行与编译图对不上（计划外子任务／consult／未物化）</td><td>warn／critical</td><td>图没有被照着执行；未物化或「只咨询没执行」升 critical</td></tr>
+  </tbody>
+</table>
+<p style="color:var(--muted);font-size:13px">共 12 类：结构 4、派工 1、信息流 3、节点级 3、计划一致性 1。文档旧称「九类」是 Phase D 之前的口径。</p>
+
+<p><b>得分</b>只用于排序，不用于准入：<code>score = 严重度基值(90/60/30) + 10 × clamp01((观测值 − 阈值)/阈值)</code>。同一严重度下，超阈值越多排得越前；满格只加 10 分，防止某个以秒计的量纲永久压过其它规则。</p>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>实体表</b><small>run／sub_goal／verification／consult／gate</small></div><div class="arrow">→</div>
+  <div class="step"><b>冻结执行图</b><small>节点 + 六类边 + 指标</small></div><div class="arrow">→</div>
+  <div class="step"><b>基线</b><small>同域近 20 个 ready 会话中位数（≥5 样本）</small></div><div class="arrow">→</div>
+  <div class="step"><b>规则</b><small>12 类确定性判定，产出 finding</small></div><div class="arrow">→</div>
+  <div class="step"><b>账本</b><small><code>rsi_report</code>／<code>rsi_finding</code>／<code>rsi_round</code></small></div>
+</div>
+<div class="cap">图 19-7　分析链路。报告与 finding 先在事务里落库，提交后才触发提案翻译与 <code>rsi:ready</code> 事件——客户端收到事件时提案列表已非空。</div>
+</div>
+
+<h3>19.8 阶段 5b–6 · 从 finding 到提案：两条通道，都只写 pending</h3>
+
+<p>诊断不能直接改图。finding 必须先变成<b>结构化补丁</b>，经过校验，成为草稿版本，再由人批准发布。这里有两条互不替代的通道。</p>
+
+<div class="grid2">
+  <div class="card"><b>通道 A · 确定性翻译器（<code>rsi_translate.go</code>）</b><br><small>无 LLM。为 11 类 finding 各准备一个模板，把「哪条链／哪个节点／哪条边」翻译成 <code>add_node</code>／<code>update_node</code>／<code>add_edge</code> 等操作。每轮最多 4 条，每类最多 1 条，按标题与效果去重。只改它完全理解的节点；一旦 brief 存在跨成员数据引用、或映射不回 spec 节点，就<b>静默跳过</b>。产出＝<code>pending</code> 提案。</small></div>
+  <div class="card"><b>通道 B · LLM proposer（<code>eval_proposer_agent.go</code>）</b><br><small>把当前 spec 图和<b>失败用例的标题</b>交给一个 agent，要求只回 <code>{ops, expected_effect, retest_plan}</code>。看不到 rubric（评分点全文），防过拟合。回包严格解析：未知字段、空 ops、缺 <code>expected_effect</code>（可证伪的效果）、缺 <code>retest_plan</code>（用哪些 case 验证）都直接拒。</small></div>
+</div>
+
+<p><b>平台接管后续</b>：<code>StageCandidate</code> 先把补丁套到基版内容上，跑 V1–V6，再跑 V7（验收级别），最后写一份新 draft，changelog 记 <code>rsi: ... patch staged from ...</code>。基版必须是评测集钉住的版本（<code>suite.BlueprintVersionID</code>），否则拒——draft-on-draft 不可比。每轮最多 <code>rsi.max_patches_per_round</code> 个候选（默认 2，合法 1–3）：主提案校验失败整轮不动；备提案校验失败只记录 <code>RejectedReason</code>，不消耗主提案的机会。<b>备用只在主提案被准入拒绝后才跑全量</b>，不做「两候选排序」——3 条 smoke 排不出顺序。</p>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>finding</b><small>类别 + 证据 + 建议</small></div><div class="arrow">→</div>
+  <div class="step"><b>补丁草案</b><small>闭环操作符，<code>expected_effect</code> + <code>retest_plan</code></small></div><div class="arrow">→</div>
+  <div class="step"><b>V1–V6 + V7</b><small>套到钉住的基版上校验</small></div><div class="arrow">→</div>
+  <div class="step"><b>draft vN+1</b><small>不生效，等评测</small></div><div class="arrow">→</div>
+  <div class="step"><b>人批准</b><small>写 <code>decided_by</code>、开 draft</small></div>
+</div>
+<div class="cap">图 19-8　提案流水线。注意「批准」只产生草稿；真正生效要等训练通过并发布。</div>
+</div>
+
+<h3>19.9 阶段 7 · 评测集：把「好不好」变成可复算的评分点</h3>
+
+<p>单次 A/B 最大的问题是<b>题目不可比</b>：两次任务内容不同、机器负载不同，指标差异无法归因给版本。评测集（suite）把它变成受控实验：固定一组题、固定评分点、固定基版，两个版本跑同一组题。</p>
+
+<table>
+  <thead><tr><th style="width:20%">对象</th><th style="width:40%">内容</th><th>关键约束</th></tr></thead>
+  <tbody>
+    <tr><td><code>eval_suite</code></td><td>一个项目下、钉住某蓝图版本的一组题；有 <code>version</code>、<code>status</code>（draft/frozen/retired）、<code>content_hash</code></td><td>只有 <code>frozen</code> 能被训练引用；内容完全相同的新套件会被拒（「byte-identical … reuse that version」），否则历史分数不可比</td></tr>
+    <tr><td><code>eval_case</code></td><td>一道题：title、prompt、附件、领域标签、<code>smoke</code>、<code>holdout</code></td><td>必须先过双向校验才是 <code>validated</code>；<code>rejected</code> 保留原因但不进冻结集</td></tr>
+    <tr><td><code>eval_point</code></td><td>评分点：<code>kind</code>＝functional／constraint／efficiency；<code>text</code>；<code>mandatory</code>；<code>check_kind</code>＝rule／judge／both；<code>check_ref</code>；<code>evidence_hint</code></td><td>至少一个 <b>mandatory functional</b> 点，否则冻结被拒（否则准入会默认全过）</td></tr>
+    <tr><td><code>eval_run</code></td><td>一次执行证据：suite/case/version/phase(smoke|full)/repeat/seed/status/cost/result/judge</td><td>同一 (suite, case, version, phase=full) 的基线结果可复用，省预算</td></tr>
+    <tr><td><code>eval_round</code></td><td>一轮训练：基版、候选版、patch_status、smoke 数、胜负、p 值、verdict JSON</td><td>状态机唯一权威；smoke 失败不写 full 行</td></tr>
+    <tr><td><code>eval_constraint</code></td><td>项目约束：文本 + <code>check_ref</code> + <code>enforced</code></td><td><code>enforced</code> 必须有 <code>check_ref</code>——没人计算的约束不算强制；未强制约束会<b>禁止训练</b></td></tr>
+  </tbody>
+</table>
+
+<p><b>评分点怎么判</b>：<code>rule:*</code> 是确定性检查，闭集四种——<code>rule:nonempty</code>（产物非空）、<code>rule:contains=&lt;text&gt;</code>、<code>rule:absent=&lt;text&gt;</code>、<code>rule:regex=&lt;pattern&gt;</code>（RE2）。<code>check_ref</code> 在写入评分点时就解析，解析失败直接拒；训练时解析不了按 <code>unknown</code> 失败关闭。<code>judge</code> 型由判读 agent 逐点给 <code>pass/fail/unknown + evidence</code>；<code>both</code> 型要求两者都过。<b>规则结果压过 judge</b>：规则说不过就是不过，规则说过了 judge 不能翻案。</p>
+
+<div class="callout amber">
+  <span class="t">双向校验：不区分好坏的评分点没有价值</span>
+  每道题在 draft 阶段要跑两次：<b>参考实现</b>必须满足全部 mandatory 点且产生 0 个 unknown；<b>劣化变体</b>（<code>Degraded=true</code>）必须至少挂一个点。如果劣化变体也全过，说明评分点测不出差异，case 记 <code>rejected</code> 并保留原因。校验本身要花钱：一题两次执行＋两次判读。
+</div>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>建套</b><small><code>draft</code>，钉一个 published 版本</small></div><div class="arrow">→</div>
+  <div class="step"><b>写题 + 评分点</b><small>functional／constraint／efficiency</small></div><div class="arrow">→</div>
+  <div class="step"><b>双向校验</b><small>参考过 / 劣化挂</small></div><div class="arrow">→</div>
+  <div class="step"><b>冻结</b><small><code>content_hash</code> 锁内容，改内容＝新版本</small></div><div class="arrow">→</div>
+  <div class="step"><b>被训练引用</b><small>钉版必须与套件一致</small></div>
+</div>
+<div class="cap">图 19-9　评测集生命周期。冻结后写入面关闭，服务端也拒绝再改。</div>
+</div>
+
+<h3>19.10 阶段 8 · 训练轮：smoke 淘汰，full 配对定显著</h3>
+
+<p>一轮训练有两条臂：<b>基线臂</b>跑评测集钉住的版本，<b>候选臂</b>跑补丁产生的 draft。同一道题、两个版本、逐点判读，比较的是配对结果，不是两组平均值。</p>
+
+<table>
+  <thead><tr><th style="width:14%">阶段</th><th style="width:30%">跑什么</th><th>写什么／失败后果</th></tr></thead>
+  <tbody>
+    <tr><td><code>none</code></td><td>还没开始</td><td>创建 <code>eval_round</code>，<code>patch_status=none</code></td></tr>
+    <tr><td><code>smoke</code></td><td>候选臂跑 3 道定向题（优先最近失败的、再标了 smoke 的、再按 id）；串行，fail-fast</td><td>失败只写 smoke 行与 reason，<b>不产生任何 full 行</b>；整轮直接 rejected</td></tr>
+    <tr><td><code>full</code></td><td>全部 validated 的非 smoke case，基线与候选各跑一遍（配对）</td><td>写 full 行；不足 <code>min_pairs</code>（默认 5）直接拒：「a paired claim needs at least N」</td></tr>
+    <tr><td><code>admitted</code></td><td>四条准入条件全过</td><td>等发布；发布前候选仍只是 draft</td></tr>
+    <tr><td><code>rejected</code></td><td>任一条件失败</td><td>记 <code>verdict_json</code>（stage／accepted／escalate／reasons／wins／losses／p）</td></tr>
+  </tbody>
+</table>
+
+<p><b>配对符号检验（paired sign test）</b>：只数「基线挂、候选过」的题（wins）与「基线过、候选挂」的题（losses）。用单侧精确二项检验：在「候选不比基线好」的原假设下，wins 服从 <code>Binomial(n=wins+losses, p=0.5)</code>。例如 5 胜 0 负，p＝0.03125；4 胜 1 负，p＝0.1875。所以 <code>min_pairs=5</code> 时，<b>5-0 才显著</b>，4-1 不够——这是有意保守。单侧而不是双侧：决策规则只朝「更好」方向，5-0 的双侧 p 是 0.0625，会永远判不显著。</p>
+
+<p><b>另外两道闸</b>：<b>效率门</b>——按平均成本（<code>cost_usd</code>）比较，候选不得超过基线的 (1 + <code>EfficiencyTol</code>) 倍，默认容忍 20%；基线为 0 时放行。<b>回归门</b>——带 <code>regression</code> 标签的 case 若「基线过、候选挂」，直接 <code>regressed=true</code>，无论总体胜负。</p>
+
+<div class="fig">
+<div class="vflow">
+  <div class="vstep"><span class="k">none</span><div><b>建轮</b><small>套件必须 frozen；训练门先查未强制约束；基版必须＝套件钉版。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">smoke</span><div><b>3 道定向题，只跑候选，串行 fail-fast</b><small>失败 → rejected；只留 smoke 行。smoke 用来淘汰，不排序。</small></div></div>
+  <div class="varrow">↓ pass</div>
+  <div class="vstep"><span class="k">full</span><div><b>非 smoke 题全量配对，基线先跑、候选后跑</b><small>每题两臂逐点判读；规则与 judge 合并；复用已存的基线行省预算。</small></div></div>
+  <div class="varrow">↓</div>
+  <div class="vstep"><span class="k">admitted</span><div><b>四条条件 AND 通过</b><small>仍不生效：等人发布。</small></div></div>
+  <div class="varrow">或 → rejected</div>
+</div>
+<div class="cap">图 19-10　训练轮状态机。失败时写下的不是「分数」，而是可复述的原因列表。</div>
+</div>
+
+<p><b>执行器（executor）与判读者（judge）</b>：<code>ReplayExecutor</code> 重放已归档的产物，零成本、无新 run，只能用于已有证据的复判；<code>LiveExecutor</code> 通过真实 goal 流水线跑（<code>source_ref</code> 以 <code>rsi:training:</code> 开头），无预算上限直接拒、超预算按事故、遇到 <code>review</code> 态报错——训练不能等人。judge 可以是 replay（重放同一条 verdict）或 agent（真实判读）；<b>重判（rejudge）只生成 diff，不写 run 行</b>，避免用新判读污染历史证据。</p>
+
+<h3>19.11 阶段 9 · 准入：四条布尔条件的合取，没有总分</h3>
+
+<p><code>Admit</code> 是纯函数：输入一组布尔值与逐点 verdict，输出 accepted／reasons／escalate。没有加权、没有阈值分数，避免「总分 82 分所以通过」这种可被优化的指标。</p>
+
+<div class="fig">
+<div class="androw">
+  <div class="cond"><b>① 强制功能点全过</b><small>全部 <code>mandatory</code> functional 点 verdict＝pass；<code>unknown</code> 按 fail，且计入升级</small></div>
+  <div class="cond"><b>② 效率不劣化</b><small>候选平均成本 ≤ 基线 × (1 + 20%)；基线为 0 时放行</small></div>
+  <div class="cond"><b>③ 回归不挂</b><small><code>regression</code> 标签题不得出现「基线过、候选挂」</small></div>
+  <div class="cond"><b>④ 配对显著</b><small>单侧符号检验 <code>p&lt;0.05</code>；样本对数 ≥5</small></div>
+</div>
+<div class="gatebar">AND → <code>accepted = len(reasons)==0 &amp;&amp; len(unenforced)==0</code></div>
+<div class="cap">图 19-11　准入闸。另有第五条「两臂都没有执行错误」作为规则检查；任一失败，整轮 rejected。</div>
+</div>
+
+<table>
+  <thead><tr><th style="width:26%">情形</th><th style="width:34%">结果</th><th>人要做什么</th></tr></thead>
+  <tbody>
+    <tr><td>规则／judge 冲突</td><td>规则赢；<code>both</code> 型要求两者都过</td><td>无需动作；规则是确定性权威</td></tr>
+    <tr><td>judge 给 <code>unknown</code></td><td>按 fail 计；<code>Escalate=true</code></td><td>人工抽样复核：是证据缺失，还是判读失败</td></tr>
+    <tr><td>项目有未强制约束</td><td><code>TrainingGate</code> 在开跑前拒绝，本轮不产生任何 run</td><td>给约束绑 <code>check_ref</code> 并标记 enforced，或删除约束</td></tr>
+    <tr><td>主提案被拒、备提案存在</td><td>才跑备提案的全量</td><td>看两轮的 verdict，决定是否继续</td></tr>
+    <tr><td>准入通过</td><td><code>patch_status=admitted</code>，<b>但候选仍是 draft</b></td><td>人发布（或先审 diff），发布后才生效</td></tr>
+  </tbody>
+</table>
+
+<div class="callout red">
+  <span class="t">为什么准入不做「质量分」</span>
+  一旦存在可优化的总分，优化器就会学会刷分：多写几个容易过的评分点、挑成本低的题、把 unknown 藏进平均值。当前设计只允许「逐点 pass/fail + 布尔合取」，judge 只能让结果<b>更严</b>（规则可翻案 judge，反之不行），unknown 永远不放行。这是把「不可优化」写进结构，而不是写进提示词。
+</div>
+
+<h3>19.12 阶段 10 · 发布、账本与下一轮：闭环在哪里合上</h3>
+
+<p>准入通过不等于生效。人发布（<code>publish</code>）后，版本从 <code>draft</code> 变成 <code>published</code>，写 <code>content_hash</code>，成为新的权威；旧版本不删除、不覆盖，任何新 goal 都可以钉回旧版回滚。随后人点「开始下一轮」（<code>POST /blueprint-proposals/{id}/next-round</code>），平台做四件事：</p>
+
+<ol>
+  <li>校验提案已 <code>approved</code> 且有 <code>applied_version_id</code>；</li>
+  <li>若应用版本仍是 draft，先发布（changelog 记提案标题）；</li>
+  <li>以原训练 goal 为模板，创建新 goal：<code>execution_mode=train</code>、钉新版本、<code>source_ref=rsi-proposal:&lt;id&gt;</code>；</li>
+  <li>同一提案的重复点击是幂等的（source_ref 唯一 + 进程内单飞）。</li>
+</ol>
+
+<p>于是下一轮又从 ① 开始，但这次它跑在新版本上，产生的执行图会与上一轮进入同一 cohort（同 squad + 同 workflow），<code>rsi_round.delta</code> 才能回答「改到底有没有用」。<code>eval_round</code> 记的是<b>实验证据</b>（基版／候选版／胜负／p），<code>rsi_round</code> 记的是<b>现场观测</b>（指标／baseline／findings／delta）；两者不能互相替代。</p>
+
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>admitted</b><small>四条 AND 通过</small></div><div class="arrow">→</div>
+  <div class="step"><b>人发布</b><small>draft → published</small></div><div class="arrow">→</div>
+  <div class="step"><b>开始下一轮</b><small>新训练 goal，<code>source_ref</code> 幂等</small></div><div class="arrow">→</div>
+  <div class="step"><b>再执行</b><small>新版本产出新执行图</small></div><div class="arrow">→</div>
+  <div class="step"><b>delta</b><small>同 cohort 相邻轮对比</small></div>
+</div>
+<div class="cap">图 19-12　闭环合拢点。没有这一步，评测只是一次性实验；有了它，版本、证据、现场观测才连成时间序列。</div>
+</div>
+
+<div class="callout amber">
+  <span class="t">收敛的现状（P2 未落地，别按已实现写）</span>
+  设计中的「三条件收敛」（结构稳定 ∧ 质量稳定 ∧ 测量稳定）尚未实现；<code>rsi_round</code> 已预留 <code>quality_delta_json</code>／<code>convergence_state</code>／<code>rejected_novel_count</code> 三列，默认值分别是 <code>{}</code>／<code>none</code>／<code>0</code>。当前可用的收敛信号只有两种：L0/L1 形状签名（涌现固化）与 <code>rsi.max_auto_rounds</code> 成本上限。<b><code>rsi.max_auto_rounds</code> 是预算，不是收敛判据</b>——到上限只是机器停止自动起草，分析与人工作业不受限。反作弊（holdout 每 K 个采纳版本、5–10% 人工抽检、效率分 <code>Δscore/Δeval_budget</code>）同样在 P2 计划中。
+</div>
+
+<h3>19.13 端到端时间线：一次真实迭代长什么样</h3>
+
+<table>
+  <thead><tr><th style="width:9%">时刻</th><th style="width:22%">动作</th><th style="width:14%">谁做</th><th>写入／产出</th></tr></thead>
+  <tbody>
+    <tr><td>T0</td><td>建训练 goal，钉 v3，<code>train</code>，采样命中</td><td>人／chat</td><td><code>goal</code>（backlog）+ <code>training_session</code>（waiting）</td></tr>
+    <tr><td>T0+1m</td><td>激活 → 编译 → 就绪节点入队</td><td>平台</td><td><code>sub_goal</code> + <code>blueprint_node</code>；首个 run queued</td></tr>
+    <tr><td>T0+2m</td><td>owner 领活，按图派发；两个 task 并行</td><td>agent／小队</td><td>run 依次 claimed／completed；执行图逐步长出来</td></tr>
+    <tr><td>T0+40m</td><td>一次任务被 verifier 拒，返工一轮</td><td>agent</td><td><code>verification_result</code> reject → attempt+1</td></tr>
+    <tr><td>T0+70m</td><td>全部子任务 settle；hitl 进 review</td><td>平台 → 人</td><td>goal=review；执行冻结</td></tr>
+    <tr><td>T0+90m</td><td>人 approve；仓库型走交付</td><td>人 → 平台</td><td><code>gate_decision</code>；merge/push；goal=done</td></tr>
+    <tr><td>T0+91m</td><td>终态触发封存 → 异步分析</td><td>平台</td><td>session=analyzing → ready；<code>rsi_report</code>／findings／round</td></tr>
+    <tr><td>T0+92m</td><td>翻译器起草 2 条 pending 提案</td><td>平台（确定性）</td><td><code>blueprint_proposal</code>；<code>rsi:ready</code></td></tr>
+    <tr><td>T1</td><td>人审提案 → 批准 → draft v4</td><td>人</td><td>proposal=approved；version=v4 draft</td></tr>
+    <tr><td>T1+10m</td><td>（可选）LLM proposer 补充一条提案</td><td>agent</td><td>pending 提案；平台再校验</td></tr>
+    <tr><td>T1+1h</td><td>冻结评测集 → smoke 3 题 → full 配对</td><td>平台 + 探针</td><td><code>eval_run</code> 两臂；<code>eval_round</code> admitted／rejected</td></tr>
+    <tr><td>T1+2h</td><td>人发布 v4 → 开始下一轮</td><td>人</td><td>v4 published；新 train goal（<code>rsi-proposal:</code>）</td></tr>
+  </tbody>
+</table>
+<p style="color:var(--muted);font-size:13px">数字为演示量级；真实耗时取决于题量、机器与人工响应。关键点是：<b>每一行都只写自己那一层的记录</b>，没有任何一步能跳过校验直接改权威版本。</p>
+
+<h3>19.14 配置、故障与代码地图</h3>
+
+<h4>19.14.1 配置键（<code>app_settings</code>）</h4>
+<table>
+  <thead><tr><th style="width:32%">键</th><th style="width:12%">默认</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>rsi.max_auto_rounds</code></td><td>10</td><td>自动起草/翻译的成本上限；0 关闭自动产出；只封机器</td></tr>
+    <tr><td><code>rsi.max_training_runs</code></td><td>1</td><td>运行中的训练/判读探针上限；0 禁止领取；脏值回落 1</td></tr>
+    <tr><td><code>rsi.max_patches_per_round</code></td><td>2</td><td>每轮候选数（1 主 + 至多 1 备）；1–3，越界回落 2</td></tr>
+    <tr><td><code>rsi.training_assignee_type</code> / <code>_id</code></td><td>agent / —</td><td>LiveExecutor 用哪个执行者跑评测 goal；缺 id 则训练端点 409</td></tr>
+    <tr><td><code>rsi.case_budget_usd</code></td><td>1.0</td><td>单题预算；无上限的 executor 直接拒绝</td></tr>
+    <tr><td><code>rsi.judge_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>判读 agent 的身份与限制；与 proposer <b>刻意分开</b>（同一 agent 既提案又判读＝自评）</td></tr>
+    <tr><td><code>rsi.proposer_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>提案 agent；缺配置时 propose 端点 409</td></tr>
+    <tr><td><code>rsi.smoke_cases</code> / <code>rsi.min_pairs</code></td><td>3 / 5</td><td><b>已知缺口</b>：默认值与 1–10／≥5 的钳制写在 <code>RoundConfig.resolved()</code>，但尚未从 app_settings 读取；改这两个值目前要改代码</td></tr>
+  </tbody>
+</table>
+
+<h4>19.14.2 常见拒绝与它的真实含义</h4>
+<table>
+  <thead><tr><th style="width:44%">报错（原文要点）</th><th>含义／下一步</th></tr></thead>
+  <tbody>
+    <tr><td><code>training measures a frozen version, not a draft</code></td><td>套件还没冻结；先校验并 freeze</td></tr>
+    <tr><td><code>baseline version … is not the version this case set pins</code></td><td>基版必须与套件钉版一致；不能拿 v2 的题集测 v1</td></tr>
+    <tr><td><code>training refused: the project has unenforced constraint(s)</code></td><td>给约束绑 <code>check_ref</code> 并 enforced，或删除</td></tr>
+    <tr><td><code>judge received an empty artifact</code> / <code>judge returned verdict for unknown point</code></td><td>执行器没交产物，或 judge 幻觉出评分点 id；该次判读无效</td></tr>
+    <tr><td><code>a patch without a claimed effect cannot be falsified</code></td><td>提案缺 <code>expected_effect</code>；补上可观测的变化</td></tr>
+    <tr><td><code>the main patch was refused: …</code></td><td>主提案没过校验/准入；整轮不动，不会自动换备提案做主</td></tr>
+    <tr><td><code>evaluation runs need … configured</code>（409）</td><td>缺 executor 或 judge；端点明确点名缺哪一半</td></tr>
+    <tr><td><code>only N non-smoke case(s) — a paired claim needs at least M</code></td><td>题量不够，配对检验没有说服力；加题或降低 min_pairs（不建议）</td></tr>
+  </tbody>
+</table>
+
+<h4>19.14.3 代码地图（按阶段查英文名词）</h4>
+<table>
+  <thead><tr><th style="width:18%">阶段</th><th style="width:30%">英文名词</th><th>它是什么 · 在哪</th></tr></thead>
+  <tbody>
+    <tr><td>创建</td><td><code>goal</code>、<code>execution_mode</code>、<code>acceptance_level</code></td><td>任务行／执行模式／项目验收级别：<code>internal/service/goal.go</code>、<code>acceptance.go</code></td></tr>
+    <tr><td>编译</td><td><code>blueprint_version</code>、<code>sub_goal</code>、<code>blueprint_node</code>、<code>capability</code></td><td>版本快照／子任务／编译台账／按角色词派工：<code>blueprint.go</code> 的 <code>compileBlueprintTx</code></td></tr>
+    <tr><td>调度</td><td><code>run</code>、<code>Claim</code>、<code>run.claimed</code>、<code>ACP</code></td><td>一次执行／原子领取／事件／agent 会话协议：<code>run.go</code>、<code>internal/daemon</code></td></tr>
+    <tr><td>协作</td><td><code>mention</code>、<code>consult_request</code>、<code>handoff_event</code>、<code>verification_result</code></td><td>评论寻址／咨询记录／转交审计／验收记录：<code>comment.go</code>、<code>subgoal.go</code></td></tr>
+    <tr><td>收口</td><td><code>finalization guard</code>、<code>training_session</code>、<code>OnGoalTerminal</code></td><td>终态守卫／训练会话／终态钩子：<code>goal.go</code>、<code>rsi.go</code></td></tr>
+    <tr><td>分析</td><td><code>WorkflowGraph</code>、<code>critical_path</code>、<code>baseline</code>、<code>finding</code>、<code>L1/L2</code></td><td>执行图／关键路径／基线／诊断行／置信级：<code>workflow.go</code>、<code>rsi_analyze.go</code></td></tr>
+    <tr><td>提案</td><td><code>RSIPatch</code>、<code>StageCandidate</code>、<code>patch op</code>、<code>expected_effect</code></td><td>补丁包／落草稿／五种操作符／可证伪效果：<code>eval_patch.go</code>、<code>eval_proposer_agent.go</code></td></tr>
+    <tr><td>评测</td><td><code>eval_suite</code>、<code>case</code>、<code>point</code>、<code>rubric</code>、<code>check_ref</code></td><td>套件／题／评分点／评分点集合／规则引用：<code>eval.go</code>、<code>eval_rules.go</code></td></tr>
+    <tr><td>训练</td><td><code>smoke</code>、<code>full</code>、<code>paired sign test</code>、<code>Replay/LiveExecutor</code></td><td>快筛／全量配对／符号检验／重放或真实执行器：<code>eval_training.go</code>、<code>eval_executors.go</code></td></tr>
+    <tr><td>准入</td><td><code>Admit</code>、<code>mandatory</code>、<code>EfficiencyGate</code>、<code>fail-closed</code>、<code>holdout</code></td><td>准入合取／强制点／效率门／失败关闭／留出题（P2 的防过拟合手段）：<code>eval_admission.go</code></td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <span class="t">读这一章时最容易混淆的三对词</span>
+  <b>finding ≠ 提案</b>：finding 是只读诊断，提案是可执行的补丁包。<b>提案 ≠ 版本</b>：提案批准只产生 draft；发布才生效。<b>eval_round ≠ rsi_round</b>：前者是受控实验（同题、两版、配对），后者是现场观测（这次跑得怎么样、和同 cohort 上轮比）。三者都由同一个「只起草不生效」原则约束。
+</div>
+
+<!-- ============ 20 指标与质量 ============ -->
+<h2 id="ch20"><span class="no">20</span>指标与质量：RSI 看什么、完成质量怎么判</h2>
+
+<p>第 19 章讲了流程，本章只回答两个问题：<b>规则分析器依据哪些指标下判断</b>，以及<b>「任务完成」与「任务做对」分别怎么检测</b>。前者是过程证据，后者是结果证据；两者不能互相替代。</p>
+
+<h3>20.1 四层金字塔（Phase E 后的口径）</h3>
+<table>
+  <thead><tr><th style="width:15%">层</th><th style="width:38%">指标</th><th>回答什么问题</th></tr></thead>
+  <tbody>
+    <tr><td><b>第 1 层<br>执行事实</b></td><td><code>node/edge</code>、<code>depth</code>、<code>wall_ms</code>、<code>work_sum_ms</code>、<code>critical_path_ms</code>、<code>serialization_loss_ms</code>、<code>parallel_width_peak</code>、<code>lane</code></td><td>这次到底怎么跑的？哪里在等、哪里在并行？</td></tr>
+    <tr><td><b>第 2 层<br>效率与派工</b></td><td><code>parallel_speedup</code>、<code>idle_gap_share</code>、<code>dependency_wait_ms</code>、<code>dispatch_wait_ms</code>、<code>human_wait_ms/share</code>、<code>lane_imbalance</code>、<code>verify_overhead_ratio</code></td><td>时间浪费在哪一类？是图、队列，还是人？</td></tr>
+    <tr><td><b>第 3 层<br>质量</b></td><td><code>verify_pass_rate</code>、<code>rework_ratio</code>、<code>retry_amplification</code>、<code>consult_count</code>；评测侧：逐点 <code>pass/fail/unknown</code>、配对胜负、回归是否挂</td><td>做得对不对？一次做对的概率有多高？</td></tr>
+    <tr><td><b>第 4 层<br>可信度</b></td><td>样本量（≥5 对才判显著）、基线覆盖率、<code>unknown</code> 计数、规则／judge 冲突、holdout（P2）</td><td>这个结论有多可信？有没有在刷指标？</td></tr>
+  </tbody>
+</table>
+<p style="color:var(--muted);font-size:13px">第 1–2 层是「过程」，第 3 层同时有过程口径（一次通过率）与结果口径（评分点），第 4 层不产出业务结论，只决定「能不能相信上面的结论」。旧版把第 2 层写成固定「七项 A/B」，现已扩为 <code>ABMetricKeys</code> 十二项；A/B 卡只是从中选读。</p>
+
+<h3>20.2 两套质量口径，别混着用</h3>
+<table>
+  <thead><tr><th style="width:18%"></th><th style="width:41%">过程质量（执行图上算）</th><th>结果质量（产物上判）</th></tr></thead>
+  <tbody>
+    <tr><td><b>数据源</b></td><td><code>verification_result</code>／<code>sub_goal</code>／<code>run</code> 实体行</td><td>评测集的 <code>eval_point</code>（rubric）＋ 产物 artifact</td></tr>
+    <tr><td><b>怎么算</b></td><td><code>verify_pass_rate</code>＝verified 节点中 <code>Reworks==0</code> 的占比；<code>rework_ratio</code>＝被拒轮／验证轮</td><td>逐点 verdict：规则检查（<code>rule:*</code>）＋ judge 判读；<code>both</code> 需两者都过；规则压过 judge</td></tr>
+    <tr><td><b>回答</b></td><td>「同样的人、同样的图，返工多不多」</td><td>「这份产物有没有满足这道题的要求」</td></tr>
+    <tr><td><b>不能回答</b></td><td>产物是否正确——机器验收只记完成，不跑测试</td><td>过程是否高效——判读不看耗时与等待</td></tr>
+    <tr><td><b>失败怎么办</b></td><td>产出 <code>brief_quality</code>／<code>retry_amplification</code> finding，改 brief 或改派工</td><td>候选不过＝准入失败；<code>unknown</code> 按 fail 并升级人工抽样</td></tr>
+  </tbody>
+</table>
+
+<div class="callout amber">
+  <span class="t">「完成」与「做对」是两道不同的门</span>
+  <b>完成</b>由终态守卫判：子任务全 verified、规范图全 settle、没有未落地的节点、没有待人工项。它只证明「流程走完了」。<b>做对</b>由验收判：hitl 由人评审，或者评测集用评分点逐点判读。当前平台<b>不代跑</b>项目的测试命令；machine 档的 verification 是「完成即记账」，真实质量门要么配 verifier agent，要么进评测集。把「完成」当「做对」是这套系统最危险的误读。
+</div>
+
+<h3>20.3 一次任务的质量证据链</h3>
+<div class="fig">
+<div class="flow">
+  <div class="step"><b>执行</b><small>run 产出 artifact／result_summary</small></div><div class="arrow">→</div>
+  <div class="step"><b>过程验收</b><small>机器记账或 verifier 裁决，写 <code>verification_result</code></small></div><div class="arrow">→</div>
+  <div class="step"><b>终态守卫</b><small>结构完整性，不等于质量</small></div><div class="arrow">→</div>
+  <div class="step"><b>结果验收</b><small>人评审 或 评分点逐点判读</small></div><div class="arrow">→</div>
+  <div class="step"><b>证据留存</b><small><code>rsi_report</code>／<code>eval_run</code>／verdict JSON</small></div>
+</div>
+<div class="cap">图 20-1　质量证据链。每个箭头都是「写入一行可复核的记录」，没有一步是「模型说好就好」。</div>
+</div>
+
+<h3>20.4 诚实边界（写文档时不要越过）</h3>
+<ul>
+  <li><b>单次运行只是假设</b>：一次 finding 只能提出「可能哪里不对」；判定必须看同 cohort 相邻轮的 <code>delta</code>，或者评测集上的配对结果。</li>
+  <li><b>没有成本口径就不造</b>：<code>run</code> 表没有 token／金额列，所以没有 <code>cost_per_success</code>；评测侧只有 <code>cost_usd</code>／<code>cost_ms</code>（执行器上报）。两者不可混算。</li>
+  <li><b>unknown 不放行</b>：判读缺证据、规则解析失败、映射不到 spec 节点，全部按失败关闭；这不是保守，是避免「缺证据」被平均成「通过」。</li>
+  <li><b>样本不足不宣称显著</b>：<code>min_pairs</code> 默认 5；5-0 的 p＝0.03125，4-1 的 p＝0.1875。样本不够时准入直接拒，而不是「趋势向好」。min_pairs 设成 1 会把一次偶然胜利变成显著，代码里明确禁止。</li>
+  <li><b>判读与提案分离</b>：judge 的 prompt 不含提案理由、作者、历史分数；proposer 看不到 rubric 全文。同一 agent 既提案又判读被视为「自评」，配置上刻意分成两套键。</li>
+  <li><b>基线要同域、同 schema</b>：跨项目比中位数、拿旧 schema（v1/v2）的报告做基线，都会让 L2 结论失真；代码按 schema v3 截断。</li>
+</ul>
+
+<!-- ============ 21 收敛与成本 ============ -->
+<h2 id="ch21"><span class="no">21</span>收敛、成本与闭环什么时候停</h2>
+
+<h3>21.1 涌现固化的收敛：双层签名</h3>
+<p>这条通道不依赖评测集，也不调用 LLM：同一项目里 <code>infer</code> 执行反复长出同一形状，就说明「这已经是事实上的固定流程」，可以起草成蓝图。判定用两种多重集哈希：</p>
+<table>
+  <thead><tr><th style="width:14%">镜头</th><th style="width:32%">看什么</th><th style="width:26%">条件</th><th>动作</th></tr></thead>
+  <tbody>
+    <tr><td><b>L1 精确</b></td><td>全部节点 kind 多重集 + 边三元组多重集</td><td>同域最近 3 条<b>全量同构</b></td><td>起草「固化：签名·域名」</td></tr>
+    <tr><td><b>L0 骨架</b></td><td>剥掉 verify／review／consult 节点与 seq／verified_by／consult 边</td><td>3 条<b>骨架同构</b>（细节可不同）</td><td>起草「近似固化：骨架签名·域名」</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>近似固化以 L0 骨架签名为命名键，后续 near-miss 去重进同一草稿，不堆垃圾；</li>
+  <li>只起草、不发布：误命中的最坏结果是多一份零风险草稿；欠触发的代价也是零（infer 弹性仍在）；</li>
+  <li>诚实标注：多重集签名是便宜的滤网，不是图同构判定，做的是「够用的收敛检测」。</li>
+</ul>
+
+<h3>21.2 成本上限不是收敛判据</h3>
+<ul>
+  <li><code>rsi.max_auto_rounds</code>（默认 10，0＝关闭自动产出）限制的是<b>机器自动开新工件的笔</b>：涌现草稿按项目计，翻译器按 distinct blueprint 计。</li>
+  <li><b>分析永不被封</b>：finding、报告、指标照常产出；<b>人工作业永不在内</b>：人批多少提案、发多少版本都不限。</li>
+  <li>训练侧还有两道成本闸：<code>rsi.max_training_runs</code>（探针并发，默认 1，且让位生产）与 <code>rsi.case_budget_usd</code>（单题预算）。评测基线行按 (suite, case, version, full) 复用，避免重复烧钱。</li>
+</ul>
+
+<h3>21.3 采纳收敛：从 A/B 到准入</h3>
+<ul>
+  <li><b>旧路径（仍在，用于没有评测集时）</b>：人挑两个同类 goal，分别钉 v1／v2 各跑一次，读 <code>ABMetricKeys</code> 的十二项 delta；采纳标准是「效率改善且质量不掉」，由人拍板。</li>
+  <li><b>新路径（P1 已落地）</b>：冻结评测集 → smoke 淘汰 → full 配对 → 四条件 AND → 人发布 → 下一轮。评测集把「题不可比」这个问题消掉，配对符号检验把「看起来更好」变成「统计上更好」。</li>
+  <li><b>两条路径的关系</b>：A/B 是现场观察，评测是受控实验；<code>rsi_round.delta</code> 与 <code>eval_round.p_value</code> 回答不同问题，不能互相替代。</li>
+</ul>
+
+<h3>21.4 P1 落地 / P2 未落地（按代码状态写）</h3>
+<table>
+  <thead><tr><th style="width:24%">能力</th><th style="width:14%">状态</th><th>依据／缺口</th></tr></thead>
+  <tbody>
+    <tr><td>项目级验收不变量（D1/D2/D4）、V7 双点校验、漂移只读审计</td><td><span class="pill p-ok">已落地</span></td><td><code>acceptance.go</code>；daemon 启动 Warn 一次，不自动改写</td></tr>
+    <tr><td>评测集／题／评分点／约束、双向校验、冻结与 hash</td><td><span class="pill p-ok">已落地</span></td><td><code>eval.go</code>；冻结要求至少一个 validated case 与至少一个 mandatory functional 点</td></tr>
+    <tr><td>训练轮状态机、smoke／full、配对检验、效率门、回归门</td><td><span class="pill p-ok">已落地</span></td><td><code>eval_training.go</code>；smoke 失败不写 full 行；基线行复用</td></tr>
+    <tr><td>补丁流水线、主／备候选、V1–V7、重放／真实执行器</td><td><span class="pill p-ok">已落地</span></td><td><code>eval_patch.go</code>、<code>eval_executors.go</code></td></tr>
+    <tr><td>LLM proposer 与 judge（走 goal 流水线／ACP）</td><td><span class="pill p-ok">已落地</span></td><td><code>eval_proposer_agent.go</code>、<code>eval_judge_agent.go</code>；每次是一次真实 agent 轮次</td></tr>
+    <tr><td>HTTP（<code>/eval/*</code> 13 条）与 UI（<code>/training/eval</code>）</td><td><span class="pill p-ok">已落地</span></td><td><code>internal/server/handler/eval.go</code>；缺 executor／judge 返回 409 并点名</td></tr>
+    <tr><td>三条件收敛（结构 ∧ 质量 ∧ 测量）</td><td><span class="pill p-no">未落地</span></td><td><code>rsi_round</code> 已预留 <code>quality_delta_json</code>／<code>convergence_state</code>／<code>rejected_novel_count</code>，默认 <code>{}</code>／<code>none</code>／<code>0</code></td></tr>
+    <tr><td>反作弊：holdout 每 K 个采纳版本、5–10% 人工抽检、效率分</td><td><span class="pill p-no">未落地</span></td><td>设计决策 D14；<code>holdout</code> 字段已在 case 上，但训练尚未定时抽取</td></tr>
+    <tr><td>难度自适应（按历史通过率调题）</td><td><span class="pill p-no">未落地</span></td><td>A12–A14 计划项</td></tr>
+    <tr><td>最佳版本标注（best checkpoint）</td><td><span class="pill p-no">未落地</span></td><td>版本链可回滚，但还没有「最佳」索引</td></tr>
+  </tbody>
+</table>
+
+<h3>21.5 闭环什么时候会停</h3>
+<div class="grid2">
+  <div class="card"><b>正常停</b><br><small>没有 finding 可翻译、没有可改的安全补丁、人决定不发下一轮。分析仍在跑，不损失可见性。</small></div>
+  <div class="card"><b>预算停</b><br><small>达到 <code>rsi.max_auto_rounds</code>，机器不再自动起草；人仍可手工提案、批准、发布。</small></div>
+  <div class="card"><b>证据停</b><br><small>评测集没冻结、题量不足 <code>min_pairs</code>、基线臂缺产物——训练直接拒，不产生「趋势」结论。</small></div>
+  <div class="card"><b>约束停</b><br><small>项目存在未强制约束（<code>enforced=false</code> 或没有 <code>check_ref</code>），训练门在开跑前拒绝。</small></div>
+  <div class="card"><b>环境停</b><br><small>缺 executor／judge 配置（409）、探针让位生产长期领不到活、执行器遇到 <code>review</code> 态——都是显式报错，不静默降级。</small></div>
+  <div class="card"><b>人的停</b><br><small>提案批准、版本发布、下一轮启动三个按钮都在人手里；没有它们，闭环停在「证据已备」。</small></div>
 </div>
 
 <!-- ============ 22 命名 ============ -->
-<h2 id="ch22"><span class="no">22</span>命名：FlowLoop（流程闭环）</h2>
-<p>改名诉求的语义拆解：RPA 侧=「流程的结构化自动化」，RSI 侧=「流程对自身的递归改进」。名字要同时扛住这两侧，还得一眼知其义。三案比较，FlowLoop 已落地：</p>
+<h2 id="ch22"><span class="no">22</span>命名：WorkLoop（流程闭环）</h2>
+<p>改名诉求的语义拆解：RPA 侧=「流程的结构化自动化」，RSI 侧=「流程对自身的递归改进」。名字要同时扛住这两侧，还得一眼知其义。三案比较，WorkLoop 已落地：</p>
 <table>
   <thead><tr><th style="width:22%">候选</th><th>语义构成</th><th style="width:34%">评价</th></tr></thead>
   <tbody>
-    <tr><td><b>FlowLoop<br>流程闭环</b> <span class="pill p-ok">已采用</span></td><td>Flow=流程/流水线（RPA 侧）；Loop=闭环（RSI 侧）。flow loop 本身还是工程术语：回流路径/环流</td><td>两个词根都是实词，一眼知其义、全球可发音；中文「流程闭环」直接就是产品定义。品牌的落点是 <i>Run the flow. Close the loop.</i>——跑起流程，再让流程闭合自己的改进回路</td></tr>
+    <tr><td><b>WorkLoop<br>流程闭环</b> <span class="pill p-ok">已采用</span></td><td>Flow=流程/流水线（RPA 侧）；Loop=闭环（RSI 侧）。flow loop 本身还是工程术语：回流路径/环流</td><td>两个词根都是实词，一眼知其义、全球可发音；中文「流程闭环」直接就是产品定义。品牌的落点是 <i>Run the flow. Close the loop.</i>——跑起流程，再让流程闭合自己的改进回路</td></tr>
     <tr><td><b>GraphForge<br>图锻</b></td><td>Graph=图驱动的流程结构（RPA 侧）；Forge=锻造——金属在反复锤打与测量中成器，正是「执行→度量→提案→复测」的 RSI 闭环意象</td><td>意象最贴核心机制，但需要解释、forge 系重名较多；列作备选</td></tr>
     <tr><td><b>Flowseed<br>流种</b></td><td>流程从自己的执行历史里播种生长——直接指向「涌现固化」这条平台独门通道</td><td>温和易读，突出涌现侧；但 RPA 的「结构强制」一面表达不足，更适合做功能名（固化通道）而非主品牌</td></tr>
   </tbody>
 </table>
 <div class="callout">
   <span class="t">落地：一次完整的全局改名</span>
-  已经执行：Go module（<code>github.com/Sinkear/flowloop</code>）、命令（<code>flowloop-daemon</code> / <code>flowloop-cli</code>）、环境变量前缀（<code>FLOWLOOP_*</code>）、默认数据目录（<code>~/.flowloop</code>）、数据库文件（<code>flowloop.db</code>）、SQL schema 与全部注释、站点配置、全部文档与技能目录——字样一次性清干净，不留半新半旧的碎片（表名/字段没有品牌字样，schema 只改注释，老库无需任何 DDL 迁移）。<b>不兼容改名</b>：平台只有一套名字，代码里没有新旧共存的 bridge——旧的 <code>~/.flowloop</code> 数据目录与 <code>FLOWLOOP_*</code> 环境变量不再被读取。手工升级步骤见 <a href="PATHS.md">PATHS.md</a> §8（停 daemon → 搬目录 → 改库名 → 重导环境变量）。</p>
+  已经执行：Go module（<code>github.com/Sinkear/workloop</code>）、命令（<code>workloop-daemon</code> / <code>workloop-cli</code>）、环境变量前缀（<code>WORKLOOP_*</code>）、默认数据目录（<code>~/.workloop</code>）、数据库文件（<code>workloop.db</code>）、SQL schema 与全部注释、站点配置、全部文档与技能目录——字样一次性清干净，不留半新半旧的碎片（表名/字段没有品牌字样，schema 只改注释，老库无需任何 DDL 迁移）。<b>不兼容改名</b>：平台只有一套名字，代码里没有新旧共存的 bridge——旧的 <code>~/.flowloop</code> 数据目录与 <code>FLOWLOOP_*</code> 环境变量不再被读取。手工升级步骤见 <a href="PATHS.md">PATHS.md</a> §8（停 daemon → 搬目录 → 改库名 → 重导环境变量）。
+</div>
+
+<!-- ============ 23 实践案例 ============ -->
+<h2 id="ch23"><span class="no">23</span>终章：一个完整迭代的实践案例</h2>
+<p>以下用一个虚构但机制严格对齐的 Go 服务维护团队（域 <code>go-service</code>，小队 <code>go-dev-squad</code>：队长 go-owner、两名 implementer、一名 reviewer），把前面所有章节串成一条时间线。<b>数字为演示数据</b>，每一幕都标注了它演示的机制。</p>
 
 <div class="case">
   <div class="head">第 0 幕 · 自由生长：三次 infer 执行<small>演示机制：infer 弹性 · 形状签名记录 · 运行间噪声（→ 第 6.3 / 8.1 节）</small></div>
@@ -1158,7 +1678,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 </div>
 
 <div class="case">
-  <div class="head">第 3 幕 · 发现与提案：机器的安全边界 + 人的翻译<small>演示机制：RSI serial_chain · 翻译器数据流守卫 · 人工结构化补丁 · 三色 diff（→ 第 19.2 节）</small></div>
+  <div class="head">第 3 幕 · 发现与提案：机器的安全边界 + 人的翻译<small>演示机制：RSI serial_chain finding · 翻译器数据流守卫 · LLM 提案的盲区 · 三色 diff（→ 第 19.7–19.8 节）</small></div>
   <div class="body">
     <p>训练分析对 #131 的执行图跑 RSI：关键路径 6 个节点（3 task + 3 verify）≥ 阈值 4 → 产出 <code>serial_chain</code> finding：「复现→修复→验证被人为串行化」。</p>
     <p><b>Phase D 翻译器先试</b>：把链上的 task 映射回 spec 节点 → 数据流检查发现 t_fix 的 brief 含 <code>{{node.t_repro.output}}</code>——<b>存在真实数据依赖，翻译器正确地放弃自动提案</b>（数据流守卫生效，宁可不提也不提错）。机器知道自己的边界。</p>
@@ -1170,11 +1690,12 @@ patches：
   - op: add_edge   edge: { source: t_env, source_handle: "done", target: t_fix }
   - op: update_node node: t_repro（brief 收窄为纯复现）</code></pre>
     <p>创建时补丁立即应用过 V1–V6（合法入库），批准后以假设为 changelog 开出 <b>v2 草稿</b>。A/B 前他又给 v2 加了一个 <code>gate</code> 节点（「高风险修复须人确认」，timeout 24h→reject）——把第 2 幕里靠人盯 IM 的隐性等待，变成图上的显性卡点。发布 v2。</p>
+    <p><b>另一条通道：LLM proposer</b>。go-owner 也可以把「改哪里」交给 agent：<code>POST /eval/suites/{id}/propose</code> 把<b>当前 spec 图 + 最近一轮失败题目的标题</b>交给 proposer（不给评分点全文，防止对着评分点写答案），回包必须是 <code>{ops, expected_effect, retest_plan}</code> 的闭枚举 JSON。它猜错时，<code>StageCandidate</code> 会在 V1–V7 处拒收，不产生任何版本；猜对也只是草稿，仍要人批准。LLM 补的是「语义判断」这一格，不是「批准权」。</p>
   </div>
 </div>
 
 <div class="case">
-  <div class="head">第 4 幕 · 同题 A/B：证据说话，人拍板<small>演示机制：ABMetricKeys 七项 · 质量与效率并列（→ 第 6.1/7 章）</small></div>
+  <div class="head">第 4 幕 · 同题 A/B：证据说话，人拍板<small>演示机制：ABMetricKeys 十二项（摘七项）· 质量与效率并列 · 与冻结评测集互补（→ 第 6.1/7、19.10 节）</small></div>
   <div class="body">
     <p>两个同类 bug（#135、#138）分别钉 v1、v2 各跑一次。蓝本详情页 A/B 卡：</p>
     <table>
@@ -1190,14 +1711,16 @@ patches：
       </tbody>
     </table>
     <p>结论不是"全面变好"——wall 与质量指标改善，human_wait 上升 6 分钟。go-owner 的采纳理由写在批准里：<b>「质量换等待，值得」</b>。这是 A/B 的正确打开方式：它呈现证据（含代价），不替人拍板。v2 发布，v1 原样留在版本链上——任何时候新 goal 钉回 v1 即回滚。</p>
+    <p><b>换一种证据：冻结评测集</b>。下一次迭代不必再手工挑两个 goal——同一批人把 {#131, #135, #138, #142, #146} 连同评分点冻结成 <code>eval_suite v1</code>，钉住 v1。候选 v3 先跑 3 道 smoke（只求「不崩」，不排名）；通过后，v1 与 v3 在<b>同一批题</b>上各跑一遍，配对比较胜负，再做符号检验。这样证据来自同一题库、同一版本、同一评分点，而不是「碰巧很像的两个任务」。</p>
   </div>
 </div>
 
 <div class="case">
-  <div class="head">第 5 幕 · 环境继续收敛（展望）<small>演示机制：迭代上限 · Phase E 的两个候选能力（→ 第 8.2/8.3 节）</small></div>
+  <div class="head">第 5 幕 · 环境继续收敛：P1 的评测闭环<small>演示机制：迭代上限 · 评测集 + 配对训练 + 四条件准入（→ 第 19.9–19.12、21.3 节）</small></div>
   <div class="body">
     <p>闭环继续滚动：若后续又出现 3 次新形状的同构执行，会再起草一份近似固化草稿——但该域 <code>drafted</code> 计数已 +1，自动产出向 <code>rsi.max_auto_rounds</code>（默认 10）逼近；到达上限后机器只记日志不再自动起草，<b>而人随时可以继续</b>：人工提案、批准、发布不受任何限制。RSI 分析与指标照常产出——被封的只有"机器自动开新工件的笔"，不是"机器的眼睛"。</p>
-    <p>Phase E 落地后的后续剧本：go-service 域声明评测集 {#131, #135, #138, #142, #146…}，<code>mode=eval</code> 让 v3 候选对整个题库自动复测，集合均值 + 符号检验（5 对起判）替代手工挑题；跑赢后在 v3 上点「设为最佳」，列表页挂出「最佳 v3」徽章，新任务绑定时默认选中——版本链这台"仓库"终于有了检索索引。</p>
+    <p><b>P1 已经落地的剧本</b>：go-service 域把评测集冻结成 <code>v1</code>；候选补丁先在 3 道 smoke 上快速失败或通过；通过后 v1/v3 在全部非 smoke 题上配对跑，至少 5 对；效率不退化（默认 20% 容差）、回归题不翻红、符号检验显著，四条 AND 全过才写 <code>eval_round</code> 的 admitted；人点发布，下一轮 goal 钉 v3。任何一条不过，就停在那一条并给出具名理由——<b>没有总分，也没有「差不多就过」</b>。</p>
+    <p><b>P2 尚未落地</b>：三条件收敛（结构 ∧ 质量 ∧ 测量）、难度自适应选题、反作弊三件套（效率分进选择器、holdout、人工抽检）。所以当前「收敛」仍只是<b>结构性稳定信号</b>（L0），不能宣称「已收敛」。</p>
     <p style="margin-bottom:0"><b>这条时间线就是平台的自我描述：infer 自由地长（第 0 幕）→ 骨架收敛成规范（第 1 幕）→ 规范被结构强制地执行（第 2 幕）→ 执行反过来优化规范（第 3–4 幕）→ 优化被护栏与人的拍板权约束着滚向下一轮（第 5 幕）。图说了算，而图本身，也是可以被锻造的。</b></p>
   </div>
 </div>
@@ -1230,10 +1753,10 @@ patches：
     <tr><td><b>verify</b></td><td>每个 task 可声明 <code>verify.mode</code> 的校验方式</td><td><code>domain_default</code>（跟项目验收级别）| <code>machine</code>（schema 接受；当前只记录完成结论，不代跑域命令）| <code>agent</code>（结构化裁决，需 <code>verifier</code>，且 verifier ≠ assignee）</td></tr>
     <tr><td><b>gate</b></td><td>人工检查点节点：持有一个决策卡，永不入队执行</td><td>必填 <code>prompt</code>、<code>actions[]</code>、<code>timeout{after,action}</code>；<code>after</code> 用 Go <code>ParseDuration</code>（<code>24h</code> 合法、<code>1d</code> 非法）</td></tr>
     <tr><td><b>spawn</b></td><td>队内扇出节点：由执行者按契约产出子计划，物化成子目标</td><td>必填 <code>assignee</code>、<code>brief</code>、<code>child_type=task</code>、<code>max_children</code> 1–8；子节点 key 形如 <code>&lt;spawn_key&gt;#1</code></td></tr>
-    <tr><td><b>finding</b></td><td>RSI 规则产出的诊断行（只读，不碰版本）</td><td><code>rsi_finding</code>：category / severity / confidence(L1–L3) / title / explanation / suggestion / evidence / score / status</td></tr>
+    <tr><td><b>finding</b></td><td>RSI 规则产出的诊断行（只读，不碰版本）</td><td><code>rsi_finding</code>：category / severity / confidence(L1|L2) / title / explanation / suggestion / evidence / score / status；L2 目前只有 <code>retry_amplification</code> 超 baseline 一条来源</td></tr>
     <tr><td><b>proposal（提案）</b></td><td>把某类 finding 翻译成结构化补丁的行，状态 <code>pending</code></td><td><code>blueprint_proposal</code>：base_version_id / patches[] / expected_metric / expected_direction / applied_version_id / decided_by</td></tr>
-    <tr><td><b>patch op</b></td><td>提案里的原子改动：<code>add_node</code> / <code>update_node</code> / <code>delete_node</code> / <code>add_edge</code> / <code>delete_edge</code></td><td>结构：<code>{op, id?, node?, edge?}</code>；套用后仍须整图过 V1–V6</td></tr>
-    <tr><td><b>rsi_round</b></td><td>优化轮次账本：每分析一次追加一行，冻结当轮指标、baseline、findings、delta</td><td><code>round_no</code> <b>按 domain 递增</b>；<code>trigger</code> ∈ <code>terminal</code>（该 session 首轮）| <code>manual_retry</code>；A/B 只看这里的冻结值</td></tr>
+    <tr><td><b>patch op</b></td><td>提案里的原子改动：<code>add_node</code> / <code>update_node</code> / <code>delete_node</code> / <code>add_edge</code> / <code>delete_edge</code></td><td>结构：<code>{op, id?, node?, edge?}</code>；套用后仍须整图过 V1–V6。<b>已知缺口</b>：LLM proposer 的解析器还接受 <code>remove_node</code>/<code>remove_edge</code>，而套用器只认 <code>delete_*</code>——proposer 必须输出 <code>delete_*</code>，否则解析通过、套用报 unknown op</td></tr>
+    <tr><td><b>rsi_round</b></td><td>优化轮次账本：每分析一次追加一行，冻结当轮指标、baseline、findings、delta</td><td><code>round_no</code> <b>按 cohort 递增</b>（有 workflow：同 owning squad + workflow；无 workflow 的自动拆解：同 domain）；<code>trigger</code> ∈ <code>terminal</code>（该 session 首轮）| <code>manual_retry</code>；A/B 只看这里的冻结值</td></tr>
   </tbody>
 </table>
 
@@ -1261,17 +1784,22 @@ patches：
   <thead><tr><th style="width:16%">阶段</th><th style="width:22%">执行者</th><th style="width:32%">写入什么</th><th>是否动版本</th></tr></thead>
   <tbody>
     <tr><td>指标计算 / 规则判定</td><td><code>rsi_analyze.go</code> 规则引擎（确定性）</td><td><code>rsi_report</code>、<code>rsi_finding</code>、<code>rsi_round</code></td><td>❌</td></tr>
-    <tr><td>finding → 补丁翻译</td><td><code>proposeForkForChain</code>（确定性，<b>仅 serial_chain</b>）</td><td><code>blueprint_proposal</code>（<code>pending</code>，<code>created_by_id='rsi-translator'</code>）</td><td>❌ 只写提案行</td></tr>
+    <tr><td>finding → 确定性提案</td><td>翻译器（<code>rsi_translate.go</code>，覆盖 11 类，每轮≤4 条）</td><td><code>blueprint_proposal</code>（<code>pending</code>，<code>created_by_id='rsi-translator'</code>）</td><td>❌ 只写提案行</td></tr>
+    <tr><td>评测失败 → LLM 提案</td><td><code>AgentProposer</code>（盲化输入：spec 图 + 失败题标题，不给评分点）</td><td><code>RSIPatch{ops, expected_effect, retest_plan}</code> → V1–V7 → <code>blueprint_version</code> draft</td><td>❌ 只开 draft</td></tr>
     <tr><td>批准 / 拒绝</td><td><b>人</b>（<code>POST /blueprint-proposals/{id}/approve</code>；<code>decided_by</code> 必填）</td><td>提案状态 ＋ <b>v<sub>N+1</sub> draft</b>（<code>changelog = hypothesis</code>）＋ 回填 <code>applied_version_id</code></td><td>✅ 但只产生 draft</td></tr>
     <tr><td>补丁套用与校验</td><td><code>BlueprintService</code>（V1–V6 ＋ 形状校验）</td><td><code>blueprint_version</code>（draft 内容）</td><td>✅</td></tr>
     <tr><td>发布</td><td>人（<code>POST /blueprint-versions/{id}/publish</code>）或 next-round 代劳</td><td>status → <code>published</code>，写 <code>content_hash</code></td><td>✅ 不可逆</td></tr>
+    <tr><td>冻结评测集</td><td>人（<code>POST /eval/suites/{id}/freeze</code>）</td><td><code>eval_suite</code>（<code>frozen</code> + <code>content_hash</code>）；同内容重复冻结被拒</td><td>❌ 只加约束</td></tr>
+    <tr><td>配对训练</td><td><code>EvalService.RunRound</code>（executor + judge）</td><td><code>eval_run</code>（smoke / full 两相）、<code>eval_round</code>（胜/负/p 值）</td><td>❌ 只产生证据</td></tr>
+    <tr><td>准入</td><td><code>Admit</code>（四条件 AND，纯布尔）</td><td><code>eval_round.verdict_json</code>（accepted / reasons / escalate）</td><td>❌ 不自动发布</td></tr>
     <tr><td>开下一轮</td><td>人点「开始下一轮」→ <code>POST /blueprint-proposals/{id}/next-round</code></td><td>新 goal（<code>execution_mode=train</code>、钉新版本、<code>source_ref=rsi-proposal:&lt;id&gt;</code>）</td><td>❌ 只引用</td></tr>
   </tbody>
 </table>
 
 <ul>
   <li>提案 <code>pending → approved</code> 必须由人写 <code>decided_by</code>；<code>next-round</code> 硬性要求 <code>approved &amp;&amp; applied_version_id != ""</code>；机器从不自批、从不自发布。</li>
-  <li>只有 <code>serial_chain</code> 有确定性补丁；其余九类 finding 只产出文字建议，版本怎么改靠人（开 draft 手改，或 <code>POST /blueprints/{id}/proposals</code> 自提补丁，此时 <code>created_by_type</code> 记为 <code>human</code>）。</li>
+  <li>确定性翻译器覆盖 11 类 finding（serial_chain、lost_parallelism、split_candidate、merge_candidate、human_wait、wrong_assignee、brief_quality、retry_amplification、consult_repeat、ping_pong、plan_deviation），但它只改「完全看懂」的节点，数据流一有引用就放弃；<code>plan_deviation</code> 是唯一不翻译成图的类别。其余语义判断可交给 LLM proposer，或人开 draft 手改 / 用 <code>POST /blueprints/{id}/proposals</code> 自提（<code>created_by_type=human</code>）。</li>
+  <li><b>评测与准入不改版本</b>：冻结套件只加约束；训练只写 <code>eval_run</code>/<code>eval_round</code>；<code>Admit</code> 只写 verdict。发布仍是人按按钮。</li>
   <li>自动产物有上限 <code>rsi.max_auto_rounds</code>（默认 10，0 关闭）：translator 提案按<b>蓝图</b>计（pending/approved），涌现草稿按<b>domain</b>计；分析与人工作业永不受限。</li>
   <li>无自动回滚：<code>status</code> 里虽有 <code>retired</code>，但全仓库没有代码写它——跑差了就开新 draft（版本号继续涨，历史不覆盖）。</li>
 </ul>
@@ -1299,7 +1827,7 @@ patches：
     <tr><td><b>深度</b><br><code>depth</code></td><td><code>len(critical_path)</code></td><td>关键路径<b>节点数</b>（含 0 时长 verify 节点，见 11.2 的 amber 框）。<code>serial_chain</code> 阈值 ≥4。</td></tr>
     <tr><td><b>lane</b></td><td>按 <code>assignee_id</code> 累加忙碌时长</td><td>「人」维度的负载桶。review 与无 assignee 的节点（机器校验、集成）不计入。<code>workflow.go:545-550</code></td></tr>
     <tr><td><b>lane_count</b></td><td>有忙碌时长的 assignee 数</td><td>1 时失衡比恒为 1、规则不触发；≤2 个 lane 时比值也不稳，故 <code>wrong_assignee</code> 要求 ≥2（实际建议 ≥3 才当强信号）。</td></tr>
-    <tr><td><b>分派失衡</b><br><code>lane_imbalance</code></td><td><code>lane_max / mean(lane)</code></td><td>最忙的人承担了几倍平均工作量。回答的是「并行开了，活有没有摊开」。≥2.0 且 lane≥2 → <code>wrong_assignee</code>（severity=info）。<code>workflow.go:648-661</code></td></tr>
+    <tr><td><b>分派失衡</b><br><code>lane_imbalance</code></td><td><code>lane_max / mean(lane)</code></td><td>最忙的人承担了几倍平均工作量。回答的是「并行开了，活有没有摊开」。触发条件比旧文档更严：lane≥2、最忙≥5min，且「其他 lane 中位为 0」或「最忙≥2×中位」或「share≥0.60 且 lane≥3」→ <code>wrong_assignee</code>（severity=warn）。<code>workflow.go:648-661</code></td></tr>
     <tr><td><b>轻载/重载的注意</b><br>联合读法</td><td><code>speedup</code> ＋ <code>width_peak</code> ＋ <code>lane_imbalance</code></td><td><b>lane 比值只在「多车道且真有人闲着」时有效</b>。只有一个 assignee 时失衡比恒为 1，此时派发堆积表现为 <b>width_peak 上不去、speedup 不涨</b>——必须三指标一起看。</td></tr>
   </tbody>
 </table>
@@ -1316,28 +1844,32 @@ patches：
     <tr><td><code>verify_overhead_ratio</code></td><td><code>verify_busy / work_sum</code></td><td>校验开销占比；过高校验在拖慢主流程（拆验证或降轮次）。</td></tr>
     <tr><td><code>review_overhead_ratio</code></td><td><code>review_busy / work_sum</code></td><td>评审开销占比（评审不占 wall，但占人的时间）。</td></tr>
     <tr><td><code>rework_ratio</code></td><td><code>被拒轮数 / 验证轮数</code></td><td>≥0.5 → <code>brief_quality</code> 或 review 过严。</td></tr>
-    <tr><td><code>verify_pass_rate</code></td><td>verified 节点中 <code>Reworks==0</code> 占比</td><td>一次通过率；与效率指标并列进 A/B 七项，防「更快但更烂」。</td></tr>
+    <tr><td><code>verify_pass_rate</code></td><td>verified 节点中 <code>Reworks==0</code> 占比</td><td>一次通过率（首轮通过数 / 已验证 agent 节点）；与效率指标并列进 A/B 十二项，防「更快但更烂」。</td></tr>
     <tr><td><code>retry_amplification</code></td><td>单节点最多尝试次数</td><td>超 baseline 升 L2（<code>retry_amplification</code>）；反复重跑说明任务描述或工具不稳。</td></tr>
-    <tr><td><code>consult_count</code> / <code>ping_pong</code></td><td>咨询节点数；同 requester→target 对的咨询次数</td><td>≥3 对同一对 → <code>ping_pong</code>：brief 不清导致反复问，或职责边界糊。</td></tr>
+    <tr><td><code>consult_count</code> / <code>ping_pong</code></td><td>咨询节点数；同 requester→target 对的咨询次数</td><td><b>每个方向</b>≥2 次（合计≥4）→ <code>ping_pong</code>：brief 不清导致反复问，或职责边界糊。</td></tr>
   </tbody>
 </table>
 
-<h3>24.7 规则阈值（硬编码常量）</h3>
+<h3>24.7 规则阈值（硬编码常量，以代码为准）</h3>
 
 <table>
-  <thead><tr><th style="width:26%">常量</th><th style="width:12%">值</th><th>含义</th></tr></thead>
+  <thead><tr><th style="width:24%">常量</th><th style="width:16%">值</th><th>触发条件（AND）与严重度</th></tr></thead>
   <tbody>
-    <tr><td><code>ruleSerialChainThreshold</code></td><td>4</td><td>关键路径节点数 ≥4 → <code>serial_chain</code>（数的是节点，含 verify）</td></tr>
-    <tr><td><code>ruleLostParallelGain</code></td><td>2.0</td><td><code>gain ≥2.0</code> 且 <code>speedup &lt; 0.7×gain</code> → <code>lost_parallelism</code></td></tr>
-    <tr><td><code>ruleSplitCount</code> / <code>ruleSplitShare</code></td><td>2 / 0.45</td><td>关键路径上 ≥2 个节点各占 ≥45% → <code>split_candidate</code></td></tr>
-    <tr><td><code>ruleMergeWall</code> / <code>ruleMergeSpread</code></td><td>3 / 0.60</td><td>≥3 个叶子在窗口内聚尾 → <code>merge_candidate</code>（反方向：并行过度）</td></tr>
-    <tr><td><code>ruleLaneImbalance</code></td><td>2.0</td><td>最忙 lane ≥2× 平均，且 lane_count ≥2 → <code>wrong_assignee</code></td></tr>
-    <tr><td><code>rulePingPongPairs</code></td><td>3</td><td>同一对 requester→target ≥3 次咨询 → <code>ping_pong</code></td></tr>
-    <tr><td><code>ruleReworkRatio</code></td><td>0.5</td><td>≥50% 验证轮被拒 → <code>brief_quality</code></td></tr>
-    <tr><td><code>ruleHumanWaitShare</code></td><td>0.30</td><td>人工等待占比 ≥30% → <code>human_wait</code></td></tr>
+    <tr><td><code>ruleSerialChainThreshold</code><br><code>ruleSerialChainWallShare</code></td><td>4 / 0.60</td><td>关键路径上连续 agent 节点 ≥4 且链占墙钟 ≥60% → <code>serial_chain</code>；<b>warn</b></td></tr>
+    <tr><td><code>ruleSplitCount</code><br><code>ruleSplitShare</code></td><td>1 / 0.50</td><td>任一 agent 节点耗时 ≥ <code>agent_busy</code> 的 50% → <code>split_candidate</code>；<b>warn</b></td></tr>
+    <tr><td><code>ruleLostParallelGain</code><br><code>ruleLostSerialShare</code><br><code>ruleLostAgentBusyShare</code></td><td>2.0 / 0.30 / 0.50</td><td><code>work/cp≥2.0</code> ∧ <code>idle_gap_share&gt;0.30</code> ∧ <code>agent_busy/work_sum≥0.50</code> → <code>lost_parallelism</code>；<b>info</b></td></tr>
+    <tr><td><code>ruleMergeWall</code><br><code>ruleMergeSpread</code><br><code>ruleMergeAddedWallMS</code><br><code>ruleMergeAddedWallShare</code></td><td>3 / 0.60<br>300000 / 0.10</td><td>≥3 个叶子、结束差 ≤60%×最长叶、同 assignee+verifier，合并新增墙钟 ≤min(5min,10%) → <code>merge_candidate</code>；<b>info</b></td></tr>
+    <tr><td><code>ruleLaneImbalance</code><br><code>ruleLaneMinBusyMS</code></td><td>2.0 / 300000</td><td>lane≥2、最忙≥5min，且（其余中位=0 ∨ 最忙≥2×中位 ∨ share≥0.60 且 lane≥3）→ <code>wrong_assignee</code>；<b>warn</b></td></tr>
+    <tr><td><code>rulePingPongPairs</code></td><td>2</td><td>同一对 requester↔target <b>每方向</b>≥2 次（合计≥4）→ <code>ping_pong</code>；<b>warn</b></td></tr>
+    <tr><td><code>ruleReworkRatio</code><br><code>ruleReworkMinSubGoals</code><br><code>ruleReworkMinRejects</code></td><td>0.5 / 2 / 3</td><td>rework_ratio≥0.5 ∧（（受影响任务≥2 ∧ 被拒≥3）∨ 单任务被拒≥2）→ <code>brief_quality</code>；<b>warn</b></td></tr>
+    <tr><td><code>ruleConsultRepeat</code></td><td>2</td><td>同一 sub_goal 执行中咨询 ≥2 次 → <code>consult_repeat</code>；<b>info</b></td></tr>
+    <tr><td><code>ruleRetryAmplification</code></td><td>3.0</td><td>单节点最大 attempt ≥3 → <code>retry_amplification</code>；<b>warn</b>，超 baseline 升 <b>L2</b></td></tr>
+    <tr><td><code>ruleHumanWaitShare</code><br><code>ruleHumanWaitFloorMS</code><br><code>ruleHumanWaitAbsoluteMS</code></td><td>0.30 / 600000<br>3600000</td><td>（share≥0.30 ∧ ≥10min）∨ 绝对 ≥1h → <code>human_wait</code>；<b>info</b></td></tr>
+    <tr><td><code>ruleDispatchWaitShare</code><br><code>ruleDispatchWaitFloorMS</code></td><td>0.15 / 300000</td><td>派发等待 ≥5min ∧ share≥0.15 → <code>dispatch_wait</code>；<b>info</b>；若图含 gate 且 <code>width_peak≤1</code>，归因改判为串行链/人工卡点</td></tr>
+    <tr><td><em>无阈值常量</em></td><td>结构判据</td><td>蓝图未物化，或 <code>consult&gt;0 ∧ executed==0</code> → <code>plan_deviation</code>（critical）；否则 warn</td></tr>
   </tbody>
 </table>
-<p style="color:var(--muted);font-size:13px;margin-top:6px">全部定义在 <code>internal/service/rsi_analyze.go:33-44</code>；改阈值是改代码常量，不是配 <code>app_settings</code>。</p>
+<p style="color:var(--muted);font-size:13px;margin-top:6px">全部定义在 <code>internal/service/rsi_analyze.go:33-56</code>（<code>plan_deviation</code> 在 <code>plan_alignment.go:236</code>）；改阈值是改代码常量，不是配 <code>app_settings</code>。代码注释仍写 "Nine rule families"，实际是 12 类（9 类 + dispatch_wait + plan_deviation + 结构变体），<b>以本表为准</b>。</p>
 
 <h3>24.8 拿到指标怎么分析（五步法）</h3>
 
@@ -1369,7 +1901,7 @@ gain      = 1.00  speedup = 0.99  serialization_loss = 2s
 width_peak = 1    lane_count = 4  lane_imbalance = 1.00
 dependency_wait ≈ 0   dispatch_wait = 2s   human_wait = 0
 depth = 8（4 task ＋ 4 个 0 时长 verify 节点）</code></pre>
-<p><b>这里的关键判断</b>：<code>gain=1.0</code>，所以 <code>lost_parallelism</code>（要求 gain≥2.0）<b>不会</b>命中。系统判断「该并行」靠的不是统计学，而是<b>结构学</b>：<code>serial_chain</code> 命中（depth≥4），且翻译器证明「四个 brief 之间零数据引用」——这是确定性证据，说明这条链的依赖是人为的、拆掉不破坏语义。所以 Phase D 只翻译 <code>serial_chain</code>，不翻译 <code>lost_parallelism</code>。</p>
+<p><b>这里的关键判断</b>：<code>gain=1.0</code>，所以 <code>lost_parallelism</code>（要求 gain≥2.0）<b>不会</b>命中。系统判断「该并行」靠的不是统计学，而是<b>结构学</b>：<code>serial_chain</code> 命中（depth≥4），且翻译器证明「四个 brief 之间零数据引用」——这是确定性证据，说明这条链的依赖是人为的、拆掉不破坏语义。所以确定性翻译器只翻译 <code>serial_chain</code> 这类「能证明」的链，不靠 <code>gain</code> 猜 <code>lost_parallelism</code>。</p>
 
 <p><b>v2（fork 后，仍是 4 个不同 agent）：</b></p>
 <pre><code>work_sum = 180s   wall = 47s   critical_path = 46s
@@ -1392,10 +1924,28 @@ lane_count = 1 → lane_imbalance = 1.00（永远不触发）</code></pre>
   <li><b>loss 不可硬拆</b>：三项等待之和不一定等于 <code>wall−cp</code>（口径不同）；它们用于定位方向。</li>
   <li><b>数据只在 train 模式采集</b>：infer 零采集、没有执行图可分析；且 goal 必须已终态（done/failed）才会冻结并分析。</li>
   <li><b>单节点内部并行看不见</b>：一个 agent 顺序干四件事，图上仍是一个节点——这类只能靠 <code>split_candidate</code>（若该节点占 cp ≥45% 且不止一个）或人自己拆 brief/skill。</li>
-  <li><b>baseline 与 delta 不是一回事</b>：baseline = 同 domain 最近 20 个 ready 会话中位数（样本&lt;5 为空）；delta = 与同 domain <b>上一条 rsi_round</b> 比。A/B 结论只认 delta。</li>
+  <li><b>baseline 与 delta 不是一回事</b>：baseline = 同 domain 最近 20 个 ready 会话中位数（剔除目标含不可重试失败 run 的会话；<code>metrics_schema_version≥3</code>；样本&lt;5 为空）；delta = 与<b>同 cohort</b> 上一条 <code>rsi_round</code> 比（有 workflow：同 owning squad + workflow；自动拆解：同 domain）。A/B 结论只认 delta；跨 cohort 的数字不可比。</li>
 </ul>
 
-<h3>24.11 增补记录</h3>
+<h3>24.11 评测、训练与准入词条</h3>
+
+<table>
+  <thead><tr><th style="width:22%">词</th><th>定义与口径</th></tr></thead>
+  <tbody>
+    <tr><td><b>eval_suite</b></td><td>冻结的题库：<code>domain_id</code> + 钉住的 <code>blueprint_version_id</code> + <code>version</code> + <code>status(draft|frozen|retired)</code> + <code>content_hash</code>。只有 frozen 能被训练引用；同内容重复冻结被拒，历史分数才可比。</td></tr>
+    <tr><td><b>eval_case</b></td><td>一道题：prompt、附件、领域标签、<code>smoke</code>、<code>holdout</code>、<code>status(draft|validated|rejected)</code>、<code>validation_json</code>。双向校验：参考实现必须全 mandatory 通过，降级变体（<code>Degraded=true</code>）至少一题 fail，否则拒绝。</td></tr>
+    <tr><td><b>eval_point</b></td><td>评分点：<code>kind(functional|constraint|efficiency)</code>、mandatory、<code>check_kind(rule|judge|both)</code>、<code>check_ref</code>、<code>evidence_hint</code>。评分点全文对执行者隐藏（A7 用类型系统保证）。</td></tr>
+    <tr><td><b>check_ref</b></td><td>规则 DSL：<code>rule:nonempty</code> / <code>rule:contains=&lt;text&gt;</code> / <code>rule:absent=&lt;text&gt;</code> / <code>rule:regex=&lt;pattern&gt;</code>（RE2）。写入评分点时解析，解析失败直接拒；规则结论压过 judge。</td></tr>
+    <tr><td><b>judge</b></td><td>逐点判 pass|fail|unknown 的 agent；输入只有 task + artifact + rubric，不含提案理由/作者/历史分数；输出无总分、无总结论。unknown 按 fail-closed 计并触发人工抽检。</td></tr>
+    <tr><td><b>admission</b></td><td>四条件 AND：全部 mandatory 过 ∧ 效率不退化（默认 20% 容差）∧ 回归题不翻红 ∧ 配对符号检验显著。没有 score、没有加权和；任一条不过即 reject 并给具名理由。</td></tr>
+    <tr><td><b>配对符号检验</b></td><td>同一批题上 v1 与候选各跑一次，只数「候选过且基线不过」（win）与反向（loss），用单侧精确二项检验；<code>min_pairs≥5</code>（5 对全胜 p=0.03125；4-1 p=0.1875，不显著）。</td></tr>
+    <tr><td><b>replay executor</b></td><td>重放已存 artifact 的执行器，不真跑 agent；用于重判（rejudge）与复现，成本低、无副作用。</td></tr>
+    <tr><td><b>live executor</b></td><td>真跑 goal 流水线的执行器；必须配 <code>rsi.case_budget_usd</code> 与 assignee，否则训练端点 409。</td></tr>
+    <tr><td><b>fail-closed</b></td><td>证据缺失、解析失败、unknown 一律当失败，而不是放行；准入、V7、unparseable check_ref 都走这条。</td></tr>
+  </tbody>
+</table>
+
+<h3>24.12 增补记录</h3>
 
 <table>
   <thead><tr><th style="width:12%">日期</th><th style="width:30%">新增分组 / 词条</th><th>来源</th></tr></thead>
@@ -1405,6 +1955,7 @@ lane_count = 1 → lane_imbalance = 1.00（永远不触发）</code></pre>
     <tr><td>2026-11-23</td><td>11.3 提案链路与「谁改什么」分工表</td><td>代码：<code>blueprint.go:3301-3496</code>、<code>rsi_next_round.go:31-137</code>、<code>handler/blueprint.go</code></td></tr>
     <tr><td>2026-11-23</td><td>11.4–11.6 时间四件套、并行/派发、等待与质量指标（墙钟、并行加速、串行损失、分派失衡等）</td><td>代码：<code>workflow.go:197-671</code>、<code>rsi_analyze.go:33-44</code></td></tr>
     <tr><td>2026-11-23</td><td>11.7–11.10 阈值表、五步分析法、场景 A 读数演算、口径与坑</td><td>同上 ＋ 场景 A 设计推演（示意数字）</td></tr>
+    <tr><td>2026-12-02</td><td>19 全章重写（RSI 闭环 12 节）、20–21 重写、24.1/24.3/24.5–24.7/24.9–24.10 口径修正、新增 24.11 评测词条</td><td>代码：<code>eval.go</code>、<code>eval_training.go</code>、<code>eval_admission.go</code>、<code>eval_patch.go</code>、<code>eval_judge_agent.go</code>、<code>eval_proposer_agent.go</code>、<code>rsi_analyze.go</code>、<code>rsi_translate.go</code>；设计：<code>docs/design/RSI-SCOPE-2026-12.md</code></td></tr>
   </tbody>
 </table>
 
@@ -1555,7 +2106,7 @@ lane_count = 1 → lane_imbalance = 1.00（永远不触发）</code></pre>
 <p style="color:var(--muted);font-size:13px;margin-top:18px">注：外部链接为写作时可达的一手页面（论文走 arXiv、产品走官方文档）；若某条链接日后失效，用标题 + 年份在 arXiv / 官方 docs 里检索即可定位。<b>本文只引用来源，不替来源背书</b>——取舍理由是正文第 1–24 章讲的工程约束。</p>
 
 <footer>
-  FlowLoop 项目规范与详细说明 · Phase A–D + §14 全量落地版 · 更新于 2026-11-23<br>
+  WorkLoop 项目规范与详细说明 · Phase A–D + §14 全量落地 · Phase E P1 已接入 · 更新于 2026-12-02<br>
   维护约定：任何行为/架构/流程/接口/配置/运维变更，必须在同一 PR 同步更新本文档对应章节。文档地图与分工见 <a href="#ch12">第 12 章</a>；蓝图设计依据见 <code>BLUEPRINT-PROPOSAL.md</code>（§1–§14，含全部 schema 与决策记录）。案例数字为演示数据，非实测。
 </footer>
 
