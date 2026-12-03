@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/acp"
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/proto"
 )
 
 // Backend is the ACP provider backend. It builds an acp.Session over the

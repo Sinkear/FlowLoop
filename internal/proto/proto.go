@@ -14,7 +14,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Sinkear/flowloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/acp"
 )
 
 // ErrUnsupportedProvider is returned when no backend is registered for a

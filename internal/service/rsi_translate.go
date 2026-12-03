@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/logging"
 )
 
 // ═══════════════════════════════════════════════════════════════════════

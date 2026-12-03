@@ -24,7 +24,7 @@
 
 ## 验证
 
-- `go build ./...` exit 0；`go test ./internal/...` 全绿（7 个 skill zip 用例失败＝`$HOME/.flowloop/runs/skills` 无写权限的预存环境限制，换可写 HOME 即全 PASS，与本 issue 无关）
+- `go build ./...` exit 0；`go test ./internal/...` 全绿（7 个 skill zip 用例失败＝`$HOME/.workloop/runs/skills` 无写权限的预存环境限制，换可写 HOME 即全 PASS，与本 issue 无关）
 - 新增单测：`TestBlueprintVersionDiffListsFieldChanges`（P1）、`TestApproveProposalAutoRebasesSibling`（P2）、`TestCascadeFailedDependentRevivesWhenDependencyVerifies`（P6）
 - web `tsc --noEmit` exit 0
 

@@ -1,7 +1,7 @@
 # User Case: RSI dispatch_wait 指标把 gate/被合并节点的上游等待整段误记为派发延迟（issue #38）——「派发等待占墙钟 74%」假警报核实与八项派生指标失真分析
 
 - **日期**：2026-11-28
-- **关联 issue**：[Sinkear/FlowLoop#38](https://github.com/Sinkear/FlowLoop/issues/38)（open，正文 + 1 条评论，逐字存档见 [sources/issue-38-原文与评论存档.md](sources/issue-38-原文与评论存档.md)）
+- **关联 issue**：[Sinkear/WorkLoop#38](https://github.com/Sinkear/WorkLoop/issues/38)（open，正文 + 1 条评论，逐字存档见 [sources/issue-38-原文与评论存档.md](sources/issue-38-原文与评论存档.md)）
 - **蓝本/数据出处**：RSI 第 4 轮复盘（goal：升级 opencode 至制品最新版本，goal_id `c9dea2b10b3d02220a775c10a63b7841`；live 库 `rsi_report b6ed2cf7180bddfe56cabd1052291b3c`（round 4，2026-11-28T07:38:14Z）、`rsi_round 30769fc74c0627ad9c15a2945453646a`，metrics_schema_version=2；7 个子任务 06:46:50.318 同时刻批量创建，其中 1 个人工卡点节点 e8932e39、6 个 worker run）
 - **承接**：
   - [2026-11-26-auto-upgrade-proposal-closure](../2026-11-26-auto-upgrade-proposal-closure/README.md)（issue #31）——其 P5 引入了 dispatch_wait 规则（`rsi_analyze.go:815` 注释自证 "dispatch_wait (P5, issue #31)"），该规则在本轮第一次被记录到实跑触发，即产出本 case 的假警报；
@@ -197,8 +197,8 @@
   - `internal/service/rsi_analyze.go`：dispatch_wait 规则 shape-aware（`gate_node_count>0 && parallel_width_peak<=1` → 归因切图结构，否则保留经典 lane 归因）；baseline() 按 `metrics_schema_version>=3` 过滤旧样本（v1/v2 中位数不可比，趋势史从 v3 重启）。
   - 反例测试（全部新增）：`TestQueueWaitGateDependencyAnchorsReadyToDecision`（workflow_queue_wait_test.go——gate 依赖下 40m 等待落 dependency_wait 而非 dispatch_wait、gate 持卡 30m 单列、gate 节点零宽窗口、gate→下游显式边存在、cp 穿链=work+pack、idle_gap=人等 30m、verify_rounds=1、gate_node_count=1、parallel_width_peak 仍为 1）；`TestDispatchWaitFindingAttributionIsShapeAware`（workflow_metrics_test.go——串行+gate 形状输出图结构归因并显式否定加通道/预派发，队列形状保留经典归因）；harness 新增 `gateSettled`/`gateVerdict` helper。
   - 断言更新：`TestWorkflowIdleGapAliasSameValue` 的 schema_version 2→3。全模块 `go test ./...` 通过。
-  - **PR**：[#45](https://github.com/Sinkear/FlowLoop/pull/45)（`fix/issue-38` → `main`，Fixes #38，合并后自动关闭 issue）。
-- **核实方式**：live 库（`rsi_report b6ed2cf7…`）本机不可达——本机 `~/.flowloop/flowloop.db` 为测试库（goal 4 条全是测试任务，rsi_report/rsi_round/gate_decision/blueprint_node/verification_result 全 0 行），`~/.ouroflow/flowloop.db` 无 goal 表，`~/.flowloop/ouroflow.db` 仅 1 条旧 goal。证据链 = issue 反算（自洽、误差 ≤1ms、恒等式成立）+ HEAD 源码逐行核实；与 [2026-11-28-blueprint-conditional-edge-semantics](../2026-11-28-blueprint-conditional-edge-semantics/README.md) 的「沙箱 DB 本机不可达」同格局，不做 DB 复算。实施后的行为验证以反例测试为准（fixture 复刻 issue 的时间结构）。
+  - **PR**：[#45](https://github.com/Sinkear/WorkLoop/pull/45)（`fix/issue-38` → `main`，Fixes #38，合并后自动关闭 issue）。
+- **核实方式**：live 库（`rsi_report b6ed2cf7…`）本机不可达——本机 `~/.workloop/workloop.db` 为测试库（goal 4 条全是测试任务，rsi_report/rsi_round/gate_decision/blueprint_node/verification_result 全 0 行），`~/.ouroflow/workloop.db` 无 goal 表，`~/.workloop/ouroflow.db` 仅 1 条旧 goal。证据链 = issue 反算（自洽、误差 ≤1ms、恒等式成立）+ HEAD 源码逐行核实；与 [2026-11-28-blueprint-conditional-edge-semantics](../2026-11-28-blueprint-conditional-edge-semantics/README.md) 的「沙箱 DB 本机不可达」同格局，不做 DB 复算。实施后的行为验证以反例测试为准（fixture 复刻 issue 的时间结构）。
 
 ## 附录
 

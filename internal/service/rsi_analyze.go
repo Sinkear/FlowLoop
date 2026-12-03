@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
 )
 
 // Structure analysis (W-RSI). Input: the assembled WorkflowGraph + entity

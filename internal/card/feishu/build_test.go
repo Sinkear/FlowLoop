@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/card"
+	"github.com/Sinkear/workloop/internal/card"
 )
 
 func TestBuildCardBasic(t *testing.T) {

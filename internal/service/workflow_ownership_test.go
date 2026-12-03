@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 func insertTestSquad(t *testing.T, st *store.Store, leader, defaultWorkflow string) string {

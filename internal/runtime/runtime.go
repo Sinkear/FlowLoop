@@ -23,7 +23,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/proto"
 	"github.com/gorilla/websocket"
 )
 

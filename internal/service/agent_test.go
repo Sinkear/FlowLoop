@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // TestDeleteAgentCancelsItsSubGoals: deleting an agent cancels the

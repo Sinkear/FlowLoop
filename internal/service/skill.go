@@ -12,27 +12,27 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sinkear/flowloop/internal/store"
-	"github.com/Sinkear/flowloop/internal/zipx"
+	"github.com/Sinkear/workloop/internal/store"
+	"github.com/Sinkear/workloop/internal/zipx"
 )
 
 // Skill is a platform-managed skill package (SKILL.md + resources) — the
 // skills library agents get their skills from (CLI 分支 Phase 4). Files
 // live on disk under <RunsRoot>/skills/<id>/; the machine receives them
-// via config.push and installs them under flowloop-<name>/.
+// via config.push and installs them under workloop-<name>/.
 type Skill struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Title is the human-facing display name (SKILL.md frontmatter `title`).
 	// Name stays the machine identity (dir / archive / agent.skills), so one
-	// skill can be "flowloop-chat-create" on disk and 「对话式创建」 in the UI.
+	// skill can be "workloop-chat-create" on disk and 「对话式创建」 in the UI.
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description"`
 	CreatedAt   string `json:"created_at"`
 	// Builtin marks a skill the platform ships with the daemon binary: it is
 	// re-seeded on every boot (files refreshed, row updated), cannot be
 	// deleted by hand, and may be auto-attached to the steward (chat-create
-	// is; flowloop-vod is not, since it only works in issue-sourced runs).
+	// is; workloop-vod is not, since it only works in issue-sourced runs).
 	Builtin bool `json:"builtin,omitempty"`
 	// Source is the optional remote git repository binding (feature: remote
 	// skill source). nil = the skill is local-only. The repo token lives on
@@ -221,7 +221,7 @@ const (
 	// BuiltinChatCreateID is the stable skill id of the conversation-first
 	// creation skill (创建任务 / 团队 / 智能体 / 蓝本 by talking to the steward).
 	BuiltinChatCreateID    = "7c1f3d5a9b2e4c8d8a6f0b3e5c7d9a21"
-	BuiltinChatCreateName  = "flowloop-chat-create"
+	BuiltinChatCreateName  = "workloop-chat-create"
 	BuiltinChatCreateTitle = "对话式创建"
 
 	// BuiltinVODID is the stable skill id of the Voice-of-Developer skill:
@@ -229,15 +229,15 @@ const (
 	// (问题 / 背景 / 诉求) and comments it on the run's source Issue/PR.
 	// Not auto-attached to the steward: commenting requires a goal source.
 	BuiltinVODID    = "a02b5e7cefb1ae197f199ae919523b33"
-	BuiltinVODName  = "flowloop-vod"
+	BuiltinVODName  = "workloop-vod"
 	BuiltinVODTitle = "开发者声音"
 
 	// BuiltinSkillSyncID is the stable skill id of the repository-sync skill:
 	// it teaches the agent the skill↔repository flow (install / check /
-	// pull / pr / source set|clear) through the flowloop CLI. Auto-attached
+	// pull / pr / source set|clear) through the workloop CLI. Auto-attached
 	// to the steward so every conversation can drive skill sync.
 	BuiltinSkillSyncID    = "6f3a8e2d91c4b7f0a5e1d3c8b9a2f647"
-	BuiltinSkillSyncName  = "flowloop-skill-sync"
+	BuiltinSkillSyncName  = "workloop-skill-sync"
 	BuiltinSkillSyncTitle = "Skill 同步仓库"
 )
 
@@ -249,7 +249,7 @@ const (
 // the same skill.
 //
 // It refuses to proceed when another (user-created) skill already owns the
-// name: a name collision would make the skill ambiguous in `flowloop skill
+// name: a name collision would make the skill ambiguous in `workloop skill
 // list` and in agent pickers, so the caller should log and continue rather
 // than hijack the user's row.
 func (s *SkillService) EnsureBuiltin(ctx context.Context, id, name, title, description string, files map[string]string) (*Skill, error) {

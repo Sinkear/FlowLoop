@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Run is one execution of a goal by one agent (the execution plane). It has

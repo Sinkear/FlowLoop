@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // Blueprint endpoints (Phase A, docs/BLUEPRINT-PROPOSAL.md §5/§4.12): the

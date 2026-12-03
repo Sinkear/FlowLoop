@@ -173,7 +173,7 @@ export function GoalContextRail({
 
 // ── scratch 环境变更账本（BUG-4 P2）──
 // 作业环境是 scratch 域的「交付物」：没有 git 分支/change 行。执行者用
-// flowloop env-change record 记账（前/后版本、快照、manifest），这里把它
+// workloop env-change record 记账（前/后版本、快照、manifest），这里把它
 // 列出来，让一次交付能被归因、回滚与审计。
 //
 // 右栏只有 ~400px：五列表格在这里必然被挤成竖排，所以窄栏用「一条环境
@@ -186,7 +186,7 @@ function EnvChangesCard({ goalId }: { goalId: string }) {
     <SectionCard
       title="环境变更账本"
       count={changes.length}
-      desc="执行者对作业环境的实变记录（flowloop env-change record）；含前/后版本、快照引用与 manifest sha256"
+      desc="执行者对作业环境的实变记录（workloop env-change record）；含前/后版本、快照引用与 manifest sha256"
       descInBody
     >
       <ul className="divide-y divide-line/60">

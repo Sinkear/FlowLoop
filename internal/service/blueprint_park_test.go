@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // parkGateJSON is the B-3 gate fixture without a timeout edge: the gate's

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
-	"github.com/Sinkear/flowloop/internal/zipx"
+	"github.com/Sinkear/workloop/internal/store"
+	"github.com/Sinkear/workloop/internal/zipx"
 )
 
 // TestParseSkillMarkdown: the skill name/title/description are read from the
@@ -67,8 +67,8 @@ func TestParseSkillMarkdown(t *testing.T) {
 		},
 		{
 			"title present",
-			"---\nname: flowloop-chat-create\ntitle: 对话式创建\ndescription: x\n---\n",
-			[3]string{"flowloop-chat-create", "对话式创建", "x"},
+			"---\nname: workloop-chat-create\ntitle: 对话式创建\ndescription: x\n---\n",
+			[3]string{"workloop-chat-create", "对话式创建", "x"},
 		},
 		{
 			"closing delimiter at EOF (no trailing newline)",
@@ -410,17 +410,17 @@ func TestSeedBuiltinSkills(t *testing.T) {
 // contract the issue asks for (问题 / 背景 / 诉求) and the write-back command,
 // or the skill stops doing the one thing it exists for.
 func TestBuiltinVODContent(t *testing.T) {
-	skillMD, err := builtinSkillsFS.ReadFile("assets/flowloop-vod/SKILL.md")
+	skillMD, err := builtinSkillsFS.ReadFile("assets/workloop-vod/SKILL.md")
 	if err != nil {
 		t.Fatalf("read VOD SKILL.md: %v", err)
 	}
 	for _, want := range []string{
-		"name: flowloop-vod",
+		"name: workloop-vod",
 		"title: 开发者声音",
 		"## 问题",
 		"## 背景",
 		"## 诉求",
-		"flowloop issue comment",
+		"workloop issue comment",
 		"待确认",
 	} {
 		if !strings.Contains(string(skillMD), want) {
@@ -428,7 +428,7 @@ func TestBuiltinVODContent(t *testing.T) {
 		}
 	}
 
-	tpl, err := builtinSkillsFS.ReadFile("assets/flowloop-vod/references/template.md")
+	tpl, err := builtinSkillsFS.ReadFile("assets/workloop-vod/references/template.md")
 	if err != nil {
 		t.Fatalf("read VOD template: %v", err)
 	}

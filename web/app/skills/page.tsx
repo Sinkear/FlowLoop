@@ -838,7 +838,7 @@ function SkillSyncDialog({ skill, onClose }: { skill: Skill; onClose: () => void
                 variant="outline"
                 onClick={submitPr}
                 disabled={createPr.isPending}
-                title="把本地改动推到 flowloop/skill-* 分支并创建 PR（直接推送已移除，这是唯一上游通道）"
+                title="把本地改动推到 workloop/skill-* 分支并创建 PR（直接推送已移除，这是唯一上游通道）"
               >
                 {createPr.isPending ? "创建 PR 中…" : "提交 PR"}
               </Button>

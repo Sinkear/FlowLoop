@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Acceptance-level invariants (RSI-SCOPE-2026-12 D1/D2).

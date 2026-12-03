@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // TestScheduleCategoryPersists: a schedule's HITL/HOOTL mode is DERIVED from

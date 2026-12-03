@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // captureEvents returns a func that drains the buffered capture of every

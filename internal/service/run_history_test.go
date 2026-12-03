@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // TestHistoryByAgentJoinsGoalAndOrders: the chat "what have I done" view joins

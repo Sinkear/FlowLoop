@@ -1,4 +1,4 @@
-module github.com/Sinkear/flowloop
+module github.com/Sinkear/workloop
 
 go 1.26.4
 

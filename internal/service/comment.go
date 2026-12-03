@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Comment is a message under a goal. Authors are polymorphic (human/agent/
@@ -23,7 +23,7 @@ type Comment struct {
 	ParentID   string `json:"parent_id"`
 	Content    string `json:"content"`
 	CreatedAt  string `json:"created_at"`
-	// RunID is the run whose product this comment is (FLOWLOOP_RUN_ID for
+	// RunID is the run whose product this comment is (WORKLOOP_RUN_ID for
 	// agent comments — the RPC handler stamps it from the run token).
 	// Persisted — the approval panel distinguishes worker reports from
 	// review opinions by run ownership (DESIGN.md 决策 4-4), and

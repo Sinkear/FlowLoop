@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
-	"github.com/Sinkear/flowloop/internal/zipx"
+	"github.com/Sinkear/workloop/internal/store"
+	"github.com/Sinkear/workloop/internal/zipx"
 )
 
 // ── fakes: no network / no git binary in these tests ──
@@ -107,11 +107,11 @@ func (p *fakePullProvider) CheckPushPermission(_ context.Context, repo string) (
 	return p.identity, p.canPush, nil
 }
 
-// remoteTestHarness builds an isolated skill service (temp FLOWLOOP_HOME)
+// remoteTestHarness builds an isolated skill service (temp WORKLOOP_HOME)
 // with one skill and fake git/provider surfaces.
 func remoteTestHarness(t *testing.T, local map[string]string) (*SkillService, *Skill, *fakeRemoteGit, *fakePullProvider) {
 	t.Helper()
-	t.Setenv("FLOWLOOP_HOME", t.TempDir())
+	t.Setenv("WORKLOOP_HOME", t.TempDir())
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -576,7 +576,7 @@ func TestSkillPullRequest(t *testing.T) {
 	if out.PRURL != prov.prURL || out.PRNumber != 7 || out.Base != "main" || out.Identity != "alice" || out.Commit != "commit-1" {
 		t.Fatalf("PR result = %+v", out)
 	}
-	wantBranch := "flowloop/skill-" + firstID8(sk.ID) + "-"
+	wantBranch := "workloop/skill-" + firstID8(sk.ID) + "-"
 	if !strings.HasPrefix(out.Branch, wantBranch) {
 		t.Fatalf("PR branch = %q, want prefix %q", out.Branch, wantBranch)
 	}
@@ -1097,7 +1097,7 @@ func TestSkillInstallFromRepoTokenless(t *testing.T) {
 // reverted on restart while the recorded baseline still claims in_sync.
 func TestSetSourceBuiltinRejected(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("FLOWLOOP_HOME", t.TempDir())
+	t.Setenv("WORKLOOP_HOME", t.TempDir())
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)

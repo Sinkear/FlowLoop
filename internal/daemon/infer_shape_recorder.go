@@ -3,8 +3,8 @@ package daemon
 import (
 	"context"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
 )
 
 // onInferShapeRecorder (Phase C §12.4 涌现固化): goal:finished hook. Only

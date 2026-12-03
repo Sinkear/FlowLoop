@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/logging"
 )
 
 // gateSweepInterval is how often the daemon times out held blueprint gates

@@ -143,8 +143,8 @@ export function StewardGate({ className }: { className?: string }) {
             title="机器在线"
             detail={
               st.machine
-                ? `${st.machine.name} · ${machineOk ? "已连接" : "未连接，先在目标机器上运行 flowloop connect"}`
-                : "还没有绑定机器：在目标机器上运行 flowloop connect 后会出现在运行环境里。"
+                ? `${st.machine.name} · ${machineOk ? "已连接" : "未连接，先在目标机器上运行 workloop connect"}`
+                : "还没有绑定机器：在目标机器上运行 workloop connect 后会出现在运行环境里。"
             }
             ok={Boolean(machineOk)}
           />

@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -134,7 +134,7 @@ const maxAttempts = 3
 // e.g. "401 Unauthorized"): markers must be lowercase, and isNonRetryable
 // lowercases the summary before matching — same convention as
 // classifyFailure (failure_explain.go).
-// (RSI R2 提案3【已批准】—— 基线重建 flowloop-int-v2 时语义化重放)
+// (RSI R2 提案3【已批准】—— 基线重建 workloop-int-v2 时语义化重放)
 //
 // P7 (issue #31): quota/billing markers added. Live: 11-26 the SAME
 // "免费 Token 额度已用完" summary retried 9 times across two windows
@@ -3293,7 +3293,7 @@ func (s *GoalService) compileWakeNoteTx(ctx context.Context, tx *sql.Tx, goalID,
 			if len(titles) == 0 {
 				continue // raced to rework — nothing to name
 			}
-			bullets = append(bullets, fmt.Sprintf("- Sub-goal(s) %q failed — decide: cancel or re-create (inspect with `flowloop subgoal get <id>`, cancel with `flowloop subgoal cancel <id>`)", strings.Join(titles, ", ")))
+			bullets = append(bullets, fmt.Sprintf("- Sub-goal(s) %q failed — decide: cancel or re-create (inspect with `workloop subgoal get <id>`, cancel with `workloop subgoal cancel <id>`)", strings.Join(titles, ", ")))
 		case "integration":
 			// ready changes to merge (决策 6-8). The no-code wrapup face is its
 			// own bit now (see case "wrapup") — the flag layer was split to match
@@ -3303,7 +3303,7 @@ func (s *GoalService) compileWakeNoteTx(ctx context.Context, tx *sql.Tx, goalID,
 				return "", "", err
 			}
 			if ready > 0 {
-				bullets = append(bullets, fmt.Sprintf("- %d change(s) ready to integrate — inspect with `flowloop change list`, merge each with `flowloop change integrate <id>`", ready))
+				bullets = append(bullets, fmt.Sprintf("- %d change(s) ready to integrate — inspect with `workloop change list`, merge each with `workloop change integrate <id>`", ready))
 			}
 		case "wrapup":
 			// no-code wrapups: verified sub-goals whose deliverable lives in

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // JudgeInvoker runs one judging turn and returns the agent's final text. The

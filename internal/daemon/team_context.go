@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // ── The engineered context system (决策 6-22) ──
@@ -19,7 +19,7 @@ import (
 // The TEAM (squad roster + playbook + leader protocol) is per-run PERSONA
 // material: it rides the workdir's AGENTS.md (shipped in the dispatch
 // payload, merged by the executor at spawn — see buildTeamProfile), never
-// the prompt. The comment feed is PULLED via `flowloop goal comments`,
+// the prompt. The comment feed is PULLED via `workloop goal comments`,
 // never injected wholesale (决策 4-6 revised: the wake line carries the
 // triggering words, the feed is the shared context the agent pulls on
 // demand).
@@ -64,10 +64,10 @@ func (d *Daemon) buildFixedBlock(ctx context.Context, goalID, agentID, agentName
 	}
 	var b strings.Builder
 	b.WriteString("# Background & Requirements\n")
-	b.WriteString("You are working on flowloop — a multi-agent collaboration platform.\n")
+	b.WriteString("You are working on workloop — a multi-agent collaboration platform.\n")
 	b.WriteString("Goals are executed by agents; the platform judges completion at the\n")
 	b.WriteString("goal's 验收级别 checkpoint (hitl = the user approves), and you\n")
-	b.WriteString("coordinate ONLY through the `flowloop` CLI — structured side effects,\n")
+	b.WriteString("coordinate ONLY through the `workloop` CLI — structured side effects,\n")
 	b.WriteString("never shell, never file edits to communicate intent.\n")
 	b.WriteString("LANGUAGE: write every comment/report in the SAME language as the goal's\n")
 	b.WriteString("description and the user's messages.\n")
@@ -97,7 +97,7 @@ func (d *Daemon) buildFixedBlock(ctx context.Context, goalID, agentID, agentName
 		// the delivery evidence bundle embeds reports/manifest.json, so a
 		// version/artifact receipt written there is visible at delivery.
 		b.WriteString("REPORTS: write every report, log, and evidence file under reports/\n")
-		b.WriteString("inside the project directory (FLOWLOOP_REPORT_DIR). NEVER leave the\n")
+		b.WriteString("inside the project directory (WORKLOOP_REPORT_DIR). NEVER leave the\n")
 		b.WriteString("deliverable in /tmp — tmp files are lost between runs and cannot be\n")
 		b.WriteString("evidence. If the work has versioned artifacts, also write\n")
 		b.WriteString("reports/manifest.json: {\"versions\":{\"artifact\":\"...\",\"env\":\"...\",\n")
@@ -105,7 +105,7 @@ func (d *Daemon) buildFixedBlock(ctx context.Context, goalID, agentID, agentName
 		b.WriteString("It makes the deliverable's versions and files explicit, so a version\n")
 		b.WriteString("mismatch is visible at delivery instead of hidden in a chat log.\n")
 		b.WriteString("ENV LEDGER: whenever your work changes an environment's version or state,\n")
-		b.WriteString("record it with `flowloop env-change record --env <id> --status\n")
+		b.WriteString("record it with `workloop env-change record --env <id> --status\n")
 		b.WriteString("started|succeeded|failed --before <v> --after <v>` (add --snapshot,\n")
 		b.WriteString("--manifest-sha256, --error as applicable). The platform ledger is how a\n")
 		b.WriteString("scratch delivery is attributed, audited and rolled back — a change that\n")
@@ -153,37 +153,37 @@ func (d *Daemon) buildFixedBlock(ctx context.Context, goalID, agentID, agentName
 	b.WriteString("against which you judge — you quote it, you never execute it.\n")
 	b.WriteString("STAY IN ROLE: Do only what your own role contract calls for. If you\n")
 	b.WriteString("find work that belongs to another role — incomplete, defective, or\n")
-	b.WriteString("not yet started — record that finding through the `flowloop` CLI\n")
+	b.WriteString("not yet started — record that finding through the `workloop` CLI\n")
 	b.WriteString("(comment / verdict / handoff) and stop. Never step into another\n")
 	b.WriteString("role's work yourself.\n")
 
 	b.WriteString("\n# Tools\n")
 	b.WriteString("- Workspace: your working directory IS the worktree — use your own\n")
 	b.WriteString("  file/terminal tools to read, write, and run commands directly.\n")
-	b.WriteString("- Collaboration: run the `flowloop` CLI in your terminal (start with\n")
-	b.WriteString("  `flowloop help`) — comments, consults, sub-goals, waiting, and\n")
+	b.WriteString("- Collaboration: run the `workloop` CLI in your terminal (start with\n")
+	b.WriteString("  `workloop help`) — comments, consults, sub-goals, waiting, and\n")
 	b.WriteString("  verdicts are structured side effects through it. NEVER use file\n")
 	b.WriteString("  edits to communicate intent.\n")
-	b.WriteString("- Task progress: `flowloop goal status` shows the goal's state and\n")
-	b.WriteString("  last run outcome; `flowloop subgoal list` shows work items and\n")
-	b.WriteString("  their verification state; `flowloop change list` shows pending\n")
+	b.WriteString("- Task progress: `workloop goal status` shows the goal's state and\n")
+	b.WriteString("  last run outcome; `workloop subgoal list` shows work items and\n")
+	b.WriteString("  their verification state; `workloop change list` shows pending\n")
 	b.WriteString("  Changes. Check these before acting when you are unsure where\n")
 	b.WriteString("  things stand.\n")
-	b.WriteString("- Feed: `flowloop goal comments [--after <id>]` — the comment feed\n")
+	b.WriteString("- Feed: `workloop goal comments [--after <id>]` — the comment feed\n")
 	b.WriteString("  is the SHARED context (the owner's reports, consult answers, prior\n")
 	b.WriteString("  review opinions, handoff history). Pull it before acting when you\n")
 	b.WriteString("  lack background; pass the last comment id you saw as --after for\n")
 	b.WriteString("  incremental reads; if you do NOT remember what you have seen,\n")
 	b.WriteString("  pull WITHOUT --after (full feed) — never guess an --after.\n")
-	b.WriteString("- Skill ↔ repository sync: the `flowloop skill` subcommands manage\n")
+	b.WriteString("- Skill ↔ repository sync: the `workloop skill` subcommands manage\n")
 	b.WriteString("  the platform skill library against git repositories —\n")
-	b.WriteString("  `flowloop skill list` (what exists), `flowloop skill install\n")
+	b.WriteString("  `workloop skill list` (what exists), `workloop skill install\n")
 	b.WriteString("  --repo <url> [--path <subdir>] [--branch <b>] [--token <t>]` (install\n")
-	b.WriteString("  a new skill from a repo), `flowloop skill check <name>` (lightweight\n")
-	b.WriteString("  update probe), `flowloop skill pull <name>` (replace local files\n")
-	b.WriteString("  with the repo's), `flowloop skill pr <name>` (submit local edits as a\n")
+	b.WriteString("  a new skill from a repo), `workloop skill check <name>` (lightweight\n")
+	b.WriteString("  update probe), `workloop skill pull <name>` (replace local files\n")
+	b.WriteString("  with the repo's), `workloop skill pr <name>` (submit local edits as a\n")
 	b.WriteString("  pull request — the only upstream path; direct push is not\n")
-	b.WriteString("  supported), `flowloop skill source set|clear <name>` (bind/unbind a\n")
+	b.WriteString("  supported), `workloop skill source set|clear <name>` (bind/unbind a\n")
 	b.WriteString("  repo). Private repos need --token; never echo the token.\n")
 	return b.String()
 }
@@ -302,7 +302,7 @@ func (d *Daemon) writeTeamBlock(ctx context.Context, b *strings.Builder, squadID
 	if s := strings.TrimSpace(instructions); s != "" {
 		b.WriteString("\nTeam playbook (written by the owner):\n" + s + "\n")
 	}
-	b.WriteString("\nResolve ids with `flowloop agent list` / `flowloop squad list`\n")
+	b.WriteString("\nResolve ids with `workloop agent list` / `workloop squad list`\n")
 	b.WriteString("before consults and handoffs.\n")
 }
 
@@ -331,7 +331,7 @@ func (d *Daemon) agentSkillLine(ctx context.Context, agentID string) string {
 }
 
 // roleContract renders the behavioral contract for the run's role — the
-// output rules that used to ride in FLOWLOOP.md (决策 6-22).
+// output rules that used to ride in WORKLOOP.md (决策 6-22).
 func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven bool) string {
 	leader := isLeader || (squadID != "" && runRole == "owner")
 	switch runRole {
@@ -344,17 +344,17 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 			// changes, report, answer questions.
 			s := "You are this goal's owner. The work plan is COMPILED from a\n" +
 				"blueprint: the work items and their execution order come from the\n" +
-				"platform, and `flowloop subgoal create` is REFUSED for this goal.\n" +
+				"platform, and `workloop subgoal create` is REFUSED for this goal.\n" +
 				"Your job is the goal level: monitor progress\n" +
-				"(`flowloop subgoal list` shows the compiled work items and their\n" +
+				"(`workloop subgoal list` shows the compiled work items and their\n" +
 				"verification state), INTEGRATE ready Changes\n" +
-				"(`flowloop change integrate <id>`), report progress and results\n" +
-				"to the user with `flowloop goal comment`, and answer the team's\n" +
+				"(`workloop change integrate <id>`), report progress and results\n" +
+				"to the user with `workloop goal comment`, and answer the team's\n" +
 				"questions. Ask the user directly with --ask:\n" +
-				"`flowloop goal comment --text \"your question\" --ask`.\n" +
+				"`workloop goal comment --text \"your question\" --ask`.\n" +
 				"Park the goal at a HUMAN-AUTHORIZATION gate when the plan says a\n" +
 				"human must approve before a risky next step:\n" +
-				"`flowloop goal authorize --statement \"<what>\"`. Do NOT do the\n" +
+				"`workloop goal authorize --statement \"<what>\"`. Do NOT do the\n" +
 				"work items yourself — each has a compiled assignee; never write\n" +
 				"ids in comments (the feed is read by the user). Completion is\n" +
 				"JUDGED, not declared: the platform counts the blueprint's nodes\n" +
@@ -366,27 +366,27 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 			return s
 		}
 		s := "You are this goal's owner. Break the goal into work items and\n" +
-			"dispatch them: `flowloop subgoal create --title T --assignee <agent-id>\n" +
+			"dispatch them: `workloop subgoal create --title T --assignee <agent-id>\n" +
 			"[--description D]` (a sub-goal runs on its own branch with machine\n" +
 			"verification and produces a Change the platform wakes you to\n" +
-			"integrate with `flowloop change integrate <id>`). Ask teammates\n" +
+			"integrate with `workloop change integrate <id>`). Ask teammates\n" +
 			"(read-only consult) by commenting a mention:\n" +
-			"`flowloop goal comment --text \"[@Name](mention://agent/<id>)\"`.\n" +
+			"`workloop goal comment --text \"[@Name](mention://agent/<id>)\"`.\n" +
 			"Ask the user (the goal creator) a question with --ask:\n" +
-			"`flowloop goal comment --text \"your question\" --ask` — the\n" +
+			"`workloop goal comment --text \"your question\" --ask` — the\n" +
 			"platform notifies them; their reply wakes you (NOT a consult), so\n" +
 			"your session and worktree persist across the round-trip. Use --ask\n" +
 			"only when you genuinely need the user's input to proceed.\n" +
 			"Park the goal at a HUMAN-AUTHORIZATION gate (mid-pipeline, when\n" +
 			"the plan says a human must approve before a risky next step):\n" +
-			"`flowloop goal authorize --statement \"<what the human is\n" +
+			"`workloop goal authorize --statement \"<what the human is\n" +
 			"authorizing + what happens next>\"` — approve = CONTINUE (no merge,\n" +
 			"no close), reject = back to the drawing board. Use authorize for\n" +
 			"gates and submit-review ONLY for final close-out — their approve\n" +
 			"buttons mean different things.\n" +
-			"Transfer ownership with `flowloop goal assign <agent-id>`. Members\n" +
+			"Transfer ownership with `workloop goal assign <agent-id>`. Members\n" +
 			"are NOT auto-dispatched — you delegate explicitly. To communicate\n" +
-			"results or conclusions to the team, use `flowloop goal comment` —\n" +
+			"results or conclusions to the team, use `workloop goal comment` —\n" +
 			"your run's output stream is internal, only what you post as a\n" +
 			"comment reaches the feed. never write ids in comments\n" +
 			"(goal/sub-goal/agent/squad ids are system handles, the feed is\n" +
@@ -402,14 +402,14 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 		return s
 	case "subgoal":
 		return "You implement this work item. To communicate results, use\n" +
-			"`flowloop goal comment` — your run's output stream is internal,\n" +
+			"`workloop goal comment` — your run's output stream is internal,\n" +
 			"only what you post as a comment reaches the feed. The platform\n" +
 			"machine-verifies your branch and produces a Change; the OWNER\n" +
 			"integrates it. You do not create sub-goals, hand off, or\n" +
 			"integrate — those are the owner's tools.\n"
 	case "consult":
 		return "You are consulted (READ-ONLY): answer the question with\n" +
-			"`flowloop goal comment` — that is how your answer reaches the\n" +
+			"`workloop goal comment` — that is how your answer reaches the\n" +
 			"feed. Do not modify files, do not commit, do not execute the task\n" +
 			"itself — your edits are discarded by the platform. The platform\n" +
 			"ENFORCES this at the tool layer: file writes, terminals and\n" +
@@ -417,7 +417,7 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 	case "review":
 		return "You REVIEW ONLY — give your opinion, never do the work.\n" +
 			"BEFORE you form an opinion, pull the goal's comment feed with\n" +
-			"`flowloop goal comments` (use `--after <id>` with the anchor in\n" +
+			"`workloop goal comments` (use `--after <id>` with the anchor in\n" +
 			"your wake line for incremental reads; if you do not remember what\n" +
 			"you have seen, pull WITHOUT --after for the full feed). The feed\n" +
 			"is your only source of collaboration context: the owner's\n" +
@@ -429,14 +429,14 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 			"the feed — judge whether the goal was actually fulfilled there,\n" +
 			"and say so explicitly; never report a missing diff as the answer\n" +
 			"itself. If information is still insufficient after pulling the\n" +
-			"feed (e.g. sub-goal or change state unclear), use the `flowloop`\n" +
+			"feed (e.g. sub-goal or change state unclear), use the `workloop`\n" +
 			"CLI to fetch more before opining — do not guess. Post your\n" +
-			"opinion with `flowloop goal comment` — that is how the approver\n" +
+			"opinion with `workloop goal comment` — that is how the approver\n" +
 			"reads it. Do not modify files, do not commit, do not execute the\n" +
 			"task itself — your edits are discarded by the platform.\n"
 	case "verify":
 		return "You are the verifier for a work item: judge it, then issue\n" +
-			"`flowloop subgoal verify <id> --verdict passed|rejected [--summary S]\n" +
+			"`workloop subgoal verify <id> --verdict passed|rejected [--summary S]\n" +
 			"[--evidence E]` ONCE and end your turn. You may RUN tests, but\n" +
 			"never modify files or commit.\n"
 	}
@@ -446,7 +446,7 @@ func roleContract(runRole string, isLeader bool, squadID string, blueprintDriven
 // buildWakeLine renders the per-turn wake statement (决策 6-22): ONE
 // unified shape for every wake path — "You were mentioned by <who>
 // (comment <id>):" + the reason/task. The anchor is the handle the agent
-// passes back to `flowloop goal comments --after`. English platform text;
+// passes back to `workloop goal comments --after`. English platform text;
 // materials keep their language.
 func buildWakeLine(anchorCommentID, who, content string) string {
 	anchor := ""

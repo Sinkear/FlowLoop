@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 func newTestSettings(t *testing.T, token string) *service.SettingsService {
@@ -114,7 +114,7 @@ func TestSplitOrigin(t *testing.T) {
 }
 
 func TestCSRFMiddlewareAllowlist(t *testing.T) {
-	t.Setenv("FLOWLOOP_ALLOWED_ORIGINS", "https://*.workspace.developer.huaweicloud.com, https://api.example:8443")
+	t.Setenv("WORKLOOP_ALLOWED_ORIGINS", "https://*.workspace.developer.huaweicloud.com, https://api.example:8443")
 	cases := []struct {
 		name   string
 		origin string
@@ -143,19 +143,6 @@ func TestCSRFMiddlewareAllowlist(t *testing.T) {
 				t.Fatalf("origin %q: status=%d reached=%v, want %d", tc.origin, rec.Code, reached, tc.want)
 			}
 		})
-	}
-}
-
-func TestCSRFMiddlewareLegacyEnvAllowlist(t *testing.T) {
-	t.Setenv("OUROFLOW_ALLOWED_ORIGINS", "https://legacy.example")
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7373/api/thing", nil)
-	req.Host = "127.0.0.1:7373"
-	req.Header.Set("Origin", "https://legacy.example")
-	rec := httptest.NewRecorder()
-	csrfMiddleware(nil, next).ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("legacy env allowlist: status=%d, want 200", rec.Code)
 	}
 }
 

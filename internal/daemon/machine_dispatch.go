@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/proto"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // machineDispatch is the daemon's half of the machine link (CLI 分支
@@ -118,7 +118,7 @@ func (d *Daemon) MachinePeer(machineID string) *link.Peer {
 // ErrMachineOffline is the refresh path's "the machine is not connected"
 // error — the HTTP layer maps it to 409 so the UI can say "offline" instead
 // of a generic probe failure.
-var ErrMachineOffline = errors.New("machine offline — the machine must run `flowloop connect`")
+var ErrMachineOffline = errors.New("machine offline — the machine must run `workloop connect`")
 
 // refreshModelsTimeout bounds one machine-side model re-detection. The
 // machine's own catalog probe has a 15s budget (modelsTimeout) and the
@@ -177,7 +177,7 @@ const pollHoldTimeout = 30 * time.Second
 // between claim and dispatch).
 func (d *Daemon) dispatchToMachine(ctx context.Context, q *service.ClaimedRow, p link.RunDispatchParams, machineID string) {
 	if d.MachinePeer(machineID) == nil {
-		d.failRun(ctx, q, fmt.Sprintf("machine offline — the machine must run `flowloop connect` (machine %s)", machineID))
+		d.failRun(ctx, q, fmt.Sprintf("machine offline — the machine must run `workloop connect` (machine %s)", machineID))
 		return
 	}
 	// Stamp the ownership anchor BEFORE enqueueing: every /connect report
@@ -520,7 +520,7 @@ func (d *Daemon) finishMachineRun(ctx context.Context, p link.RunFinishedParams,
 		return
 	}
 	// Digest collection BEFORE Finish: the uploaded articles land in
-	// ~/.flowloop/digest/ regardless of what the goal reconcile decides
+	// ~/.workloop/digest/ regardless of what the goal reconcile decides
 	// next (idempotent per goal — a retried report re-collects harmlessly).
 	digestGoalID := ""
 	if p.Status == "completed" {
@@ -960,7 +960,7 @@ func (d *Daemon) processMachineRunCompletion(ctx context.Context, runID, headSHA
 		if _, err := gitRun(ctx, repo, "fetch", "origin"); err != nil {
 			continue
 		}
-		if _, err := gitRun(ctx, repo, "branch", "-f", branchName, "origin/flowloop/"+branchName); err == nil {
+		if _, err := gitRun(ctx, repo, "branch", "-f", branchName, "origin/workloop/"+branchName); err == nil {
 			adopted = true
 		}
 	}
@@ -970,7 +970,7 @@ func (d *Daemon) processMachineRunCompletion(ctx context.Context, runID, headSHA
 	if headSHA != "" {
 		if !adopted {
 			unlock()
-			return fmt.Sprintf("transfer branch missing: the machine pushed %s but origin/flowloop/%s was not visible after retries", headSHA, branchName)
+			return fmt.Sprintf("transfer branch missing: the machine pushed %s but origin/workloop/%s was not visible after retries", headSHA, branchName)
 		}
 		tip := strings.TrimSpace(mustGit(ctx, repo, "rev-parse", "refs/heads/"+branchName))
 		if tip != headSHA {

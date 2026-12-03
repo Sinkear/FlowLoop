@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // staleConflictResolver implements service.StaleConflictResolver. It lives in

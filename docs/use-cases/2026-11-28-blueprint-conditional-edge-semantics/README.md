@@ -3,7 +3,7 @@
 - 日期：2026-11-28
 - 蓝本：自动升级流水线（051dbbd8f71ef729a1050ae9aa78a099）；11-26 三任务全部 pinned v1（16ebee24dd5c3e64f1328d5225c038c5）
 - 承接：`2026-11-26-auto-upgrade-proposal-closure`（issue #31，P1–P7 已修）。本 case 为新问题集，不在 P1–P7 内。
-- 证据来源：`sources/2026-11-28-沙箱数据库取证报告.md`（沙箱 DB 只读取证原文；DB=/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/flowloop.db，本机不可达）
+- 证据来源：`sources/2026-11-28-沙箱数据库取证报告.md`（沙箱 DB 只读取证原文；DB=/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/workloop.db，本机不可达）
 - 证据链方法：本仓库源码逐行核实（编译/门控/校验三层）→ 沙箱 DB 只读取证（run/verdict/评论/gate_decision 时间戳）→ 引擎身份核对（沙箱 daemon 源码 HEAD=ac85f63 ≡ 本仓库 4ceb9c8）
 
 ## 结论（TL;DR）

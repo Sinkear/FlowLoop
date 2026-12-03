@@ -4,7 +4,7 @@
 |---|---|
 | 日期 | 2026-11-26 ~ 2026-11-27 |
 | 分支 | `fix/issue-31`（基线 `a7a60bb` = PR #29 合入后） |
-| 关联 issue | https://github.com/Sinkear/FlowLoop/issues/31 |
+| 关联 issue | https://github.com/Sinkear/WorkLoop/issues/31 |
 | 变更规模 | 15 文件 +1177/−58；新增 `internal/service/revive_cascade_test.go`；`docs/use-cases/2026-11-26-auto-upgrade-proposal-closure/` 全目录 |
 | 构建 | `go build ./...` 通过 |
 | 测试 | `go test ./internal/...` 全绿（7 个 skill zip 测试除外，见 §未测/环境说明） |
@@ -81,7 +81,7 @@
 
 ## 3. 未测 / 环境说明
 
-- **skill zip 测试 7 个**（`TestCreateFromZip*`/`TestSeedBuiltinSkills`/`TestEnsureBuiltinRejectsForeignName`/`TestDeleteBuiltinRejected`）：失败根因=本机 `$HOME/.flowloop/runs/skills` 无写权限（预存环境限制，与本次改动无关）；`HOME=/tmp/dsh-testhome GOPATH=/home/sinkear/go go test ./internal/service/skills/...` 全 PASS。
+- **skill zip 测试 7 个**（`TestCreateFromZip*`/`TestSeedBuiltinSkills`/`TestEnsureBuiltinRejectsForeignName`/`TestDeleteBuiltinRejected`）：失败根因=本机 `$HOME/.workloop/runs/skills` 无写权限（预存环境限制，与本次改动无关）；`HOME=/tmp/dsh-testhome GOPATH=/home/sinkear/go go test ./internal/service/skills/...` 全 PASS。
 - **web 端到端**：仅 tsc 类型检查；版本对比对话框/批准 toast 未起 dev server 做浏览器验收（后续可补）。
 - **P5 serial_chain 阈值方向**：未修（附件推断值不动实码）。
 - **沙箱数据复验**（附件 §10 命令集）：DB 在沙箱机 `/root/job-envs/sandboxes/ouroflow-1795367359/`，本机不可直接访问；存量 v2→v3 合并建议见 README。

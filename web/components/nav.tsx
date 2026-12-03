@@ -92,8 +92,8 @@ export function Nav() {
       const detail = (e as CustomEvent<{ count?: number }>).detail;
       setChatBusy((detail.count ?? 0) > 0);
     };
-    window.addEventListener("flowloop-chat-busy", onBusy);
-    return () => window.removeEventListener("flowloop-chat-busy", onBusy);
+    window.addEventListener("workloop-chat-busy", onBusy);
+    return () => window.removeEventListener("workloop-chat-busy", onBusy);
   }, []);
   const onCreatePage = pathname === "/goals/new";
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -124,7 +124,7 @@ export function Nav() {
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
             f
           </span>
-          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
+          <span className="text-sm font-semibold tracking-tight text-ink">workloop</span>
         </Link>
         <div className="ml-auto flex items-center gap-1">
           <button
@@ -204,7 +204,7 @@ export function Nav() {
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
             f
           </span>
-          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
+          <span className="text-sm font-semibold tracking-tight text-ink">workloop</span>
         </Link>
 
         <button

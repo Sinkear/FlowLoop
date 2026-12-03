@@ -74,7 +74,7 @@ ValidateAgainstAcceptance(spec, acceptanceLevel) []string
 
 ### 2.4 创建契约（skill + CLI）
 
-`flowloop-chat-create` 现行规则是“只问缺失字段”，改为“**只问缺失字段 + 必须确认项**”。
+`workloop-chat-create` 现行规则是“只问缺失字段”，改为“**只问缺失字段 + 必须确认项**”。
 
 | 字段 | 默认 | 必须确认 |
 |---|---|---|
@@ -99,7 +99,7 @@ ValidateAgainstAcceptance(spec, acceptanceLevel) []string
 - A4 `hitl→hootl` 在存在 in-flight goal 时被拒；`hootl→hitl` 直接通过。定时任务的 `category` 同样从项目派生，显式冲突在 create/update 返回 400。
 - A5 对话里建 goal，确认卡出现上表 5 个 ✅ 字段，且每个建议带理由；其余字段不出现。
 
-> **P0 交付状态（2026-12-01）**：A1–A5 均已实现并有测试——`internal/service/acceptance.go`（V7/派生/过滤/漂移审计）、`goal.go`（派生 + 绑定 V7 + 默认工作流降级）、`blueprint.go`（`compileBlueprintTx` V7 + `ListBySquadForDomain`）、`domain.go`（D4 切级守卫）、`schedule.go`（派生 + 一致性）、`daemon.go`（漂移审计日志 + 定时触发派生）、CLI/`new-goal-form`/`schedules` 前端去覆盖、`flowloop-chat-create` skill 的 5 项确认契约。验证：`go build ./...`、`go test ./...` 全绿、`npx tsc --noEmit` 通过。
+> **P0 交付状态（2026-12-01）**：A1–A5 均已实现并有测试——`internal/service/acceptance.go`（V7/派生/过滤/漂移审计）、`goal.go`（派生 + 绑定 V7 + 默认工作流降级）、`blueprint.go`（`compileBlueprintTx` V7 + `ListBySquadForDomain`）、`domain.go`（D4 切级守卫）、`schedule.go`（派生 + 一致性）、`daemon.go`（漂移审计日志 + 定时触发派生）、CLI/`new-goal-form`/`schedules` 前端去覆盖、`workloop-chat-create` skill 的 5 项确认契约。验证：`go build ./...`、`go test ./...` 全绿、`npx tsc --noEmit` 通过。
 
 ---
 
@@ -355,6 +355,6 @@ converged ≡
 - `goal.category`：默认 `hitl`，注释即“人工检查点 / 无人工评审收尾”。
 - 蓝图节点类型：`task / condition / router / gate / spawn / end`；`gate` 有 `actions` 与 `auto` 逃生口（`SpecGate`，`internal/service/blueprint.go:92-111`）——**仍以人工决策为默认**，故 HOOTL 下整体禁止。
 - 校验：`ValidateSpec` = V1–V5（`internal/service/blueprint.go:309`），V6 是 hash 存储层，接口在 `validateContent:901`。V7 因蓝图无 `domain_id` 而挂在 goal 创建（`pinnedVersionAcceptanceProblem`）与 `compileBlueprintTx` 两处。
-- 创建：`skills/flowloop-chat-create/SKILL.md` 现行“只问缺失字段，一次问全”。
+- 创建：`skills/workloop-chat-create/SKILL.md` 现行“只问缺失字段，一次问全”。
 - 收敛现状：`docs/BLUEPRINT-PROPOSAL.md` §14.1（L0/L1 双层签名）、§14.2（`rsi.max_auto_rounds` 默认 10）、§12.4（3 次同构固化）。
 - 评测集现状：§14.3 方案未实施（`eval_goals` + `mode=eval` 复测 + 集合均值/符号检验）。

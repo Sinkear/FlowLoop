@@ -20,17 +20,17 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Sinkear/flowloop/internal/daemon"
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/issue"
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/notify"
-	"github.com/Sinkear/flowloop/internal/paths"
-	"github.com/Sinkear/flowloop/internal/server/handler"
-	"github.com/Sinkear/flowloop/internal/server/ws"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/daemon"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/issue"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/notify"
+	"github.com/Sinkear/workloop/internal/paths"
+	"github.com/Sinkear/workloop/internal/server/handler"
+	"github.com/Sinkear/workloop/internal/server/ws"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 
 	"github.com/gorilla/websocket"
 )
@@ -280,7 +280,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		_, _ = w.Write([]byte("ok"))
 	})
 	// 一行命令接入：/bootstrap.sh 输出一段可直接 `curl … | sh` 的脚本，
-	// 脚本自己取同目录的 flowloop CLI（/download/flowloop）→ 后台常驻
+	// 脚本自己取同目录的 workloop CLI（/download/workloop）→ 后台常驻
 	// `connect`。这样新机器不用先装 CLI，也不用记 daemon 地址和口令。
 	// 只在本机/内网场景默认开（非 loopback 监听时由 authMiddleware 统一把关）。
 	bootstrapServer := func(r *http.Request) string {
@@ -318,14 +318,14 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(w, service.BootstrapScript(bootstrapServer(r), token))
 	})
-	mux.HandleFunc("GET /download/flowloop", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /download/workloop", func(w http.ResponseWriter, r *http.Request) {
 		path, err := service.LocalCLIBinary()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", `attachment; filename="flowloop"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="workloop"`)
 		http.ServeFile(w, r, path)
 	})
 
@@ -387,7 +387,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
 		ws.ServeWS(s.hub, w, r)
 	})
-	// The flowloop CLI's link (CLI 分支 Phase 1): a JSON-RPC 2.0 over
+	// The workloop CLI's link (CLI 分支 Phase 1): a JSON-RPC 2.0 over
 	// WebSocket connection carrying machine registration, heartbeats, and
 	// probe reports (run dispatch/config push land in later phases).
 	// /connect auth is handled by authMiddleware on non-loopback (the machine
@@ -1302,7 +1302,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 // which now also covers a TLS-terminating reverse proxy in front of the daemon
 // (Caddy in front of 127.0.0.1:17450, the DevSpace workspace gateway, …) via
 // X-Forwarded-Proto/Host. Origins that are none of those must be listed on the
-// allowlist (platform.allowed_origins, or FLOWLOOP_ALLOWED_ORIGINS at
+// allowlist (platform.allowed_origins, or WORKLOOP_ALLOWED_ORIGINS at
 // deployment time) — see newCSRFAllowlist. Rejections are logged at warn level:
 // the failure is otherwise invisible in the daemon log and only surfaces as a
 // broken button in the UI.
@@ -1320,9 +1320,9 @@ func csrfMiddleware(settings *service.SettingsService, next http.Handler) http.H
 			return
 		}
 		scheme, host := effectiveOrigin(r)
-		logging.Warnf("server: csrf rejected %s %s: origin %q is neither %s://%s nor allowlisted (platform.allowed_origins / FLOWLOOP_ALLOWED_ORIGINS)",
+		logging.Warnf("server: csrf rejected %s %s: origin %q is neither %s://%s nor allowlisted (platform.allowed_origins / WORKLOOP_ALLOWED_ORIGINS)",
 			r.Method, r.URL.Path, origin, scheme, host)
-		http.Error(w, "cross-origin request rejected (add this origin to FLOWLOOP_ALLOWED_ORIGINS or the platform.allowed_origins setting)", http.StatusForbidden)
+		http.Error(w, "cross-origin request rejected (add this origin to WORKLOOP_ALLOWED_ORIGINS or the platform.allowed_origins setting)", http.StatusForbidden)
 	})
 }
 
@@ -1377,7 +1377,7 @@ func isLoopbackAddr(addr string) bool {
 //
 // /rpc is EXEMPT: it is the agent/link channel with its own application-layer
 // auth (per-run token in JSON-RPC params via ResolveRunToken). The executor
-// env injects FLOWLOOP_SERVER_URL but not worker_token — agent CLI's rpcCall
+// env injects WORKLOOP_SERVER_URL but not worker_token — agent CLI's rpcCall
 // dials /rpc with no HTTP-layer token. /connect is NOT exempt: the machine
 // connect CLI passes ?token=worker_token explicitly (connect.go:431).
 func authMiddleware(settingsSvc *service.SettingsService, next http.Handler) http.Handler {

@@ -199,7 +199,7 @@ function GoalDetailPageInner() {
     if (!goal?.handoff_note) return;
     const note = parseHandoffNote(goal.handoff_note);
     if (note.kind !== "reopen") return;
-    const key = `flowloop-reopen-toast:${id}:${goal.handoff_note}`;
+    const key = `workloop-reopen-toast:${id}:${goal.handoff_note}`;
     try {
       if (sessionStorage.getItem(key)) return;
     } catch {

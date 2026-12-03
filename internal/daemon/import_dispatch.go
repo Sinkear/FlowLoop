@@ -12,8 +12,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // isImportGoal reports whether the goal was created by the team-import flow.

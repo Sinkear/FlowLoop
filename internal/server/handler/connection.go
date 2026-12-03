@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/issue"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/issue"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // ── connections (contract §3: per-squad, per-repo webhook bindings) ──

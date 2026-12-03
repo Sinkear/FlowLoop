@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // ---------------------------------------------------------------- replay

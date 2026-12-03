@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Schedule is a cron-triggered goal template. Each firing clones a fresh goal

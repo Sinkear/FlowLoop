@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Suite/case/run status vocabularies. Kept as strings (the DB is the enum)

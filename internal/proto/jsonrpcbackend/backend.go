@@ -11,7 +11,7 @@ package jsonrpcbackend
 import (
 	"context"
 
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/proto"
 )
 
 type Backend struct{}
