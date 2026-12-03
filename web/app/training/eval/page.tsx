@@ -565,9 +565,23 @@ function TrainingConfigCard() {
   );
 }
 
-export default function EvalSuitesPage() {
+export function EvalSuitesPanel({
+  embedded = false,
+  domainId: externalDomainId,
+  onDomainChange,
+}: {
+  embedded?: boolean;
+  domainId?: string;
+  onDomainChange?: (id: string) => void;
+}) {
   const domains = useDomains();
-  const [domainId, setDomainId] = useState("");
+  const [localDomainId, setLocalDomainId] = useState("");
+  const domainId = externalDomainId !== undefined ? externalDomainId : localDomainId;
+  const chooseDomain = (id: string) => {
+    if (externalDomainId !== undefined) onDomainChange?.(id);
+    else setLocalDomainId(id);
+    setSelected("");
+  };
   const suites = useEvalSuites(domainId || undefined);
   const [selected, setSelected] = useState("");
   const training = useEvalTrainingStatus();
@@ -583,9 +597,12 @@ export default function EvalSuitesPage() {
     if (list.length && !list.some((s) => s.id === selected)) setSelected(list[0].id);
     if (!list.length && selected) setSelected("");
   }, [list, selected]);
+  // 外部项目切换时清空选中，避免右侧停在上一个项目的版本上。
+  useEffect(() => { setSelected(""); }, [domainId]);
 
   return (
-    <PageBody className="space-y-5">
+    <PageBody className={embedded ? "max-w-none space-y-5 px-0 py-0" : "space-y-5"}>
+      {embedded ? null : (
       <PageHeader
         title="评测集"
         desc="冻结的用例集 + 配对比较。评分点只给 pass / fail / unknown，没有合成分数；一个版本一个内容指纹。"
@@ -593,10 +610,7 @@ export default function EvalSuitesPage() {
           <select
             className={cn(inputCls, "h-9 w-60 cursor-pointer")}
             value={domainId}
-            onChange={(e) => {
-              setDomainId(e.target.value);
-              setSelected("");
-            }}
+            onChange={(e) => chooseDomain(e.target.value)}
           >
             <option value="">选择项目…</option>
             {(domains.data ?? []).map((d) => (
@@ -607,6 +621,7 @@ export default function EvalSuitesPage() {
           </select>
         }
       />
+      )}
 
       {domainId ? (
       <StatStrip
@@ -704,4 +719,8 @@ export default function EvalSuitesPage() {
       <TrainingConfigCard />
     </PageBody>
   );
+}
+
+export default function EvalSuitesPage() {
+  return <EvalSuitesPanel />;
 }

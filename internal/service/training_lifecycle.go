@@ -1,0 +1,293 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+)
+
+// TrainingLoop is one row of the Loop 工作台 training lifecycle: a training
+// task joined with the evaluation suite it trains against, the latest
+// evaluation round, the workflow proposal awaiting adoption, and the next
+// round spawned from it. The web page renders the six stages directly from
+// these fields instead of recomputing joins in the browser.
+type TrainingLoop struct {
+	GoalID            string `json:"goal_id"`
+	GoalTitle         string `json:"goal_title"`
+	GoalStatus        string `json:"goal_status"`
+	DomainID          string `json:"domain_id"`
+	ExecutionMode     string `json:"execution_mode"`
+	BlueprintID       string `json:"blueprint_id"`
+	BlueprintName     string `json:"blueprint_name"`
+	BlueprintVersion  int    `json:"blueprint_version"`
+	WorkflowVersionID string `json:"workflow_version_id"`
+	// RoundNo is the 1-based round index within the same workflow lineage
+	// (training goals sharing a blueprint, oldest first).
+	RoundNo   int            `json:"round_no"`
+	Session   *RsiSession    `json:"session"`
+	Suite     *LoopSuite     `json:"suite"`
+	EvalRound *LoopEvalRound `json:"eval_round"`
+	Proposal  *LoopProposal  `json:"proposal"`
+	NextGoal  *LoopGoalRef   `json:"next_goal"`
+	CreatedAt string         `json:"created_at"`
+}
+
+type LoopSuite struct {
+	ID                 string `json:"id"`
+	Version            int    `json:"version"`
+	Status             string `json:"status"`
+	CaseCount          int    `json:"case_count"`
+	BlueprintVersionID string `json:"blueprint_version_id"`
+	FrozenAt           string `json:"frozen_at"`
+}
+
+type LoopEvalRound struct {
+	RoundNo     int     `json:"round_no"`
+	PatchStatus string  `json:"patch_status"`
+	SmokeCases  int     `json:"smoke_cases"`
+	SmokePassed int     `json:"smoke_passed"`
+	PairsWins   int     `json:"pairs_wins"`
+	PairsLosses int     `json:"pairs_losses"`
+	PValue      float64 `json:"p_value"`
+	CreatedAt   string  `json:"created_at"`
+}
+
+type LoopProposal struct {
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Status           string `json:"status"`
+	AppliedVersionID string `json:"applied_version_id"`
+	DecidedAt        string `json:"decided_at"`
+	CreatedAt        string `json:"created_at"`
+}
+
+type LoopGoalRef struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+// Lifecycle returns the training-loop rows for the last days, newest first.
+// domainID "" = all projects. It deliberately returns goals that have a
+// training session or execution_mode='train' only — ordinary work tasks do
+// not belong on the training page.
+func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) ([]TrainingLoop, error) {
+	if days <= 0 {
+		days = 90
+	}
+	if days > 365 {
+		days = 365
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days).Format(time.RFC3339)
+
+	q := `SELECT g.id, g.title, g.status, g.domain_id, COALESCE(g.execution_mode,'infer'),
+	             COALESCE(bv.blueprint_id,''), COALESCE(bv.version,0), COALESCE(g.blueprint_version_id,''), g.created_at
+	        FROM goal g
+	        LEFT JOIN blueprint_version bv ON bv.id = g.blueprint_version_id
+	       WHERE julianday(g.created_at) >= julianday(?)
+	         AND (g.execution_mode = 'train' OR g.id IN (SELECT goal_id FROM training_session))`
+	args := []any{since}
+	if domainID != "" {
+		q += ` AND g.domain_id = ?`
+		args = append(args, domainID)
+	}
+	q += ` ORDER BY g.created_at DESC LIMIT 200`
+	rows, err := s.st.DB().QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query training goals: %w", err)
+	}
+	out := []TrainingLoop{}
+	index := map[string]int{}
+	for rows.Next() {
+		var t TrainingLoop
+		if err := rows.Scan(&t.GoalID, &t.GoalTitle, &t.GoalStatus, &t.DomainID, &t.ExecutionMode,
+			&t.BlueprintID, &t.BlueprintVersion, &t.WorkflowVersionID, &t.CreatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		index[t.GoalID] = len(out)
+		out = append(out, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	// Sessions (one per goal) + blueprint names.
+	sessRows, err := s.st.DB().QueryContext(ctx, `SELECT ts.goal_id, ts.id, ts.status, ts.finding_count, ts.node_count,
+	       ts.critical_path_ms, ts.parallel_speedup, ts.error, ts.started_at, ts.sealed_at, ts.finished_at,
+	       COALESCE(ts.blueprint_id,''), COALESCE(b.name,''), COALESCE(bv.version,0), COALESCE(ts.blueprint_version_id,'')
+	  FROM training_session ts
+	  LEFT JOIN blueprint b ON b.id = ts.blueprint_id
+	  LEFT JOIN blueprint_version bv ON bv.id = ts.blueprint_version_id`)
+	if err != nil {
+		return nil, fmt.Errorf("query training sessions: %w", err)
+	}
+	for sessRows.Next() {
+		var sid string
+		var rs RsiSession
+		if err := sessRows.Scan(&sid, &rs.ID, &rs.Status, &rs.FindingCount, &rs.NodeCount,
+			&rs.CriticalPathMS, &rs.ParallelSpeedup, &rs.Error,
+			&rs.StartedAt, &rs.SealedAt, &rs.FinishedAt, &rs.BlueprintID, &rs.BlueprintName,
+			&rs.BlueprintVersion, &rs.WorkflowVersionID); err != nil {
+			sessRows.Close()
+			return nil, err
+		}
+		if i, ok := index[sid]; ok {
+			rs.GoalID = sid
+			out[i].Session = &rs
+			if out[i].BlueprintID == "" {
+				out[i].BlueprintID = rs.BlueprintID
+				out[i].BlueprintName = rs.BlueprintName
+				out[i].BlueprintVersion = rs.BlueprintVersion
+			}
+			if out[i].WorkflowVersionID == "" {
+				out[i].WorkflowVersionID = rs.WorkflowVersionID
+			}
+		}
+	}
+	sessRows.Close()
+	if err := sessRows.Err(); err != nil {
+		return nil, err
+	}
+	// Fill blueprint name/version from the pinned blueprint for goals whose
+	// session is missing (e.g. the goal finished before analysis started).
+	bpRows, err := s.st.DB().QueryContext(ctx, `SELECT b.id, b.name,
+	       COALESCE((SELECT MAX(version) FROM blueprint_version v WHERE v.blueprint_id = b.id), 0)
+	  FROM blueprint b`)
+	if err == nil {
+		bpName := map[string]string{}
+		bpVer := map[string]int{}
+		for bpRows.Next() {
+			var id, name string
+			var ver int
+			if bpRows.Scan(&id, &name, &ver) == nil {
+				bpName[id], bpVer[id] = name, ver
+			}
+		}
+		bpRows.Close()
+		for i := range out {
+			if out[i].BlueprintID != "" {
+				if out[i].BlueprintName == "" {
+					out[i].BlueprintName = bpName[out[i].BlueprintID]
+				}
+				if out[i].BlueprintVersion == 0 {
+					out[i].BlueprintVersion = bpVer[out[i].BlueprintID]
+				}
+			}
+		}
+	}
+
+	// Suites keyed by the workflow version they pin. A suite belongs to the
+	// round that trained against that exact version; pick the newest suite.
+	suiteByVersion := map[string]*LoopSuite{}
+	suiteRows, err := s.st.DB().QueryContext(ctx, `SELECT id, version, status, case_count, blueprint_version_id, frozen_at
+	    FROM eval_suite ORDER BY version ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("query eval suites: %w", err)
+	}
+	suiteByID := map[string]*LoopSuite{}
+	for suiteRows.Next() {
+		var su LoopSuite
+		if err := suiteRows.Scan(&su.ID, &su.Version, &su.Status, &su.CaseCount, &su.BlueprintVersionID, &su.FrozenAt); err != nil {
+			suiteRows.Close()
+			return nil, err
+		}
+		cp := su
+		suiteByVersion[su.BlueprintVersionID] = &cp
+		suiteByID[su.ID] = &cp
+	}
+	suiteRows.Close()
+	if err := suiteRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Latest evaluation round per suite.
+	latestRound := map[string]*LoopEvalRound{}
+	roundRows, err := s.st.DB().QueryContext(ctx, `SELECT r.suite_id, r.round_no, r.patch_status, r.smoke_cases,
+	       r.smoke_passed, r.pairs_wins, r.pairs_losses, r.p_value, r.created_at
+	  FROM eval_round r JOIN (SELECT suite_id, MAX(round_no) AS mr FROM eval_round GROUP BY suite_id) m
+	    ON m.suite_id = r.suite_id AND m.mr = r.round_no`)
+	if err == nil {
+		for roundRows.Next() {
+			var sid string
+			var er LoopEvalRound
+			if roundRows.Scan(&sid, &er.RoundNo, &er.PatchStatus, &er.SmokeCases, &er.SmokePassed,
+				&er.PairsWins, &er.PairsLosses, &er.PValue, &er.CreatedAt) == nil {
+				cp := er
+				latestRound[sid] = &cp
+			}
+		}
+		roundRows.Close()
+	}
+
+	// Latest proposal per blueprint (adoption stage).
+	propByBP := map[string]*LoopProposal{}
+	propRows, err := s.st.DB().QueryContext(ctx, `SELECT p.blueprint_id, p.id, p.title, p.status, p.applied_version_id, p.decided_at, p.created_at
+	  FROM blueprint_proposal p JOIN (SELECT blueprint_id, MAX(created_at) AS mc FROM blueprint_proposal GROUP BY blueprint_id) m
+	    ON m.blueprint_id = p.blueprint_id AND m.mc = p.created_at`)
+	if err == nil {
+		for propRows.Next() {
+			var bp string
+			var pr LoopProposal
+			if propRows.Scan(&bp, &pr.ID, &pr.Title, &pr.Status, &pr.AppliedVersionID, &pr.DecidedAt, &pr.CreatedAt) == nil {
+				cp := pr
+				propByBP[bp] = &cp
+			}
+		}
+		propRows.Close()
+	}
+
+	// Join + round index per blueprint lineage. out is newest first, so walk a
+	// chronological copy to assign round numbers, then attach the next goal.
+	byBlueprint := map[string][]int{}
+	for i := range out {
+		byBlueprint[out[i].BlueprintID] = append(byBlueprint[out[i].BlueprintID], i)
+	}
+	lastRound := map[string]int{}
+	for bp, idxs := range byBlueprint {
+		if bp == "" {
+			continue
+		}
+		sort.Slice(idxs, func(a, b int) bool { return out[idxs[a]].CreatedAt < out[idxs[b]].CreatedAt })
+		for n, i := range idxs {
+			out[i].RoundNo = n + 1
+			lastRound[bp] = i
+			if n+1 < len(idxs) {
+				next := out[idxs[n+1]]
+				out[i].NextGoal = &LoopGoalRef{ID: next.GoalID, Title: next.GoalTitle, Status: next.GoalStatus}
+			}
+		}
+	}
+
+	for i := range out {
+		t := &out[i]
+		if su, ok := suiteByVersion[t.WorkflowVersionID]; ok {
+			t.Suite = su
+			t.EvalRound = latestRound[su.ID]
+		}
+		if t.Suite == nil {
+			// A session whose workflow version was not pinned still gets the
+			// goal's latest suite when there is exactly one candidate.
+			for _, su := range suiteByID {
+				if su.BlueprintVersionID == t.WorkflowVersionID {
+					t.Suite = su
+					t.EvalRound = latestRound[su.ID]
+					break
+				}
+			}
+		}
+		// A proposal targets the blueprint's next version, i.e. the NEXT
+		// round — not the already-decided earlier rounds. Attach it only to
+		// the latest round so adoption for older rounds comes from its
+		// eval_round verdict instead of showing the same pending proposal.
+		if lastRound[t.BlueprintID] == i {
+			t.Proposal = propByBP[t.BlueprintID]
+		}
+	}
+	return out, nil
+}

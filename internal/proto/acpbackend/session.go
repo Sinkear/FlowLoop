@@ -232,5 +232,15 @@ func (s *session) OnPlan(acp.Plan)                                  {}
 func (s *session) OnAvailableCommandsUpdate([]acp.AvailableCommand) {}
 func (s *session) OnModeUpdate(acp.SessionModeId)                   {}
 func (s *session) OnConfigOptionUpdate([]acp.SessionConfigOption)   {}
-func (s *session) OnUsageUpdate(int, int, *acp.Cost)                {}
-func (s *session) OnSessionInfo(string, map[string]any)             {}
+func (s *session) OnUsageUpdate(used, total int, cost *acp.Cost) {
+	if s.current == nil {
+		return
+	}
+	e := proto.Event{Type: proto.EventUsage, ContextUsed: used, ContextSize: total}
+	if cost != nil {
+		e.CostUSD = cost.Amount
+		e.Currency = cost.Currency
+	}
+	s.current.push(e)
+}
+func (s *session) OnSessionInfo(string, map[string]any) {}

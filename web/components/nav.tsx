@@ -5,12 +5,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bot,
+  ChevronDown,
+  Coins,
+  Dumbbell,
   FolderGit2,
-  LayoutDashboard,
-  LayoutTemplate,
+  Inbox,
   Menu,
   MessagesSquare,
   Plus,
+  Repeat2,
   ScrollText,
   Server,
   Settings,
@@ -41,12 +44,20 @@ import { cn } from "@/lib/utils";
 type NavItem = {
   href: string;
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof Repeat2;
   note?: string;
 };
 
+// Loop 工作台是一件事的三个面，不是三个功能：消息中心回答「现在要我拍板
+// 什么」，训练回答「这一轮闭环跑到哪」，成本回答「这一轮花了多少、上下文
+// 有没有撑满」。所以它们是同一个导航项下的分页，而不是平级入口。
+const LOOP_ITEMS: NavItem[] = [
+  { href: "/dashboard", label: "消息中心", icon: Inbox },
+  { href: "/training", label: "训练", icon: Dumbbell },
+  { href: "/costs", label: "成本", icon: Coins },
+];
+
 const MAIN_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "工作台", icon: LayoutDashboard },
   { href: "/projects", label: "项目", icon: FolderGit2 },
   { href: "/squads", label: "小队", icon: Users },
   { href: "/agents", label: "智能体", icon: Bot },
@@ -104,6 +115,14 @@ export function Nav() {
 
 
 
+  const loopActive =
+    pathname === "/dashboard" || pathname === "/costs"
+    || pathname === "/training" || pathname.startsWith("/training/");
+  const [loopOpen, setLoopOpen] = useState(loopActive);
+  useEffect(() => {
+    if (loopActive) setLoopOpen(true);
+  }, [loopActive]);
+
   const isActive = (item: NavItem) => {
     if (item.href === "/dashboard") return pathname === "/dashboard";
     // 工作流归小队：/workflows 与 /workflows/<id> 都应把小队列为当前区。
@@ -158,9 +177,17 @@ export function Nav() {
       {mobileOpen && (
         <div className="absolute inset-x-0 top-full z-50 max-h-[calc(100vh-3rem)] overflow-y-auto border-b border-line bg-surface-1 p-3 shadow-2xl md:hidden">
           <MobileGroup
+            title="Loop 工作台"
+            items={[
+              { href: "/dashboard", label: "消息中心", badge: unseenCount },
+              { href: "/training", label: "训练" },
+              { href: "/costs", label: "成本" },
+            ]}
+            onNavigate={() => setMobileOpen(false)}
+          />
+          <MobileGroup
             title="常用"
             items={[
-              { href: "/dashboard", label: "工作台", badge: unseenCount },
               { href: "/projects", label: "项目" },
               { href: "/squads", label: "小队" },
               { href: "/agents", label: "智能体" },
@@ -178,8 +205,6 @@ export function Nav() {
               { href: "/infra", label: "运行环境" },
               { href: "/im", label: "IM 渠道" },
               { href: "/schedules", label: "定时任务" },
-              { href: "/training", label: "迭代" },
-              { href: "/training/eval", label: "评测集" },
             ]}
             onNavigate={() => setMobileOpen(false)}
           />
@@ -230,6 +255,14 @@ export function Nav() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-0.5">
+          <LoopNav
+            items={LOOP_ITEMS}
+            pathname={pathname}
+            active={loopActive}
+            open={loopOpen}
+            onToggle={() => setLoopOpen((v) => !v)}
+            badge={unseenCount}
+          />
           {MAIN_ITEMS.map((item) => (
             <div key={item.href}>
               <NavLink
@@ -271,7 +304,6 @@ export function Nav() {
 
         <div className="flex flex-col gap-0.5 border-t border-line/70 pt-2">
           <NavLink item={{ href: "/infra", label: "运行环境", icon: Server }} active={pathname.startsWith("/infra")} />
-          <NavLink item={{ href: "/training/eval", label: "评测集", icon: LayoutTemplate }} active={pathname.startsWith("/training/eval")} />
           <NavLink item={{ href: "/im", label: "IM 渠道", icon: MessagesSquare }} active={isActive({ href: "/im", label: "IM 渠道", icon: MessagesSquare })} />
         </div>
       </div>
@@ -300,6 +332,80 @@ export function Nav() {
       </div>
       </div>
     </nav>
+  );
+}
+
+// LoopNav is the dropdown-shaped entry: the row itself goes to 消息中心 (the
+// default tab), the chevron expands the three tabs. It auto-opens whenever
+// the current route is inside the loop, so the active tab is always visible.
+function LoopNav({
+  items,
+  pathname,
+  active,
+  open,
+  onToggle,
+  badge,
+}: {
+  items: NavItem[];
+  pathname: string;
+  active: boolean;
+  open: boolean;
+  onToggle: () => void;
+  badge: number;
+}) {
+  const Icon = Repeat2;
+  return (
+    <div>
+      <div
+        className={cn(
+          "group flex items-center rounded-lg transition-colors duration-150",
+          active ? "bg-accent/10 text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+        )}
+      >
+        <Link
+          href="/dashboard"
+          className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3"
+          title="Loop 工作台 · 消息中心"
+        >
+          <Icon className={cn("h-4 w-4 shrink-0", active ? "text-accent" : "text-ink-3 group-hover:text-ink-2")} />
+          <span className="min-w-0 flex-1 truncate text-sm">Loop 工作台</span>
+          {badge && !open ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" /> : null}
+        </Link>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={open ? "收起 Loop 工作台分页" : "展开 Loop 工作台分页"}
+          className="mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
+        >
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+        </button>
+      </div>
+      {open && (
+        <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-line/70 pl-2">
+          {items.map((item) => {
+            const TabIcon = item.icon;
+            const tabActive = item.href === "/dashboard"
+              ? pathname === "/dashboard"
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors",
+                  tabActive ? "bg-surface-2 font-medium text-ink" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink",
+                )}
+              >
+                <TabIcon className={cn("h-3.5 w-3.5 shrink-0", tabActive ? "text-accent" : "text-ink-3")} />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.href === "/dashboard" && badge ? <AttentionBadge n={badge} /> : null}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

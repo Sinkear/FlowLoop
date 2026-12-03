@@ -407,6 +407,11 @@ export interface Run {
   started_at: string;
   finished_at: string;
   created_at: string;
+  // Latest cumulative ACP usage snapshot (0 = runtime never reported usage).
+  context_used: number;
+  context_size: number;
+  cost_usd: number;
+  cost_currency: string;
 }
 
 export interface Comment {
@@ -1351,3 +1356,82 @@ export type EvalRun = {
   judge_json: string;
   created_at: string;
 };
+
+
+// ── Loop 工作台：训练生命周期 + 成本归因 ─────────────────────────────
+// 训练页的一行 = 一轮训练任务：评测集 → 发起任务 → 进度 → 发现 → 采纳 →
+// 下一轮。后端 /training/lifecycle 一次返回这些 join 结果，前端只做展示。
+export interface LoopSuite {
+  id: string;
+  version: number;
+  status: "draft" | "frozen" | "retired";
+  case_count: number;
+  blueprint_version_id: string;
+  frozen_at: string;
+}
+
+export interface LoopEvalRound {
+  round_no: number;
+  patch_status: "none" | "smoke" | "full" | "admitted" | "rejected";
+  smoke_cases: number;
+  smoke_passed: number;
+  pairs_wins: number;
+  pairs_losses: number;
+  p_value: number;
+  created_at: string;
+}
+
+export interface LoopProposal {
+  id: string;
+  title: string;
+  status: "pending" | "approved" | "rejected";
+  applied_version_id: string;
+  decided_at: string;
+  created_at: string;
+}
+
+export interface LoopGoalRef {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export interface TrainingLoop {
+  goal_id: string;
+  goal_title: string;
+  goal_status: string;
+  domain_id: string;
+  execution_mode: string;
+  blueprint_id: string;
+  blueprint_name: string;
+  blueprint_version: number;
+  workflow_version_id: string;
+  round_no: number;
+  session: RsiSession | null;
+  suite: LoopSuite | null;
+  eval_round: LoopEvalRound | null;
+  proposal: LoopProposal | null;
+  next_goal: LoopGoalRef | null;
+  created_at: string;
+}
+
+// 成本页一行 = 一个任务（goal）的用量归因。cost_usd 是各 session 最新累计
+// 成本之和；context_used/size 取填充率最高的那个 session；0/0 且
+// has_usage=false 表示运行时从未上报（不是免费）。
+export interface TaskUsage {
+  goal_id: string;
+  goal_title: string;
+  status: string;
+  execution_mode: string;
+  domain_id: string;
+  run_count: number;
+  sessions: number;
+  cost_usd: number;
+  cost_currency: string;
+  context_used: number;
+  context_size: number;
+  context_pct: number;
+  duration_ms: number;
+  has_usage: boolean;
+  created_at: string;
+}

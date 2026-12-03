@@ -132,6 +132,14 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE goal ADD COLUMN content_capture TEXT NOT NULL DEFAULT 'redacted'`,
 		`ALTER TABLE goal ADD COLUMN budget_usd REAL NOT NULL DEFAULT 2`,
 		`ALTER TABLE goal ADD COLUMN sample_rate REAL NOT NULL DEFAULT 1`,
+		// Per-run usage capture (Loop 工作台 cost page): the ACP usage_update
+		// snapshot lands on the run row. Largest observed context wins (the
+		// fill grows within a session); cost is overwritten with the latest
+		// cumulative total, so the page reads the final spend.
+		`ALTER TABLE run ADD COLUMN context_used INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN context_size INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN cost_currency TEXT NOT NULL DEFAULT ''`,
 		// Workflow ownership (Phase B, WEB-IA-REDESIGN.md D1/D5): a squad's
 		// default workflow id. '' = none → tasks auto-decompose. New column
 		// only; the blueprint table rebuild above lives outside this loop.

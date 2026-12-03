@@ -15,6 +15,7 @@ import {
 import { useAgents, useDomains, useGoals, useMachines, usePendingGates, useRsiSessions, useSchedules, useSquads } from "@/lib/queries";
 import { useCreateDialog } from "@/components/create/create-dialog";
 import { Badge, Empty, PageBody, PageHeader, SectionCard, StatStrip } from "@/components/ui";
+import { LoopTabs } from "@/components/loop-tabs";
 import { STATUS_LABEL } from "@/components/ui";
 import { relTime } from "@/lib/utils";
 import {
@@ -113,9 +114,10 @@ export default function WorkbenchPage() {
   return (
     <PageBody className="space-y-5">
       <PageHeader
-        title="工作台"
-        desc="先看需要你拍板的事，再看正在跑的活；项目和定时任务都在下面。"
+        title="Loop 工作台"
+        desc="消息中心：先看需要你拍板的事，再看正在跑的活。训练与成本是同一循环的另外两面。"
       />
+      <LoopTabs />
 
       {showOnboarding ? (
         <SectionCard title="三步开始" desc="不用先配置一堆东西，先让一条任务跑起来。">

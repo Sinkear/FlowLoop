@@ -400,6 +400,15 @@ CREATE TABLE IF NOT EXISTS run (
     queued_at          TEXT NOT NULL,
     started_at         TEXT NOT NULL DEFAULT '',
     finished_at        TEXT NOT NULL DEFAULT '',
+    -- Latest cumulative ACP usage_update snapshot for this run: context fill
+    -- (used/size) and the agent-reported session spend. 0 means the runtime
+    -- never reported usage for this run (not "zero cost"). cost_usd is the
+    -- session total, so per-goal aggregation must MAX per session, not SUM
+    -- across turns.
+    context_used       INTEGER NOT NULL DEFAULT 0,
+    context_size       INTEGER NOT NULL DEFAULT 0,
+    cost_usd           REAL NOT NULL DEFAULT 0,
+    cost_currency      TEXT NOT NULL DEFAULT '',
     -- P0-1 (决策 6-11): stamped INSIDE the reconcile transaction when the
     -- run's terminal outcome was reconciled. '' = terminal-but-unreconciled
     -- (daemon crash between the terminal UPDATE and the reconcile tx) — the

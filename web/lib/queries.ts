@@ -121,6 +121,8 @@ import {
   listRsiSessions,
   getRsiSession,
   getRsiOverview,
+  getTrainingLifecycle,
+  getTaskUsage,
   listRsiRounds,
   updateRsiFinding,
   retryRsiSession,
@@ -213,6 +215,8 @@ export const qk = {
   rsiSessions: ["rsi", "sessions"] as const,
   rsiSession: (id: string) => ["rsi", "sessions", id] as const,
   rsiOverview: (days: number) => ["rsi", "overview", days] as const,
+  trainingLifecycle: (domainId: string, days: number) => ["training", "lifecycle", domainId, days] as const,
+  taskUsage: (days: number) => ["usage", "tasks", days] as const,
   rsiRounds: (id: string) => ["rsi", "sessions", id, "rounds"] as const,
   workflowGoal: (goalId: string) => ["workflows", "goals", goalId] as const,
   workflowSquad: (squadId: string, limit: number) =>
@@ -1646,5 +1650,25 @@ export function useProposeEvalPatch() {
     mutationFn: ({ suiteId, baseVersionId }: { suiteId: string; baseVersionId: string }) =>
       proposeEvalPatch(suiteId, baseVersionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-runs"] }),
+  });
+}
+
+
+// Loop 工作台 · 训练生命周期（评测集 → 任务 → 发现 → 采纳 → 下一轮）。
+export function useTrainingLifecycle(domainId = "", days = 90) {
+  return useQuery({
+    queryKey: qk.trainingLifecycle(domainId, days),
+    queryFn: () => getTrainingLifecycle({ domainId, days }),
+    refetchInterval: 30_000,
+  });
+}
+
+// Loop 工作台 · 成本页（按任务的金额 + 上下文占用）。30s 轮询让进行中的
+// 任务随着 usage_update 落库自动长大，不需要手动刷新。
+export function useTaskUsage(days = 30) {
+  return useQuery({
+    queryKey: qk.taskUsage(days),
+    queryFn: () => getTaskUsage(days),
+    refetchInterval: 30_000,
   });
 }
