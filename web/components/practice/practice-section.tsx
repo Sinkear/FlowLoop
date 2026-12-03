@@ -7,10 +7,8 @@
 // 所以这里只做「来源 → 卡片 → 应用」这一段，应用成功后由 mutation 自己
 // invalidate domains / squads / goals，列表自然刷新，不需要本组件回写状态。
 //
-// 为什么工作流没有缓存卡片：后端的模板仓只认 squad/project/agent 三种
-// kind（internal/service/template.go 的校验），工作流实践只能走「导入
-// JSON 包」（PracticeImportDialog 的 fixedKind=workflow，导入时选归属小队）。
-// 与其把小队包硬塞进工作流栏造成误解，这里用导入入口顶上。
+// 工作流模板（kind=workflow-template）走 WorkflowTemplateDialog：选归属小队，
+// 把成员名占位改写成真实 Agent id，建草稿并默认发布 v1。
 
 import { useState } from "react";
 import { Boxes, FolderGit2, Package, RefreshCw, Users, Workflow } from "lucide-react";
@@ -19,6 +17,7 @@ import { PracticePackageCard } from "@/components/practice/practice-package-card
 import { PracticeImportDialog } from "@/components/practice/practice-import-dialog";
 import { ProjectTemplateDialog } from "@/components/project-template-dialog";
 import { SquadTemplateDialog } from "@/components/squad-template-dialog";
+import { WorkflowTemplateDialog } from "@/components/practice/workflow-template-dialog";
 import { useRefreshTemplates, useTemplates } from "@/lib/queries";
 import type { PracticeImportKind } from "@/components/practice/practice-import";
 
@@ -46,9 +45,9 @@ const COPY: Record<
   },
   workflow: {
     title: "工作流实践",
-    desc: "工作流实践以 JSON 包导入：选一支归属小队，先落成草稿，发布后才能派给任务。",
+    desc: "套用一条工作流实践就多一个工作流：选归属小队，成员名占位自动改写成真实 Agent，默认发布 v1。",
     empty:
-      "工作流实践只能从实践包导入（模板仓目前不提供工作流类型）。导入时选一支小队作为归属，导入后出现在该小队的工作流里。",
+      "还没有可用的工作流实践。配置实践源（设置 → 平台模板仓库）后点刷新，或直接把实践包 JSON 导入进来。",
     noun: "工作流",
     importKind: "workflow",
   },
@@ -62,8 +61,8 @@ const ICON: Record<PracticeTarget, typeof Boxes> = {
 
 export function PracticeSection({ target, className }: { target: PracticeTarget; className?: string }) {
   const copy = COPY[target];
-  // 后端的类型过滤对未知值会退化成「不过滤」，所以工作流不能靠 type 查询
-  // 拿空集：拉一次全量再在客户端按 kind 过（模板仓里本来没有 workflow-template）。
+  // type=workflow 现在已由后端 normalizeKindFilter 识别；仍保留客户端按 kind
+  // 过滤，防止旧缓存/服务端未升级时把其它类型混进来。
   const { data: templates, isLoading } = useTemplates(target);
   const list = (templates ?? []).filter((t) =>
     target === "workflow" ? t.kind === "workflow-template" : t.kind === `${target}-template`
@@ -130,10 +129,8 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
             <PracticePackageCard
               key={tpl.id}
               template={tpl}
-              ctaLabel={target === "workflow" ? "用 JSON 包导入" : `加入到${copy.noun}列表`}
-              // 工作流没有后端 apply 端点（kind 只有 squad/project/agent），
-              // 卡片点开只能走实践包 JSON 导入，不能静默无反应。
-              onApply={() => (target === "workflow" ? setImporting(true) : setApplying(tpl.id))}
+              ctaLabel={`加入到${copy.noun}列表`}
+              onApply={() => setApplying(tpl.id)}
             />
           ))}
         </div>
@@ -144,6 +141,9 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
       )}
       {applying && target === "squad" && (
         <SquadTemplateDialog initialId={applying} onClose={() => setApplying(null)} />
+      )}
+      {applying && target === "workflow" && (
+        <WorkflowTemplateDialog initialId={applying} onClose={() => setApplying(null)} />
       )}
       {importing && (
         <PracticeImportDialog

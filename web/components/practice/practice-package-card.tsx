@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Boxes, ChevronDown, Loader2, ShieldCheck, Users } from "lucide-react";
+import { Boxes, ChevronDown, Loader2, ShieldCheck, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useTemplate } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ import type {
   ProjectTemplateSpec,
   SquadTemplateSpec,
   TemplateSummary,
+  TplWorkflowSpec,
 } from "@/lib/types";
 
 // 包由实践库自己的来源提供（不再绑定某个代码托管站点），但后端还没有
@@ -22,6 +23,18 @@ const SOURCE_LABEL = "官方来源";
 // 不做任何推断（例如不猜仓库地址、不猜验证状态）。
 function summarizeSpec(kind: string, spec: Record<string, unknown>): string[] {
   const parts: string[] = [];
+  if (kind === "workflow-template") {
+    const w = spec as unknown as TplWorkflowSpec;
+    const nodes = w.graph?.nodes ?? [];
+    if (nodes.length) parts.push(`${nodes.length} 个节点`);
+    if (w.graph?.edges?.length) parts.push(`${w.graph.edges.length} 条边`);
+    const seats = new Set(
+      nodes.filter((n) => n.type === "task").map((n) => n.task?.assignee).filter(Boolean)
+    );
+    if (seats.size) parts.push(`${seats.size} 个执行席位`);
+    if (w.squad) parts.push(`归属小队「${w.squad}」`);
+    return parts;
+  }
   if (kind === "squad-template") {
     const s = spec as unknown as SquadTemplateSpec;
     if (s.agents?.length) parts.push(`${s.agents.length} 个 Agent`);
@@ -52,11 +65,19 @@ export function PracticePackageCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isSquad = template.kind === "squad-template";
-  const Icon = isSquad ? Users : Boxes;
+  const isWorkflow = template.kind === "workflow-template";
+  const Icon = isWorkflow ? Workflow : isSquad ? Users : Boxes;
+  const badgeCls = isWorkflow
+    ? "bg-amber-500/10 text-amber-300"
+    : isSquad
+      ? "bg-purple-500/10 text-purple-300"
+      : "bg-blue-500/10 text-blue-300";
+  const dotCls = isWorkflow ? "bg-amber-400" : isSquad ? "bg-purple-400" : "bg-blue-400";
+  const kindLabel = isWorkflow ? "工作流包" : isSquad ? "小队包" : "项目包";
 
   // 内容摘要按需拉取：一次列表只拿元数据，展开哪张卡才读哪张卡的 spec，
   // 避免进页面就打 N 个详情请求。
-  const detail = useTemplate(isSquad ? "squad" : "project", template.id, expanded);
+  const detail = useTemplate(isWorkflow ? "workflow" : isSquad ? "squad" : "project", template.id, expanded);
   const parts = useMemo(
     () => (detail.data ? summarizeSpec(template.kind, detail.data.spec) : []),
     [detail.data, template.kind]
@@ -95,19 +116,9 @@ export function PracticePackageCard({
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
-            isSquad ? "bg-purple-500/10 text-purple-300" : "bg-blue-500/10 text-blue-300"
-          )}
-        >
-          <span
-            className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              isSquad ? "bg-purple-400" : "bg-blue-400"
-            )}
-          />
-          {isSquad ? "小队包" : "项目包"}
+        <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium", badgeCls)}>
+          <span className={cn("h-1.5 w-1.5 rounded-full", dotCls)} />
+          {kindLabel}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
           <ShieldCheck className="h-3 w-3" />
@@ -137,7 +148,7 @@ export function PracticePackageCard({
         <div className="flex min-w-0 gap-1.5">
           <dt className="shrink-0 text-ink-3">产物</dt>
           <dd className="truncate text-ink-2">
-            {isSquad ? "小队与 Agent" : "项目与小队"}
+            {isWorkflow ? "工作流版本" : isSquad ? "小队与 Agent" : "项目与小队"}
           </dd>
         </div>
       </dl>

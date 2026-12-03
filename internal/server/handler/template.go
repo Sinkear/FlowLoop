@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/Sinkear/workloop/internal/service"
@@ -90,6 +91,24 @@ func (h *Handlers) applyAgentTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.TemplateApply.ApplyAgent(r.Context(), r.PathValue("id"), ov)
+	writeJSON(w, out, err)
+}
+
+// applyWorkflowTemplate turns a workflow-template into a squad-owned blueprint:
+// resolve the owning squad, rewrite agent:<name> placeholders to real ids,
+// validate, create draft v1 and publish (optional, default true).
+func (h *Handlers) applyWorkflowTemplate(w http.ResponseWriter, r *http.Request) {
+	if h.TemplateApply == nil || h.Blueprint == nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("template apply service not configured"))
+		return
+	}
+	var ov service.ApplyWorkflowOverrides
+	if err := json.NewDecoder(r.Body).Decode(&ov); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	svc := service.NewPracticeImportService(h.TemplateApply, h.Blueprint)
+	out, err := svc.ApplyWorkflowTemplate(r.Context(), r.PathValue("id"), ov)
 	writeJSON(w, out, err)
 }
 

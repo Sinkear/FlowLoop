@@ -118,6 +118,7 @@ import {
   refreshTemplates,
   applySquadTemplate,
   applyProjectTemplate,
+  applyWorkflowTemplate,
   listRsiSessions,
   getRsiSession,
   getRsiOverview,
@@ -155,6 +156,7 @@ import type {
   WSEvent,
   ApplySquadOverrides,
   ApplyProjectOverrides,
+  ApplyWorkflowOverrides,
   RsiDetail,
   RsiRound,
   RsiSession,
@@ -1168,6 +1170,20 @@ export function useApplyProjectTemplate() {
       qc.invalidateQueries({ queryKey: qk.squads });
       qc.invalidateQueries({ queryKey: qk.goals });
       qc.invalidateQueries({ queryKey: qk.schedules });
+    },
+  });
+}
+
+// Apply a workflow template: creates a squad-owned blueprint and publishes v1.
+// Invalidate the workflow/blueprint lists so the copy appears immediately.
+export function useApplyWorkflowTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ApplyWorkflowOverrides }) =>
+      applyWorkflowTemplate(id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.blueprints });
+      qc.invalidateQueries({ queryKey: qk.squads });
     },
   });
 }

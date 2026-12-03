@@ -598,7 +598,7 @@ export interface TeamImportResponse {
 // TemplateMeta is the common front matter of every template.
 export interface TemplateMeta {
   api_version: string; // "workloop/v1"
-  kind: string; // "squad-template" | "project-template"
+  kind: string; // "squad-template" | "project-template" | "agent-template" | "workflow-template"
   id: string;
   name: string;
   description: string;
@@ -670,6 +670,31 @@ export interface SquadTemplateSpec {
   strategy?: string; // "create" | "upsert" (default upsert)
   agents: TplAgent[];
   squad: TplSquad;
+}
+
+// workflow-template spec: owning squad (by name, may be absent) + the
+// blueprint graph (same shape as blueprint version content).
+export interface TplWorkflowNode {
+  id: string;
+  type: string; // task | condition | end (Phase A)
+  title?: string;
+  task?: { assignee?: string; brief?: string; verify?: Record<string, unknown> };
+}
+
+export interface TplWorkflowEdge {
+  source: string;
+  source_handle?: string;
+  target: string;
+}
+
+export interface TplWorkflowSpec {
+  squad?: string;
+  graph: {
+    name?: string;
+    description?: string;
+    nodes: TplWorkflowNode[];
+    edges: TplWorkflowEdge[];
+  };
 }
 
 // project-template spec.
@@ -744,6 +769,24 @@ export interface ApplyProjectResult {
   goals?: Goal[];
   schedules?: Schedule[];
   items: ApplyItem[];
+}
+
+// ApplyWorkflowOverrides: the workflow dialog's fields. squad_id is the owning
+// squad the applied copy belongs to (D1: a workflow can only assign work to
+// its owning squad); omitted = resolve spec.squad by name.
+export interface ApplyWorkflowOverrides {
+  squad_id?: string;
+  name?: string;
+  description?: string;
+  publish?: boolean; // default true
+}
+
+export interface ApplyWorkflowResult {
+  blueprint?: Blueprint;
+  version?: BlueprintVersion;
+  published: boolean;
+  items: ApplyItem[];
+  warnings?: string[];
 }
 
 // TemplateFetchResult reports one refresh.

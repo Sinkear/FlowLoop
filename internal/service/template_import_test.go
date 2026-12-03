@@ -414,3 +414,127 @@ func TestDecodeStrictJSONRejectsTrailingContent(t *testing.T) {
 		t.Fatalf("trailing garbage should be rejected")
 	}
 }
+
+// ── workflow-template apply (registry kind + apply path) ──
+
+const wfTemplateYAML = `api_version: workloop/v1
+kind: workflow-template
+metadata:
+  id: wf-demo
+  name: 演示工作流
+  description: 两节点示例
+  version: 1.0.0
+spec:
+  squad: 工作流小队
+  graph:
+    name: 演示工作流
+    nodes:
+      - id: plan
+        type: task
+        title: 计划
+        task:
+          assignee: agent:wf-lead
+          brief: 拆解任务
+      - id: done
+        type: end
+        title: 完成
+    edges:
+      - source: plan
+        source_handle: done
+        target: done
+`
+
+func seedWorkflowSquad(t *testing.T, c *templateTestCluster) (*Agent, *Squad) {
+	t.Helper()
+	ctx := context.Background()
+	lead, err := c.agentSvc.Create(ctx, Agent{Name: "wf-lead", RuntimeID: "rt-1"})
+	if err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	owner, err := c.squadSvc.Create(ctx, Squad{Name: "工作流小队", LeaderID: lead.ID})
+	if err != nil {
+		t.Fatalf("seed squad: %v", err)
+	}
+	return lead, owner
+}
+
+func TestApplyWorkflowTemplatePublishesAndRewritesAssignees(t *testing.T) {
+	c := newTemplateCluster(t)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-demo", wfTemplateYAML)
+	lead, owner := seedWorkflowSquad(t, c)
+	svc := newPracticeImportForTest(c)
+	ctx := context.Background()
+
+	res, err := svc.ApplyWorkflowTemplate(ctx, "wf-demo", ApplyWorkflowOverrides{})
+	if err != nil {
+		t.Fatalf("apply workflow: %v", err)
+	}
+	if res.Blueprint == nil || res.Version == nil {
+		t.Fatalf("missing blueprint/version: %+v", res)
+	}
+	if !res.Published || res.Version.Status != "published" {
+		t.Fatalf("expected an auto-published v1, got published=%v version=%+v warnings=%v",
+			res.Published, res.Version, res.Warnings)
+	}
+	bp, versions, err := svc.blueprints.Get(ctx, res.Blueprint.ID)
+	if err != nil {
+		t.Fatalf("get blueprint: %v", err)
+	}
+	if bp.SquadID != owner.ID {
+		t.Fatalf("workflow must belong to the template squad %q, got %q", owner.ID, bp.SquadID)
+	}
+	if len(versions) != 1 || versions[0].Status != "published" {
+		t.Fatalf("expected one published version, got %+v", versions)
+	}
+	if !strings.Contains(versions[0].Content, "agent:"+lead.ID) {
+		t.Fatalf("assignee name was not rewritten to the squad member id: %s", versions[0].Content)
+	}
+	if !strings.Contains(versions[0].Content, `"name":"演示工作流"`) &&
+		!strings.Contains(versions[0].Content, `"name": "演示工作流"`) {
+		t.Fatalf("graph name not carried: %s", versions[0].Content)
+	}
+}
+
+func TestApplyWorkflowTemplateDraftOnlyAndUnknownMember(t *testing.T) {
+	c := newTemplateCluster(t)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-demo", wfTemplateYAML)
+	seedWorkflowSquad(t, c)
+	svc := newPracticeImportForTest(c)
+	ctx := context.Background()
+
+	no := false
+	res, err := svc.ApplyWorkflowTemplate(ctx, "wf-demo", ApplyWorkflowOverrides{Publish: &no})
+	if err != nil {
+		t.Fatalf("apply workflow draft: %v", err)
+	}
+	if res.Published || res.Version.Status != "draft" {
+		t.Fatalf("publish=false must stop at draft, got %+v", res)
+	}
+
+	bad := strings.Replace(wfTemplateYAML, "agent:wf-lead", "agent:ghost", 1)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-bad", bad)
+	_, err = svc.ApplyWorkflowTemplate(ctx, "wf-bad", ApplyWorkflowOverrides{})
+	if err == nil || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("expected missing-member error naming ghost, got %v", err)
+	}
+}
+
+func TestParseTemplateFilesAcceptsWorkflowKind(t *testing.T) {
+	files := map[string]string{
+		"registry.yaml": `templates:
+  - id: wf-demo
+    kind: workflow-template
+    path: workflows/wf-demo.yaml
+    name: 演示工作流
+    version: 1.0.0
+`,
+		"workflows/wf-demo.yaml": wfTemplateYAML,
+	}
+	cache, err := parseTemplateFiles(files)
+	if err != nil {
+		t.Fatalf("parse registry: %v", err)
+	}
+	if len(cache.Errors) != 0 || len(cache.Templates) != 1 {
+		t.Fatalf("workflow-template must be accepted, errors=%v templates=%d", cache.Errors, len(cache.Templates))
+	}
+}

@@ -269,6 +269,7 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /templates/squads/{id}/apply", h.applySquadTemplate)
 	mux.HandleFunc("POST /templates/projects/{id}/apply", h.applyProjectTemplate)
 	mux.HandleFunc("POST /templates/agents/{id}/apply", h.applyAgentTemplate)
+	mux.HandleFunc("POST /templates/workflows/{id}/apply", h.applyWorkflowTemplate)
 	mux.HandleFunc("POST /templates/import/preview", h.previewTemplateImport)
 	mux.HandleFunc("POST /templates/import", h.importTemplate)
 	mux.HandleFunc("POST /intake", h.sendIntake)

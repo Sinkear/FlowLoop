@@ -327,6 +327,32 @@ func stripRetiredProjectFields(node *yaml.Node) {
 	}
 }
 
+// workflowSpec is a workflow-template's spec: the owning squad (by name, or
+// empty when the apply dialog picks one) and the blueprint graph.
+type workflowSpec struct {
+	Squad string    `json:"squad"`
+	Graph SpecGraph `json:"graph"`
+}
+
+// decodeSpecViaJSON decodes a YAML spec node into out by converting it through
+// generic YAML → JSON. Used for specs whose Go structs are JSON-tagged (the
+// blueprint graph); every other kind keeps the strict YAML decoder.
+func decodeSpecViaJSON(node yaml.Node, out any) error {
+	buf, err := yaml.Marshal(&node)
+	if err != nil {
+		return err
+	}
+	var generic any
+	if err := yaml.Unmarshal(buf, &generic); err != nil {
+		return err
+	}
+	b, err := json.Marshal(generic)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
 // parseTemplate decodes and validates a template YAML document into its meta
 // + decoded spec (strict fields per kind).
 func parseTemplate(raw string) (TemplateMeta, any, error) {
@@ -379,6 +405,17 @@ func parseTemplate(raw string) (TemplateMeta, any, error) {
 			return TemplateMeta{}, nil, fmt.Errorf("spec 校验失败：%v", err)
 		}
 		out = ag
+	case TemplateKindWorkflow:
+		// The workflow spec carries the blueprint graph, whose structs are
+		// JSON-tagged (source_handle, …). Decode via a YAML→JSON hop so the
+		// graph lands in the same SpecGraph the publish path validates;
+		// strict unknown-field rejection is left to ValidateSpec, which is
+		// the authority for graph shape.
+		wf := &workflowSpec{}
+		if err := decodeSpecViaJSON(spec.Spec, wf); err != nil {
+			return TemplateMeta{}, nil, fmt.Errorf("spec 校验失败：%v", err)
+		}
+		out = wf
 	default:
 		return TemplateMeta{}, nil, fmt.Errorf("模板 kind %q 不受支持", spec.Kind)
 	}
