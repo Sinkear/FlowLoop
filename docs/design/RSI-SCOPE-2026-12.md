@@ -240,6 +240,7 @@ escalate = any(unknown) ∨ any(constraint unenforced)
       - 配置：`rsi.proposer_assignee_type/id/budget_usd/timeout_seconds` 与 `rsi.judge_*` **两套独立键**（同一 agent 既提案又判读 = 自评）。`GET /eval/training` 改为三方状态（executor/judge/proposer），各自给出缺失原因。
       - 队列隔离扩展到判读 goal（`rsi:judge:` 与 `rsi:training:` 同属二等公民，共享 `rsi.max_training_runs` 上限并让位生产）。
       - 界面：`/training/eval` 增加「让 agent 提案」（冻结套件可用）与三方配置状态；提案结果直接显示预期效果/重测计划。
+    - **界面改版（2026-12-03）**：`/training/eval` 从"上下堆叠的单列"改为「左版本列表 + 右版本详情」主从布局；状态统一为描边 Pill（草稿/已冻结/已校验/校验未过），版本列表带选中态与钉住版本摘要；用例改成卡片行（评分点、mandatory、规则引用各自成 chip），被拒用例的 `validation_json` 折进 `<details>`；运行记录改为右对齐成本/时间的表格；训练配置改为三栏（各自显示就绪/缺失原因），接口不可用时显示「—」而不是伪装成 0/3。
     - 待做（阶段 5 候选）：UI 里的跑轮/漂移视图（需先有可用 judge agent）、proposer 的多轮对话式收敛、A12–A14 反刷分三件。
 
 ### 3.7 配置项（`app_settings`，非法值回落默认并记日志）
