@@ -172,3 +172,16 @@ EOF
 ```
 
 `EXPLAIN QUERY PLAN` 里的 `SCAN` 就是需要补索引的信号；`SEARCH ... USING INDEX` 则说明谓词已命中索引。
+## 9. 实施结果（2026-12-03）
+
+P0/P1/P2 已落地，P3 未做。
+
+- **P0（慢 I/O 隔离）**：issue 轮询移到独立的 `runIssuePoller`（30s）；daily digest 由 `triggerDigest` 在后台执行并用 `atomic.Bool` 单飞；worktree 清理在调度器 handler 内起 goroutine。500ms 共享 select 循环已删除，慢 HTTP / IM / git 不再阻塞派发。
+- **P0（ACP 泵）**：`internal/proto/acpbackend/backend.go` 的 `eventForwarder` 改为 `notify`（cap 1）+ `done` 唤醒的纯事件泵，删除 2ms `time.NewTicker`。空闲会话零唤醒，事件转发延迟从 0–2ms 降为即时。
+- **P1（派发唤醒）**：新增 `dispatchWake`（cap 1）。`run:enqueued`、worker 释放槽位、新 worker 创建都会唤醒 `runDispatchLoop`；30s tick 只做丢唤醒的兜底（`dispatchFallbackInterval`）。
+- **P1（索引）**：`internal/store/store.go` 迁移列表新增两个部分索引：`idx_sub_goal_verifying`（`status='verifying'`）与 `idx_blueprint_node_held_gate`（`node_type='gate' AND state='running'`），verify/gate sweep 由 SCAN 变 SEARCH。
+- **P2（单 timer 调度器）**：新增 `internal/daemon/scheduler.go`：一个最小堆 + 一个 `time.Timer` + 一个 goroutine，deadline 种类覆盖 schedule（按 `next_run_at` 精确 arm）、gate（`held_since+timeout_after`，1min ceiling 兜底）、verify、digest、deliver、runaway、stale schedule、worktree cleanup、per-run watchdog。启动时 `seedDeadlines` 从 DB 重建，等价于原 startup sweep。调度器 handler 内 panic 被 recover，不会杀死唯一 timer。
+- **P2（watchdog）**：删除每 run 一个 ticker goroutine 的 `runMachineWatchdog`，改为 `watchdogs` 状态表 + 每个 run 一条调度器 deadline；`machineWatchdogTick` 与既有测试不变。
+- **顺带**：删除死字段 `reviewReadyTimers`；删除 `runVerifySweeper`/`runGateSweeper`/`runMachineWatchdog` 三个固定循环。
+- **重试下限**：已过期的 schedule 以 5s 节奏重试（避免 fire 失败时热循环），已过期的 gate 至少延后 1s 再扫。
+- **验证**：`go build ./...`、`go vet ./...`、`go test ./...` 全绿；新增 `internal/daemon/scheduler_test.go`（堆序/替换/删除/到期执行/取消退出）与 `internal/proto/acpbackend/forwarder_test.go`（唤醒、关闭、空跑、close 后 push 不 panic）。
