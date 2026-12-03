@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync-gitcode
@@ -17,10 +17,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Pull GitCode main
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
         run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts
           git clone --branch main --single-branch https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/AiToolsTeam/workloop.git gitcode-repo
           cd gitcode-repo
-          git remote add github https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/Sinkear/WorkLoop.git
+          git remote add github git@github.com:Sinkear/WorkLoop.git
           git fetch github main
           if git merge-base --is-ancestor github/main HEAD; then
             git push github HEAD:main --force
