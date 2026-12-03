@@ -509,6 +509,11 @@ type RunEvent struct {
 	CallID string `json:"call_id,omitempty"`
 	Input  string `json:"input,omitempty"`
 	Output string `json:"output,omitempty"`
+	// Usage snapshot (kind="usage"): cumulative context fill + spend.
+	ContextUsed int     `json:"context_used,omitempty"`
+	ContextSize int     `json:"context_size,omitempty"`
+	CostUSD     float64 `json:"cost_usd,omitempty"`
+	Currency    string  `json:"currency,omitempty"`
 }
 
 // RunEventBatchParams is the run.event_batch notification (machine →

@@ -1,4 +1,4 @@
-import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, ApplyWorkflowOverrides, ApplyWorkflowResult, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary } from "./types";
+import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, ApplyWorkflowOverrides, ApplyWorkflowResult, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary, TrainingLoop, TaskUsage } from "./types";
 
 // 默认走同源 /backend/*（Next rewrites 转发到本机 daemon 47813）——反代出
 // 去时浏览器无需直连 daemon。本地直连场景可显式设置 NEXT_PUBLIC_API_URL。
@@ -818,3 +818,16 @@ export const saveChatConversation = (
 
 export const deleteChatConversation = (id: string) =>
   api<void>(`/chat/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+
+// ── Loop 工作台 · 训练生命周期 ──
+export const getTrainingLifecycle = (params?: { domainId?: string; days?: number }) => {
+  const qs = new URLSearchParams();
+  if (params?.domainId) qs.set("domain_id", params.domainId);
+  qs.set("days", String(params?.days ?? 90));
+  return api<{ loops: TrainingLoop[] }>(`/training/lifecycle?${qs.toString()}`);
+};
+
+// ── Loop 工作台 · 成本与上下文 ──
+export const getTaskUsage = (days = 30) =>
+  api<{ tasks: TaskUsage[] }>(`/usage/tasks?days=${days}`);

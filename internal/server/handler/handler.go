@@ -136,6 +136,8 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /goals/{id}/env-changes", h.listEnvChanges)
 	mux.HandleFunc("POST /goals/{id}/blueprint-gates/{nodeKey}", h.resolveBlueprintGate)
 	mux.HandleFunc("GET /goals/{id}/runs", h.listRuns)
+	// Loop 工作台 cost page: per-task cost + context rollup (run usage rows).
+	mux.HandleFunc("GET /usage/tasks", h.taskUsage)
 	mux.HandleFunc("GET /goals/{id}/runs/{runId}/messages", h.listRunMessages)
 	mux.HandleFunc("GET /runs/{runId}/messages", h.listRunMessagesByID)
 	mux.HandleFunc("GET /goals/{id}/timeline", h.goalTimeline)
@@ -164,6 +166,8 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /eval/training", h.trainingStatus)
 
 	// RSI (训练分析): sessions, findings, overview.
+	// Loop 工作台 training tab: the six-stage training lifecycle per task.
+	mux.HandleFunc("GET /training/lifecycle", h.trainingLifecycle)
 	mux.HandleFunc("GET /rsi/sessions", h.listRsiSessions)
 	mux.HandleFunc("GET /rsi/sessions/{id}", h.getRsiSession)
 	mux.HandleFunc("GET /rsi/sessions/{id}/rounds", h.listRsiRounds)

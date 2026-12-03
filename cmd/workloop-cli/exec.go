@@ -430,6 +430,8 @@ loop:
 			buf = append(buf, link.RunEvent{
 				Seq: seq, Kind: string(ev.Type), Text: ev.Text,
 				Tool: ev.Tool, CallID: ev.CallID, Input: ev.Input, Output: ev.Output,
+				ContextUsed: ev.ContextUsed, ContextSize: ev.ContextSize,
+				CostUSD: ev.CostUSD, Currency: ev.Currency,
 			})
 			if len(buf) >= 64 {
 				flush()

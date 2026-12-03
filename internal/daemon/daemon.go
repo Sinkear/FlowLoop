@@ -2399,6 +2399,20 @@ func nowStr() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // (the run stream panel) showed every update, duplicating tool calls.
 func (d *Daemon) persistEvent(ctx context.Context, runID string, ev proto.Event) proto.Event {
 	switch ev.Type {
+	case proto.EventUsage:
+		// usage_update is a run ATTRIBUTE, not a transcript row: stamp the
+		// latest cumulative snapshot onto the run. cost_usd is the session
+		// total reported by the agent (not a delta), so overwrite — summing
+		// would multiply-count. Best-effort: an unknown run must not kill
+		// the event loop.
+		if runID != "" {
+			if _, err := d.st.DB().ExecContext(ctx,
+				`UPDATE run SET context_used=?, context_size=?, cost_usd=?, cost_currency=? WHERE id=?`,
+				ev.ContextUsed, ev.ContextSize, ev.CostUSD, ev.Currency, runID); err != nil {
+				logging.Infof("daemon: persist usage for run %s: %v", runID, err)
+			}
+		}
+		return proto.Event{}
 	case proto.EventMessage, proto.EventThought:
 		role := "assistant"
 		if ev.Type == proto.EventThought {

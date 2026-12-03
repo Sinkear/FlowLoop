@@ -204,7 +204,11 @@ func (f *eventForwarder) push(e proto.Event) {
 		return
 	}
 	f.queue = append(f.queue, e)
-	f.eventCount++
+	// Usage snapshots must not satisfy the zero-event guard: a turn that only
+	// reported usage did no work.
+	if e.Type != proto.EventUsage {
+		f.eventCount++
+	}
 	f.mu.Unlock()
 	// Wake the pump (non-blocking, coalescing: a pending token already means
 	// "there may be work" and one more wakeup would be redundant).
@@ -344,8 +348,16 @@ func (f *eventForwarder) OnAvailableCommandsUpdate([]acp.AvailableCommand) {}
 func (f *eventForwarder) OnModeUpdate(acp.SessionModeId)                   {}
 func (f *eventForwarder) OnConfigOptionUpdate([]acp.SessionConfigOption)   {}
 
-// OnUsageUpdate is a no-op since W-RSI (2026-11-08): usage spans retired —
-// the workflow analyzer reads entity tables only.
-func (f *eventForwarder) OnUsageUpdate(int, int, *acp.Cost) {}
+// OnUsageUpdate forwards the agent's cumulative context/cost snapshot. The
+// daemon persists it on the run row (no chat_message row): usage is an
+// attribute of the run, not a transcript item.
+func (f *eventForwarder) OnUsageUpdate(used, total int, cost *acp.Cost) {
+	e := proto.Event{Type: proto.EventUsage, ContextUsed: used, ContextSize: total}
+	if cost != nil {
+		e.CostUSD = cost.Amount
+		e.Currency = cost.Currency
+	}
+	f.push(e)
+}
 
 func (f *eventForwarder) OnSessionInfo(string, map[string]any) {}

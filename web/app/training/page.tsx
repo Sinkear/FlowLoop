@@ -1,464 +1,394 @@
 "use client";
 
-import { useMemo, useState } from "react";
+// Loop 工作台 · 训练分页：把「评测集 → 发起任务 → 执行进度 → 迭代发现 →
+// 采纳 → 下一轮」六个阶段压进一张任务卡。数据来自 /training/lifecycle，
+// 阶段值全部由后端 join 好，前端只负责呈现与跳转。
 import Link from "next/link";
-import { ArrowUpRight, BarChart3, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Dumbbell,
+  FlaskConical,
+  Plus,
+  Search,
+} from "lucide-react";
+import { LoopTabs } from "@/components/loop-tabs";
+import { useCreateDialog } from "@/components/create/create-dialog";
+import { fmtMs, fmtSpeedup } from "@/components/training/format";
 import {
   Badge,
-  Button,
   Empty,
   PageBody,
   PageHeader,
   SectionCard,
-  Segmented,
-  Skeleton,
   StatStrip,
+  STATUS_LABEL,
   Toolbar,
+  inputCls,
 } from "@/components/ui";
-import {
-  useDomains,
-  useGoals,
-  useRsiOverview,
-  useRsiSessions,
-  useSquads,
-} from "@/lib/queries";
-import type { RsiSession, RsiSessionStatus } from "@/lib/types";
-import { useCreateDialog } from "@/components/create/create-dialog";
-import { relTime } from "@/lib/utils";
-import { TrainingTrend } from "@/components/training/trend-strip";
-import {
-  DASH,
-  categoryLabel,
-  fmtInt,
-  fmtMs,
-  fmtRatio,
-  fmtSpeedup,
-  measured,
-} from "@/components/training/format";
+import { useDomains, useTrainingLifecycle } from "@/lib/queries";
+import { cn, relTime } from "@/lib/utils";
+import type { TrainingLoop } from "@/lib/types";
+import { EvalSuitesPanel } from "./eval/page";
 
-// 状态筛选把中间态折成「进行中」：用户关心的是“还没好 / 好了 / 失败”，
-// 而不是 waiting/analyzing 两段实现细节（详情页会显示精确状态）。
-type StatusFilter = "all" | "active" | "ready" | "failed" | "skipped";
-type RangeFilter = "all" | "7" | "30";
+const STEPS = ["评测集", "发起任务", "执行进度", "迭代发现", "采纳", "下一轮"];
 
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "active", label: "进行中" },
-  { value: "ready", label: "已分析" },
-  { value: "failed", label: "失败" },
-  { value: "skipped", label: "已跳过" },
-];
+const PROPOSAL_LABEL: Record<string, string> = {
+  pending: "待拍板",
+  approved: "已采纳",
+  rejected: "已驳回",
+};
+const PATCH_LABEL: Record<string, string> = {
+  none: "未评估",
+  smoke: "冒烟评估",
+  full: "全量评估",
+  admitted: "已准入",
+  rejected: "未准入",
+};
 
-const RANGE_OPTIONS: { value: RangeFilter; label: string }[] = [
-  { value: "30", label: "30 天" },
-  { value: "7", label: "7 天" },
-  { value: "all", label: "全部" },
-];
+type Tone = "default" | "muted" | "accent" | "warn" | "err";
+type Stage = { label: string; value: string; hint: string; tone?: Tone };
 
-const ACTIVE_STATUSES: RsiSessionStatus[] = ["waiting", "analyzing"];
+const TONE_CLS: Record<Tone, string> = {
+  default: "text-ink",
+  muted: "text-ink-3",
+  accent: "text-accent",
+  warn: "text-warn",
+  err: "text-err",
+};
 
-// 列宽：任务名自适应，其余定宽；项目/小队用于回答“这是哪个项目、哪支队伍跑的”，
-// 窄屏下只保留任务名 + 一行摘要（摘要里同样带项目/小队）。
-// Tailwind 的 JIT 只扫描静态字面量，所以栅格模板必须写成完整类名，
-// 不能用变量插值（否则样式不会被生成）。
-const ROW_GRID =
-  "grid gap-1.5 px-4 py-3 transition-colors hover:bg-surface-2/40 lg:grid-cols-[minmax(0,1fr)_104px_92px_84px_76px_52px_72px_64px_52px_minmax(0,128px)] lg:items-center lg:gap-3";
-const HEAD_GRID =
-  "hidden lg:grid lg:grid-cols-[minmax(0,1fr)_104px_92px_84px_76px_52px_72px_64px_52px_minmax(0,128px)] border-b border-line px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3 lg:gap-3";
-
-function fullTime(iso: string): string {
-  if (!iso) return DASH;
-  const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? iso : t.toLocaleString("zh-CN");
+function shortId(id: string) {
+  return id ? id.slice(0, 8) : "";
 }
 
-function matchesStatus(status: RsiSessionStatus, filter: StatusFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "active":
-      return ACTIVE_STATUSES.includes(status);
-    default:
-      return status === filter;
+function sessionStage(loop: TrainingLoop): Stage {
+  const s = loop.session;
+  if (!s) {
+    return loop.goal_status === "active"
+      ? { label: "执行进度", value: "执行中", hint: "任务结束后自动进入分析" }
+      : { label: "执行进度", value: STATUS_LABEL[loop.goal_status] ?? loop.goal_status, hint: "激活任务后开始采集" };
   }
+  if (s.status === "waiting") return { label: "执行进度", value: "等待执行", hint: "任务终态后自动分析工作流" };
+  if (s.status === "analyzing") return { label: "执行进度", value: "分析中", hint: "正在抽取图谱与瓶颈", tone: "accent" };
+  if (s.status === "failed") return { label: "执行进度", value: "分析失败", hint: s.error || "打开详情重跑", tone: "err" };
+  if (s.status === "skipped") return { label: "执行进度", value: "已跳过", hint: "未采集到足够轨迹", tone: "muted" };
+  return {
+    label: "执行进度",
+    value: s.node_count ? `${s.node_count} 节点` : "已分析",
+    hint: `${s.critical_path_ms ? fmtMs(s.critical_path_ms) : "—"} 关键路径 · ${s.parallel_speedup > 1 ? fmtSpeedup(s.parallel_speedup) : "无并行"}`,
+    tone: "accent",
+  };
 }
 
-function TrainingRow({
-  session,
-  projectName,
-  squadName,
-}: {
-  session: RsiSession;
-  projectName: string;
-  squadName: string;
-}) {
-  // 工作流归属由会话快照提供（旧会话为空，回退到 goal 上的版本）。
-  // 迭代按「小队 × 工作流」聚合的前提就是这一行能被看见。
-  const workflow = session.blueprint_id
-    ? `${session.blueprint_name || "已删除的工作流"} · v${session.blueprint_version || "?"}`
-    : "自动拆解";
-  const time = session.started_at ? relTime(session.started_at) : DASH;
-  // 只有 ready 才有“当前报告”。waiting/skipped 的列值是 0，analyzing/failed
-  // 则可能残留上一次分析的列值——都不是当前结果，统一显示「—」。
-  // ready 时 finding_count=0 是真实结果，保留 0。
-  const ready = session.status === "ready";
-  const nodeValue = ready ? fmtInt(measured(session.node_count)) : DASH;
-  const cpValue = ready ? fmtMs(measured(session.critical_path_ms)) : DASH;
-  const speedupValue = ready ? fmtSpeedup(measured(session.parallel_speedup)) : DASH;
-  const findingValue = ready ? fmtInt(session.finding_count) : DASH;
-  const topCategory = ready ? session.top_category : "";
-  return (
-    <li className="relative">
-      <div className={ROW_GRID}>
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            {/* 主链接：::after 撑满整行，点行内空白也能进迭代。 */}
-            <Link
-              href={`/training/${session.id}`}
-              className="min-w-0 truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] hover:text-accent-dim"
-            >
-              {session.goal_title || "（未命名任务）"}
-            </Link>
-            {session.goal_id && (
-              <Link
-                href={`/goals/${session.goal_id}`}
-                className="relative z-10 inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ink-3 transition-colors hover:text-accent"
-                title="查看这次迭代对应的任务"
-              >
-                任务
-                <ArrowUpRight className="h-3 w-3" />
-              </Link>
-            )}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-ink-3">
-            <span title="这次任务按哪个工作流执行；自动拆解 = 没有固定工作流，发现不会自动转成提案">
-              {workflow}
-            </span>
-          </div>
-          {/* 窄屏摘要行：状态/时间/数量压成一行，桌面端由各列分别显示。 */}
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3 lg:hidden">
-            <Badge status={session.status} />
-            {projectName && <span>{projectName}</span>}
-            {squadName && <span>{squadName}</span>}
-            <span>{time}</span>
-            <span>{nodeValue} 节点</span>
-            <span>关键路径 {cpValue}</span>
-            <span>{speedupValue}</span>
-            <span>{findingValue} 发现</span>
-            {topCategory && <span>{categoryLabel(topCategory)}</span>}
-          </div>
-        </div>
+function findingsStage(loop: TrainingLoop): Stage {
+  const s = loop.session;
+  if (!s) return { label: "迭代发现", value: "—", hint: "等待任务执行", tone: "muted" };
+  if (s.status === "analyzing") return { label: "迭代发现", value: "分析中", hint: "发现随分析产出", tone: "accent" };
+  if (!s.finding_count) return { label: "迭代发现", value: "—", hint: s.status === "ready" ? "本轮没有发现" : "尚未分析", tone: "muted" };
+  return {
+    label: "迭代发现",
+    value: `${s.finding_count} 条`,
+    hint: s.top_title || s.top_category || "打开详情看全部发现",
+  };
+}
 
-        <span className="hidden truncate text-xs text-ink-2 lg:block" title={projectName || undefined}>
-          {projectName || DASH}
-        </span>
+function adoptionStage(loop: TrainingLoop): Stage {
+  const p = loop.proposal;
+  if (p) {
+    if (p.status === "pending") return { label: "采纳", value: "待拍板", hint: p.title || "提案等你决定", tone: "warn" };
+    if (p.status === "approved") {
+      return { label: "采纳", value: "已采纳", hint: p.applied_version_id ? `应用 ${shortId(p.applied_version_id)}` : "已发布新版本", tone: "accent" };
+    }
+    return { label: "采纳", value: "已驳回", hint: p.title || "本轮不改工作流", tone: "muted" };
+  }
+  const ev = loop.eval_round;
+  if (ev && ev.patch_status !== "none") {
+    const tone: Tone = ev.patch_status === "admitted" ? "accent" : ev.patch_status === "rejected" ? "err" : "default";
+    return { label: "采纳", value: PATCH_LABEL[ev.patch_status] ?? ev.patch_status, hint: `${ev.smoke_passed}/${ev.smoke_cases} 冒烟 · 配对 +${ev.pairs_wins}/-${ev.pairs_losses}`, tone };
+  }
+  return { label: "采纳", value: "暂无提案", hint: "看完发现可生成提案", tone: "muted" };
+}
 
-        <span className="hidden truncate text-xs text-ink-2 lg:block" title={squadName || undefined}>
-          {squadName || DASH}
-        </span>
+function nextStage(loop: TrainingLoop): Stage {
+  if (loop.next_goal) {
+    return {
+      label: "下一轮",
+      value: `第 ${loop.round_no + 1} 轮`,
+      hint: `已生成 · ${STATUS_LABEL[loop.next_goal.status] ?? loop.next_goal.status}`,
+      tone: "accent",
+    };
+  }
+  if (loop.proposal?.status === "approved") {
+    return { label: "下一轮", value: "待发起", hint: "从提案页启动下一轮", tone: "warn" };
+  }
+  return { label: "下一轮", value: "—", hint: "采纳后自动带出版本", tone: "muted" };
+}
 
-        <span className="hidden text-xs text-ink-2 lg:block" title={fullTime(session.started_at)}>
-          {time}
-        </span>
-
-        <span className="hidden lg:block">
-          <Badge status={session.status} />
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {nodeValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {cpValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {speedupValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {findingValue}
-        </span>
-
-        <span className="hidden min-w-0 lg:block">
-          {topCategory ? (
-            <>
-              <span className="block truncate text-xs text-ink-2">
-                {session.top_title || categoryLabel(topCategory)}
-              </span>
-              <span className="block font-mono text-[10px] text-ink-3">
-                {categoryLabel(topCategory)}
-                {session.error ? " · 有错误" : ""}
-              </span>
-            </>
-          ) : (
-            <span className="text-xs text-ink-3">{DASH}</span>
-          )}
-        </span>
-      </div>
-    </li>
-  );
+function loopStages(loop: TrainingLoop): Stage[] {
+  const suiteStage: Stage = !loop.suite
+    ? { label: "评测集", value: "未创建", hint: loop.blueprint_id ? "为这个工作流建评测集" : "任务没有固定工作流", tone: "muted" }
+    : loop.suite.status === "frozen"
+      ? { label: "评测集", value: `v${loop.suite.version} 已冻结`, hint: `${loop.suite.case_count} 个用例`, tone: "accent" }
+      : { label: "评测集", value: `v${loop.suite.version} 草稿`, hint: `${loop.suite.case_count} 个用例 · 待冻结`, tone: "warn" };
+  return [
+    suiteStage,
+    {
+      label: "发起任务",
+      value: `第 ${loop.round_no} 轮`,
+      hint: loop.blueprint_id ? `${loop.blueprint_name || "工作流"} v${loop.blueprint_version}` : "自动拆解",
+    },
+    sessionStage(loop),
+    findingsStage(loop),
+    adoptionStage(loop),
+    nextStage(loop),
+  ];
 }
 
 export default function TrainingPage() {
   const { open } = useCreateDialog();
-  const { data: sessions, isLoading, isError, error } = useRsiSessions();
-  // 会话只带 goal_title / domain_id；项目名、小队名要 join goal + domains/squads。
-  const { data: goals } = useGoals();
-  const { data: domains } = useDomains();
-  const { data: squads } = useSquads();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [range, setRange] = useState<RangeFilter>("30");
-  const [projectFilter, setProjectFilter] = useState("all");
+  const domains = useDomains();
+  const [domainId, setDomainId] = useState("");
+  const [days, setDays] = useState(90);
+  const [view, setView] = useState<"loop" | "eval">("loop");
+  const [q, setQ] = useState("");
+  const lifecycle = useTrainingLifecycle(domainId, days);
 
-  const goalById = useMemo(() => new Map((goals ?? []).map((g) => [g.id, g])), [goals]);
-  const domainById = useMemo(() => new Map((domains ?? []).map((d) => [d.id, d])), [domains]);
-  const squadById = useMemo(() => new Map((squads ?? []).map((s) => [s.id, s])), [squads]);
+  const loops = useMemo(() => lifecycle.data?.loops ?? [], [lifecycle.data]);
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return loops;
+    return loops.filter((l) =>
+      `${l.goal_title} ${l.blueprint_name}`.toLowerCase().includes(needle),
+    );
+  }, [loops, q]);
 
-  const projectIdOf = (s: RsiSession) => goalById.get(s.goal_id)?.domain_id || s.domain_id;
+  const active = loops.filter((l) => l.goal_status === "active" || l.session?.status === "waiting" || l.session?.status === "analyzing").length;
+  const pending = loops.filter((l) => l.proposal?.status === "pending").length;
+  const advanced = loops.filter((l) => !!l.next_goal).length;
+  const maxRound = loops.reduce((n, l) => Math.max(n, l.round_no), 0);
 
-  const projectOptions = useMemo(() => {
-    const ids = new Set<string>();
-    for (const s of sessions ?? []) {
-      const pid = projectIdOf(s);
-      if (pid) ids.add(pid);
-    }
-    return [...ids]
-      .map((id) => ({ id, name: domainById.get(id)?.name || id.slice(0, 8) }))
-      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-    // projectIdOf 只依赖 goalById / 会话自身；依赖列表已覆盖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, goalById, domainById]);
-
-  // 概览跟随时间范围（契约 days 参数），状态/项目筛选只作用于列表。
-  const days = range === "7" ? 7 : range === "30" ? 30 : 365;
-  const {
-    data: overview,
-    isLoading: overviewLoading,
-    isError: overviewError,
-    error: overviewErr,
-    refetch: refetchOverview,
-  } = useRsiOverview(days);
-
-  const visible = useMemo(() => {
-    const cutoff =
-      range === "all" ? null : Date.now() - Number(range) * 24 * 60 * 60 * 1000;
-    return (sessions ?? [])
-      .filter((s) => matchesStatus(s.status, statusFilter))
-      .filter((s) => projectFilter === "all" || projectIdOf(s) === projectFilter)
-      .filter((s) => {
-        if (cutoff === null) return true;
-        const t = Date.parse(s.started_at);
-        return !Number.isNaN(t) && t >= cutoff;
-      })
-      .sort((a, b) => {
-        const ta = Date.parse(a.started_at);
-        const tb = Date.parse(b.started_at);
-        return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, statusFilter, range, projectFilter, goalById]);
-
-  const rangeLabel = range === "7" ? "近 7 天" : range === "30" ? "近 30 天" : "全部时间";
-  // overview 在没有任何会话时各项都是 0；显示「0% / 0.00×」会比「—」更像真实值。
-  // 查询失败时同样不能用 0 冒充数据，全部退化为「—」并给出重试入口。
-  const hasSessions = !overviewError && (overview?.sessions ?? 0) > 0;
-  const successRate = hasSessions ? overview?.success_rate ?? null : null;
-  const avgSpeedup = hasSessions ? overview?.avg_parallel_speedup ?? null : null;
-  const avgRework = hasSessions ? overview?.avg_rework_ratio ?? null : null;
-  const overviewUnavailable = overviewLoading || overviewError;
+  const openEval = () => {
+    setView("eval");
+    if (!domainId) setDomainId(domains.data?.[0]?.id ?? "");
+  };
 
   return (
-    <PageBody>
-      <Link href="/" className="text-xs text-ink-3 transition-colors hover:text-ink-2">
-        ← 工作台
-      </Link>
-
+    <PageBody className="space-y-5">
       <PageHeader
-        title="迭代"
-        desc="迭代是一次执行的镜子，不是评分"
+        title="Loop 工作台"
+        desc="训练：一条任务从评测集到下一轮的全程。看每轮卡在哪一步，再决定继续、采纳还是换工作流。"
         action={
-          <Button onClick={() => open("task")}>
-            <Plus className="mr-1 h-4 w-4" />
-            新建任务
-          </Button>
+          <button
+            type="button"
+            onClick={() => open("task")}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:brightness-110"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            新建训练任务
+          </button>
         }
       />
-
-      {overviewError && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-[11px] text-red-300">
-          <span className="min-w-0 flex-1">
-            迭代概览读取失败：
-            {overviewErr instanceof Error ? overviewErr.message : String(overviewErr)}
-          </span>
-          <Button
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => void refetchOverview()}
-          >
-            重试
-          </Button>
-        </div>
-      )}
+      <LoopTabs />
 
       <StatStrip
         items={[
-          {
-            label: "迭代数",
-            value: overviewUnavailable ? DASH : fmtInt(overview?.sessions ?? null),
-            hint:
-              range === "all"
-                ? "迭代会话（不含跳过；概览上限 365 天）"
-                : `${rangeLabel}的迭代会话`,
-          },
-          {
-            label: "成功率",
-            value: overviewUnavailable ? DASH : fmtRatio(successRate),
-            tone:
-              successRate === null
-                ? "default"
-                : successRate >= 0.8
-                  ? "ok"
-                  : successRate <= 0.5
-                    ? "warn"
-                    : "default",
-            hint: "目标完成 / 全部会话（不含跳过）",
-          },
-          {
-            label: "平均并行加速",
-            value: overviewUnavailable ? DASH : fmtSpeedup(avgSpeedup),
-            tone: avgSpeedup !== null && avgSpeedup >= 1.5 ? "ok" : avgSpeedup !== null && avgSpeedup < 1.05 ? "warn" : "default",
-            hint: "总工作量 / 关键路径；1× = 完全串行",
-          },
-          {
-            label: "平均返工率",
-            value: overviewUnavailable ? DASH : fmtRatio(avgRework),
-            tone: avgRework !== null && avgRework >= 0.3 ? "warn" : "default",
-            hint: "验证 rejected / 总验证轮次",
-          },
+          { label: "训练任务", value: loops.length, hint: `最近 ${days} 天 · 最多第 ${maxRound || 0} 轮` },
+          { label: "执行中", value: active, tone: active ? "info" : "muted", hint: active ? "含等待分析与分析中" : "没有在跑的任务" },
+          { label: "待拍板", value: pending, tone: pending ? "warn" : "muted", hint: pending ? "提案等你采纳或驳回" : "没有待决提案" },
+          { label: "已进下一轮", value: advanced, tone: advanced ? "ok" : "muted", hint: "采纳后带出新版本 + 新任务" },
         ]}
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-line bg-surface-2/25 px-3.5 py-2 text-[11px] text-ink-3">
-        <span>
-          人工等待{" "}
-          <span className="font-mono text-ink-2">
-            {fmtMs(overviewUnavailable ? null : overview?.human_wait_ms ?? null)}
-          </span>
+      <Toolbar>
+        <select
+          className={cn(inputCls, "h-8 w-48 cursor-pointer text-xs")}
+          value={domainId}
+          onChange={(e) => setDomainId(e.target.value)}
+        >
+          <option value="">全部项目</option>
+          {(domains.data ?? []).map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
+        {view === "loop" ? (
+          <select
+            className={cn(inputCls, "h-8 w-28 cursor-pointer text-xs")}
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            <option value={7}>最近 7 天</option>
+            <option value={30}>最近 30 天</option>
+            <option value={90}>最近 90 天</option>
+            <option value={365}>最近 1 年</option>
+          </select>
+        ) : null}
+        {view === "loop" ? (
+          <label className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+            <input
+              className={cn(inputCls, "h-8 w-56 pl-7 text-xs")}
+              placeholder="搜任务或工作流…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+        ) : null}
+        <span className="ml-auto text-[11px] text-ink-3">
+          {view === "loop" ? `${filtered.length} 条任务` : "评测集属于项目，先选项目再建版本"}
         </span>
-        <span>
-          验证开销{" "}
-          <span className="font-mono text-ink-2">
-            {fmtRatio(overviewUnavailable ? null : overview?.avg_verify_overhead_ratio ?? null)}
-          </span>
-        </span>
-        <span>
-          结构发现{" "}
-          <span className="font-mono text-ink-2">
-            {overviewUnavailable ? DASH : fmtInt(overview?.findings ?? null)}
-          </span>
-        </span>
-        <span>
-          P95 交付耗时{" "}
-          <span className="font-mono text-ink-2">
-            {fmtMs(hasSessions ? overview?.p95_lead_time_ms ?? null : null)}
-          </span>
-        </span>
-      </div>
+      </Toolbar>
 
-      {!overviewError && <TrainingTrend trend={overview?.trend} loading={overviewLoading} />}
-
-      <SectionCard
-        title="迭代会话"
-        count={visible.length}
-        desc={`${rangeLabel} · 按开始时间倒序`}
-        bodyClassName="p-0"
-      >
-        <div className="border-b border-line px-4 py-2.5">
-          <Toolbar>
-            <Segmented value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
-            <div className="ml-auto flex flex-wrap items-center gap-3">
-              {projectOptions.length > 0 && (
-                <label className="flex items-center gap-2 text-[11px] text-ink-3">
-                  项目
-                  <select
-                    value={projectFilter}
-                    onChange={(e) => setProjectFilter(e.target.value)}
-                    className="rounded-md border border-line bg-surface-1 px-2 py-1 text-xs text-ink-2 outline-none transition-colors focus:border-accent-dim"
-                  >
-                    <option value="all">全部</option>
-                    {projectOptions.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-ink-3">时间范围</span>
-                <Segmented value={range} onChange={setRange} options={RANGE_OPTIONS} />
-              </div>
-            </div>
-          </Toolbar>
+      {view === "eval" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="button"
+              onClick={() => setView("loop")}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              返回训练闭环
+            </button>
+            <span className="text-[11px] text-ink-3">
+              评测集是训练闭环的第 1 步：先冻结判据，后面的轮次才有比较基准。
+            </span>
+          </div>
+          <EvalSuitesPanel embedded domainId={domainId} onDomainChange={setDomainId} />
         </div>
-
-        {isLoading ? (
-          <div className="divide-y divide-line">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="space-y-2 px-4 py-4">
-                <Skeleton className="h-4 w-1/3" />
-                <Skeleton className="h-3 w-2/3" />
-              </div>
+      ) : (
+        <SectionCard
+          title="训练闭环"
+          count={filtered.length}
+          desc="每列就是一轮里的一步。点任务名或迭代详情进入下一步操作。"
+          bodyClassName="p-0"
+          action={
+            <button type="button" onClick={openEval} className="inline-flex items-center gap-1 text-xs text-ink-3 hover:text-accent">
+              <FlaskConical className="h-3.5 w-3.5" />
+              评测集
+            </button>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-line px-4 py-2.5 text-[11px] text-ink-3">
+            {STEPS.map((step, i) => (
+              <span key={step} className="inline-flex items-center gap-1">
+                <span className={cn("font-mono", i === 0 ? "text-accent" : "")}>{i + 1}</span>
+                {step}
+                {i < STEPS.length - 1 ? <ArrowRight className="h-3 w-3 text-ink-3/60" /> : null}
+              </span>
             ))}
           </div>
-        ) : isError ? (
-          <Empty icon={<BarChart3 className="h-5 w-5" />}>
-            读取迭代会话失败：{error instanceof Error ? error.message : String(error)}
-          </Empty>
-        ) : !sessions?.length ? (
-          <Empty icon={<BarChart3 className="h-5 w-5" />}>
-            还没有迭代会话。任务开启迭代后，进入终态会自动分析并出现在这里；用右上角「新建任务」派一条。
-          </Empty>
-        ) : !visible.length ? (
-          <Empty>当前筛选条件下没有会话；换个状态、项目或时间范围看看。</Empty>
-        ) : (
-          <>
-            <div className={HEAD_GRID}>
-              <span>任务</span>
-              <span>项目</span>
-              <span>小队</span>
-              <span>开始</span>
-              <span>状态</span>
-              <span className="text-right">节点</span>
-              <span className="text-right">关键路径</span>
-              <span className="text-right">加速</span>
-              <span className="text-right">发现</span>
-              <span>主瓶颈</span>
+
+          {lifecycle.isLoading && !loops.length ? (
+            <div className="space-y-3 p-4">
+              {[0, 1, 2].map((i) => <div key={i} className="h-24 animate-pulse rounded-md bg-surface-2" />)}
             </div>
-            <ul className="divide-y divide-line">
-              {visible.map((s) => {
-                const goal = goalById.get(s.goal_id);
-                const pid = goal?.domain_id || s.domain_id;
-                const squad =
-                  s.squad_name ||
-                  (goal?.assignee_type === "squad"
-                    ? squadById.get(goal.assignee_id)?.name ?? ""
-                    : "");
-                return (
-                  <TrainingRow
-                    key={s.id}
-                    session={s}
-                    projectName={pid ? domainById.get(pid)?.name || pid.slice(0, 8) : ""}
-                    squadName={squad}
-                  />
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </SectionCard>
+          ) : lifecycle.isError ? (
+            <div className="p-4 text-xs text-err">
+              训练闭环暂时不可用：{String(lifecycle.error)}
+            </div>
+          ) : !filtered.length ? (
+            <div className="p-4">
+              <Empty icon={<Dumbbell className="h-5 w-5" />}>
+                {q ? "没有匹配的任务，换个关键词。" : "还没有训练任务。先给工作流冻结一个评测集，再新建任务并打开「执行后迭代」。"}
+              </Empty>
+              {!q ? (
+                <div className="mt-3 flex justify-center gap-2">
+                  <button type="button" onClick={openEval} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink-2 hover:border-accent/50 hover:text-accent">
+                    打开评测集
+                  </button>
+                  <button type="button" onClick={() => open("task")} className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:brightness-110">
+                    新建训练任务
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="divide-y divide-line">
+              {filtered.map((loop) => <LoopRow key={loop.goal_id} loop={loop} />)}
+            </div>
+          )}
+        </SectionCard>
+      )}
     </PageBody>
+  );
+}
+
+function LoopRow({ loop }: { loop: TrainingLoop }) {
+  const stages = loopStages(loop);
+  const detailHref = loop.session ? `/training/${loop.session.id}` : `/goals/${loop.goal_id}`;
+  return (
+    <div className="px-4 py-3.5 transition-colors hover:bg-surface-2/30">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-ink-3">R{loop.round_no}</span>
+            <Badge status={loop.goal_status} />
+            {loop.execution_mode === "train" ? (
+              <span className="rounded border border-accent/25 bg-accent/[0.06] px-1.5 py-0.5 text-[10px] text-accent">迭代开</span>
+            ) : null}
+          </div>
+          <Link href={detailHref} className="mt-1 block truncate text-sm font-medium text-ink hover:text-accent">
+            {loop.goal_title}
+          </Link>
+          <p className="mt-0.5 truncate text-[11px] text-ink-3">
+            {loop.blueprint_id ? `${loop.blueprint_name || "工作流"} · v${loop.blueprint_version}` : "自动拆解"}
+            {" · "}
+            {relTime(loop.created_at)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href={`/goals/${loop.goal_id}`}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+          >
+            任务
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
+          {loop.session ? (
+            <Link
+              href={`/training/${loop.session.id}`}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+            >
+              迭代详情
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+          {loop.proposal?.status === "pending" && loop.blueprint_id ? (
+            <Link
+              href={`/workflows/${loop.blueprint_id}`}
+              className="inline-flex h-7 items-center rounded-md border border-line px-2 text-[11px] text-warn hover:border-warn/50"
+            >
+              去拍板
+            </Link>
+          ) : null}
+          {loop.next_goal ? (
+            <Link
+              href={`/goals/${loop.next_goal.id}`}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/[0.06] px-2 text-[11px] text-accent hover:bg-accent/[0.12]"
+            >
+              下一轮
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+        {stages.map((stage, i) => (
+          <div key={stage.label} className="rounded-md border border-line bg-surface-2/30 px-2.5 py-2">
+            <p className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-ink-3">
+              <span className="font-mono text-ink-3/70">{i + 1}</span>
+              {stage.label}
+            </p>
+            <p className={cn("mt-1 truncate font-mono text-[12px] font-medium tabular-nums", TONE_CLS[stage.tone ?? "default"])}>
+              {stage.value}
+            </p>
+            <p className="mt-0.5 truncate text-[10px] text-ink-3" title={stage.hint}>{stage.hint}</p>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

@@ -440,7 +440,8 @@ func (d *Daemon) IngestRunEvents(ctx context.Context, mid string, p link.RunEven
 	d.machineLastEventMu.Unlock()
 
 	for _, ev := range p.Events {
-		pev := proto.Event{Type: proto.EventType(ev.Kind), Text: ev.Text, Tool: ev.Tool, CallID: ev.CallID, Input: ev.Input, Output: ev.Output}
+		pev := proto.Event{Type: proto.EventType(ev.Kind), Text: ev.Text, Tool: ev.Tool, CallID: ev.CallID, Input: ev.Input, Output: ev.Output,
+			ContextUsed: ev.ContextUsed, ContextSize: ev.ContextSize, CostUSD: ev.CostUSD, Currency: ev.Currency}
 		broadcast := d.persistEvent(ctx, p.RunID, pev)
 		// persistEvent returns a zero event when the update was an
 		// aggregated tool-accumulation chunk (already broadcast on its first
