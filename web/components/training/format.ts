@@ -216,8 +216,8 @@ export const NODE_KIND_META: Record<
     bar: "bg-blue-400",
   },
   condition: {
-    label: "条件",
-    desc: "结构化条件分支；启动时求值剪枝",
+    label: "静态分支",
+    desc: "激活期按 goal 元数据求值剪枝；看不到运行产出",
     badge: "border-teal-500/30 bg-teal-500/10 text-teal-300",
     ring: "border-teal-500/40",
     bar: "bg-teal-400",

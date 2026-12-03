@@ -54,7 +54,7 @@ type SpecNode struct {
 	Router    *SpecRouter `json:"router,omitempty"` // Phase B
 	Gate      *SpecGate   `json:"gate,omitempty"`   // Phase B
 	Spawn     *SpecSpawn  `json:"spawn,omitempty"`  // Phase B
-	End       *SpecEnd    `json:"end,omitempty"`
+
 }
 
 type SpecTask struct {
@@ -69,7 +69,10 @@ type SpecVerify struct {
 }
 
 type SpecCond struct {
-	Expr  string     `json:"expr"` // restricted-operator expression over goal fields
+	// Cases are the only branch authority. The old "expr" field was validated
+	// but never evaluated (compile only reads cases[].test); it is gone from
+	// the schema. Historical content that still carries "expr" parses fine —
+	// encoding/json ignores the unknown key.
 	Cases []SpecCase `json:"cases"`
 	Else  string     `json:"else,omitempty"` // default "else"
 }
@@ -137,13 +140,10 @@ type SpecSpawn struct { // Phase B
 	MaxChildren int    `json:"max_children,omitempty"`
 }
 
-type SpecEnd struct {
-	Outcome string `json:"outcome,omitempty"` // success|failure
-}
-
-// SpecEdge encodes a branch choice on its source_handle port (proposal §4.3):
-// task ports done|failed, condition ports cases[].id|else, router ports
-// classes[].id|fallback, gate ports actions[].id|timeout.
+// SpecEdge encodes a dependency on its source_handle port (proposal §4.3).
+// task/spawn expose a single port, done, and several edges on it are a
+// broadcast fan-out; condition ports cases[].id|else, router ports
+// classes[].id|fallback, gate ports actions[].id|timeout are real branches.
 type SpecEdge struct {
 	Source       string `json:"source"`
 	SourceHandle string `json:"source_handle,omitempty"`
@@ -229,15 +229,19 @@ var goalTemplateFields = map[string]bool{
 // (V1–V6) alone; the phase set restriction is retired.
 
 // declaredPorts returns the outbound port ids a node type declares (V1/V3).
-// task: done|failed (implicit; failed is optional — a leaf task may only
-// carry done); condition: cases[].id + else; router: classes[].id + fallback;
+// task and spawn declare a SINGLE output port, done: their out-edges are
+// broadcast dependencies (all released when the work item is verified), not
+// branches. Only condition/router/gate are decision nodes whose chosen port
+// prunes the branch — a task has no "failed" port because failure is the
+// node's lifecycle (rework / escalate / cascade), not a graph event.
+// condition: cases[].id + else; router: classes[].id + fallback;
 // gate: actions[].id, plus "timeout" only when a timeout action is declared
 // (an explicit action is the port the sweeper reuses; with no action the
 // deadline PARKS the gate and there is no timeout edge to route).
 func (n *SpecNode) declaredPorts() []string {
 	switch n.Type {
 	case "task":
-		return []string{"done", "failed"}
+		return []string{"done"}
 	case "condition":
 		ports := make([]string, 0, len(n.Condition.Cases)+1)
 		for _, c := range n.Condition.Cases {
@@ -260,7 +264,7 @@ func (n *SpecNode) declaredPorts() []string {
 		}
 		return ports
 	case "spawn":
-		return []string{"done", "failed"}
+		return []string{"done"}
 	case "end":
 		return nil
 	}
@@ -274,9 +278,9 @@ func (n *SpecNode) elsePort() string {
 	return "else"
 }
 
-// mandatoryPorts are the ports every declared edge MUST exist for (V3): an
-// edge case covers the graph's liveness. task.failed and router.timeout are
-// optional (a task may be trusted to always succeed; a router has fallback).
+// mandatoryPorts are the ports that MUST have at least one outbound edge
+// (V3), so a graph cannot declare a path it never wires. A port may fan out
+// to several targets: every edge on a chosen port is a live dependency.
 func (n *SpecNode) mandatoryPorts() []string {
 	switch n.Type {
 	case "task":
@@ -385,9 +389,6 @@ func ValidateSpec(g *SpecGraph) []string {
 					add("node %q: duplicate case id %q", n.ID, c.ID)
 				}
 				seen[c.ID] = true
-			}
-			if _, err := ParseCondTest(n.Condition.Expr); err != nil {
-				add("node %q: condition.expr: %v", n.ID, err)
 			}
 			for _, c := range n.Condition.Cases {
 				if _, err := ParseCondTest(c.Test); err != nil {
@@ -499,9 +500,8 @@ func ValidateSpec(g *SpecGraph) []string {
 				}
 			}
 		case "end":
-			if n.End != nil && n.End.Outcome != "" && n.End.Outcome != "success" && n.End.Outcome != "failure" {
-				add("node %q: end.outcome must be success|failure", n.ID)
-			}
+			// An end node is a completion marker; success/failure is decided
+			// by goal arbitration and gate decisions, never by a label here.
 			hasEnd = true
 		}
 	}
@@ -510,8 +510,11 @@ func ValidateSpec(g *SpecGraph) []string {
 	}
 
 	// V1 (edges): referenced nodes exist, handles are declared ports,
-	// no duplicate edges, end nodes have no outgoing edges.
-	edgeSeen := map[string]bool{}
+	// no duplicate edges, end nodes have no outgoing edges. A handle may
+	// carry SEVERAL edges (broadcast fan-out); only an exact duplicate
+	// (same source, handle and target) is rejected.
+	edgeSeen := map[string]bool{} // source\x00handle\x00target -> exact edge seen
+	portSeen := map[string]bool{} // source\x00handle -> at least one edge
 	for _, e := range g.Edges {
 		src, sok := byID[e.Source]
 		_, tok := byID[e.Target]
@@ -541,11 +544,12 @@ func ValidateSpec(g *SpecGraph) []string {
 		if !declared {
 			add("edge %s→%s: %q is not a declared port of %s (%s)", e.Source, e.Target, e.SourceHandle, e.Source, strings.Join(src.declaredPorts(), "|"))
 		}
-		key := e.Source + "\x00" + e.SourceHandle
+		key := e.Source + "\x00" + e.SourceHandle + "\x00" + e.Target
 		if edgeSeen[key] {
-			add("edge %s→%s: duplicate outbound branch for port %q", e.Source, e.Target, e.SourceHandle)
+			add("edge %s→%s: duplicate edge for port %q", e.Source, e.Target, e.SourceHandle)
 		}
 		edgeSeen[key] = true
+		portSeen[e.Source+"\x00"+e.SourceHandle] = true
 	}
 
 	// V3: every mandatory port has an outbound edge.
@@ -555,7 +559,7 @@ func ValidateSpec(g *SpecGraph) []string {
 			continue
 		}
 		for _, p := range n.mandatoryPorts() {
-			if !edgeSeen[n.ID+"\x00"+p] {
+			if !portSeen[n.ID+"\x00"+p] {
 				add("node %q: mandatory port %q has no outbound edge", n.ID, p)
 			}
 		}
@@ -4275,7 +4279,7 @@ func (s *BlueprintService) DraftFromGoalExecution(ctx context.Context, goalID, d
 	for _, e := range g.Edges {
 		outDeg[e.Source]++
 	}
-	g.Nodes = append(g.Nodes, SpecNode{ID: "end_ok", Type: "end", Title: "完成", End: &SpecEnd{Outcome: "success"}})
+	g.Nodes = append(g.Nodes, SpecNode{ID: "end_ok", Type: "end", Title: "完成"})
 	for _, r := range sgs {
 		if outDeg[idx[r.ID]] == 0 {
 			g.Edges = append(g.Edges, SpecEdge{Source: idx[r.ID], SourceHandle: "done", Target: "end_ok"})

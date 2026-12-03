@@ -25,7 +25,7 @@ func mustSpec(t *testing.T, content string) *SpecGraph {
 func TestValidateAgainstAcceptance(t *testing.T) {
 	plain := mustSpec(t, `{"name":"p","nodes":[
 		{"id":"n1","type":"task","title":"a","task":{"assignee":"agent:x","brief":"b"}},
-		{"id":"n9","type":"end","title":"f","end":{"outcome":"success"}}],
+		{"id":"n9","type":"end","title":"f"}],
 		"edges":[{"source":"n1","source_handle":"done","target":"n9"}]}`)
 	gated := mustSpec(t, gateJSON("x"))
 

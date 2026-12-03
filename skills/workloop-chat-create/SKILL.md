@@ -103,7 +103,9 @@ description: 在对话里创建任务、小队、智能体、项目、定时任�
 1. **流程名**：这套流程叫什么（会出现在工作流列表）。
 2. **步骤与串行方式**：分几步、顺序如何；是全串行，还是某步之后要分支（condition/router）或人工闸门（gate）。
 3. **每步谁做**：哪个 agent 或整支小队；成员名字要先 `workloop agent list` 查真实值，或用 `--agent` 占位。
-4. **收尾条件**：什么情况下算成功结束，要不要额外一个失败出口。
+4. **收尾条件**：什么情况下算成功结束。失败不需要画失败出口——task 只有 `done` 一个出口；要不要分流只交给 condition（激活期元数据）/ router（分类）/ gate（人工决策）。
+
+分支只建三种决策节点：**condition**（激活期按 goal 元数据选）、**router**（运行期按上游产出分类）、**gate**（人拍板）。task 的多条 `done` 出边是广播依赖，不是分支；不要用“成功/失败出口”表达分流，失败由返工 / 升级 / 级联处理。三种节点的 JSON 写法和汇合禁忌见 [references/blueprint.md](references/blueprint.md) 的「分支怎么建」。
 
 拿到答案后，先用两三行画出流程（`t1 调研 → t2 方案 → 完成` 这种），问「就按这个流程建吗？」；确认后再写 spec JSON 并 `workloop create blueprint --squad "<小队>"`（工作流必须挂在某个小队名下，`--squad` 可传小队名或 id；刚建好的那支就是默认归属，说清楚即可）。字段格式、校验规则和最小串行示例见 [references/blueprint.md](references/blueprint.md)。
 

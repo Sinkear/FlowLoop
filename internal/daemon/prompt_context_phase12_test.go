@@ -100,7 +100,7 @@ func TestOwnerRunHumanReplyWakeIsNotConsult(t *testing.T) {
 		&service.ClaimedRow{RunID: "r-c", GoalID: goalID, AgentID: agentID, Attempt: 1},
 		promptInputs{
 			runRole: "consult", goalTitle: "g",
-			consultRun: true,
+			consultRun:       true,
 			triggerCommentID: replyID, triggerAuthor: "human",
 			triggerAuthorName: "某agent", triggerCommentContent: "看看",
 		})
@@ -172,7 +172,7 @@ func TestOwnerReplyWakeupCarriesPreviousAsk(t *testing.T) {
 // TestOwnerReplyWakeupNoParentIsBare: a human-triggered owner wake whose
 // trigger comment has NO agent parent (a top-level human comment, not a
 // reply) must NOT inject an empty "previous comment" block — the owner has
-// no prior words being replied to. Guards the SQL's parent_id != '' clause
+// no prior words being replied to. Guards the SQL's parent_id != ” clause
 // against a false-positive injection.
 func TestOwnerReplyWakeupNoParentIsBare(t *testing.T) {
 	d, st, goalID, agentID := seedCtx(t)

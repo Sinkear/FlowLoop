@@ -1,7 +1,7 @@
 # 「自动升级流水线 v2」蓝本四任务执行记录与问题诊断
 
 > 生成时间：2026-11-21
-> 数据来源：flowloop-rpa 沙箱数据库 `/root/job-envs/sandboxes/flowloop-rpa-1795138507/.flowloop/flowloop.db`（goal / run / comment / gate_decision / activity_log / training_session / rsi_* / blueprint_* 表）、daemon 日志（`daemon.log`，时区 +08:00）、daemon HTTP API（`127.0.0.1:17091`）。
+> 数据来源：workloop-rpa 沙箱数据库 `/root/job-envs/sandboxes/workloop-rpa-1795138507/.workloop/workloop.db`（goal / run / comment / gate_decision / activity_log / training_session / rsi_* / blueprint_* 表）、daemon 日志（`daemon.log`，时区 +08:00）、daemon HTTP API（`127.0.0.1:17091`）。
 > 说明：数据库时间戳为 UTC，本文除特别标注外统一换算为本地时间（UTC+8）。
 
 ---
@@ -19,7 +19,7 @@
 
 | 节点 | 类型 | 承接者 | 职责 |
 |---|---|---|---|
-| t1 Checker·查新分级 | task | Checker (`f75f223f…`) | 扫描作业环境 release 源，产出 plans/batch-plan.json + 账本 upgrade-ledger.jsonl；分级：minor/低风险→auto，major_bump/高风险/批量>5→needs_approval；保护名单（flowloop-rpa/job-env-manager/openviking/devbridge）→protected_skip；窗口外只出计划不动手 |
+| t1 Checker·查新分级 | task | Checker (`f75f223f…`) | 扫描作业环境 release 源，产出 plans/batch-plan.json + 账本 upgrade-ledger.jsonl；分级：minor/低风险→auto，major_bump/高风险/批量>5→needs_approval；保护名单（workloop-rpa/job-env-manager/openviking/devbridge）→protected_skip；窗口外只出计划不动手 |
 | g1 分级卡点·major/高风险 | gate | human:owner | needs_approval 泳道逐条确认；拒绝=本批仅保留报告；超时 24h 自动 rejected |
 | t2 Upgrader·升级+验收 | task | Upgrader (`cbc2615f…`) | 按账本逐 env 泳道执行升级（snapshot→stop→install→clean→configure→deploy→accept），特权操作一律向 AI SHELL 发结构化工单；修复循环≤2轮 |
 | t3 Verifier·独立验证 | task | Verifier (`c6f15196…`) | 逐 env 跑 test_job_env.py（16条 base+差异件），报告落 reports/ 并追加账本；PASS→dispatch Packager；FAIL→回退 Upgrader（≤2轮）；禁止 review-only 替代脚本执行 |
@@ -179,7 +179,7 @@ train 模式 goal 到达终态（人工批准 → deliver 完成）→ `OnGoalTe
 3. ❌ 整个 daemon.log（11-16 起，覆盖全部 4 次分析完成时刻）**没有任何一条 `[rsi]` 前缀日志**——而二进制中明确存在翻译器成功/失败/跳过的日志模板：`[rsi] auto-proposal drafted for goal %s`、`[rsi] auto-proposal for goal %s: %v`（错误）、`[rsi] auto-proposal cap check failed`、`[rsi] auto-proposal draft rejected by validator`、`translator proposal skipped (rsi.max_auto_rounds)`。一条都没出现，说明翻译步骤**没有执行到产生日志的那一行**。
 4. ⚠️ `rsi.max_auto_rounds` 未在 app_settings 配置（走默认值）；其上限计数 SQL（统计 rsi-translator 名下 pending/approved 提案数）当前结果为 0，若机制正常不应封顶。
 5. ⚠️ 二进制中存在专门的 nil 检查日志字符串 **`rsi: blueprint service not wired`**，以及 HTTP 层 `blueprint service not configured`——部署版明确考虑过「RSI 服务未接线蓝图服务」这一失败态。
-6. ⚠️ **源码与二进制不一致**：工作区源码 `/root/workspace/flowloop-src` 完全没有 blueprint 模块（grep 无任何 blueprint 代码）；运行中的 daemon 二进制 panic 栈显示构建自 `/tmp/flowloop-featnew`（该目录已不存在）。即**当前无法从源码核对翻译器调用链的确切断点**。
+6. ⚠️ **源码与二进制不一致**：工作区源码 `/root/workspace/workloop-src` 完全没有 blueprint 模块（grep 无任何 blueprint 代码）；运行中的 daemon 二进制 panic 栈显示构建自 `/tmp/workloop-featnew`（该目录已不存在）。即**当前无法从源码核对翻译器调用链的确切断点**。
 
 ### 3.3 结论（按可能性排序）
 
@@ -190,7 +190,7 @@ train 模式 goal 到达终态（人工批准 → deliver 完成）→ `OnGoalTe
 ### 3.4 验证与修复建议
 
 1. **验证手段（低成本）**：把 daemon 日志级别调到 DEBUG 重启，然后对任一已 ready 会话调 `POST /rsi/sessions/{id}/retry` 重放分析，观察是否出现 `[rsi] auto-proposal` / `translator proposal skipped` / `blueprint service not wired` 任一日志——出现哪条即可定位候选 A/B/C。
-2. **找回 featnew 源码**（GitCode 仓库，二进制 module 路径 `github.com/Sinkear/flowloop`），核对 `OnGoalTerminal → translator` 调用链与 daemon 装配代码（`rsi.go` / `blueprint.go` / handler 装配处），确认 BlueprintService 是否传参。
+2. **找回 featnew 源码**（GitCode 仓库，二进制 module 路径 `github.com/Sinkear/workloop`），核对 `OnGoalTerminal → translator` 调用链与 daemon 装配代码（`rsi.go` / `blueprint.go` / handler 装配处），确认 BlueprintService 是否传参。
 3. 无论根因是哪个，都建议给翻译器补一条**每次分析完成后的 INFO 级 trace**（起草了/跳过了/原因），否则这类「静默断链」下次还要靠翻数据库才能发现。
 
 ---
@@ -281,8 +281,8 @@ openclaw 在 20:35 Packager 打包完成后触发的是蓝本 g1 类的**中途�
 | Upgrader | cbc2615fed06deaade6078edcb2c4d80 |
 | Verifier | c6f15196103bbc32b696d9406a554ebc |
 | Packager | 2b1998cf3d023b744b52f98398046e55 |
-| 执行机器 | 4f7b861d-0c7d-4718-a68c-307b79be6e77（flowloop-host） |
-| daemon（RPA 沙箱内） | 127.0.0.1:17091，DB /workspace/.flowloop/flowloop.db |
+| 执行机器 | 4f7b861d-0c7d-4718-a68c-307b79be6e77（workloop-host） |
+| daemon（RPA 沙箱内） | 127.0.0.1:17091，DB /workspace/.workloop/workloop.db |
 
 ### B. 训练会话与轮次
 
@@ -295,14 +295,14 @@ openclaw 在 20:35 Packager 打包完成后触发的是蓝本 g1 类的**中途�
 
 ### C. 本次运维操作记录
 
-- 11-21 09:56:20 经用户确认后 kill flowloop-daemon（旧 pid 12382）；沙箱看门狗 09:56:22 拉起新 daemon（pid 21302）。
+- 11-21 09:56:20 经用户确认后 kill workloop-daemon（旧 pid 12382）；沙箱看门狗 09:56:22 拉起新 daemon（pid 21302）。
 - `recoverPendingDelivers` 自愈：`replaying pending deliver for ceb804a0…` → `deliver: 无仓库交付——产物在项目目录，按汇报验收` → `goal_delivered` 事件正常发出，goal 状态 review → **done**。
 - 修复后核验：该时刻无 queued/running run 被影响；opencode 任务的训练分析（round 4）也在该时刻正常密封，未因重启丢失。
 
 ### D. 取证命令备忘（复现本文数据）
 
 ```bash
-DB=/root/job-envs/sandboxes/flowloop-rpa-1795138507/.flowloop/flowloop.db
+DB=/root/job-envs/sandboxes/workloop-rpa-1795138507/.workloop/workloop.db
 # 任务轨迹
 sqlite3 $DB "SELECT r.role, a.name, r.status, r.started_at, r.finished_at FROM run r JOIN agent a ON a.id=r.agent_id WHERE r.goal_id='<goal_id>' ORDER BY r.created_at;"
 # 人工决策与等待时长
@@ -313,5 +313,5 @@ sqlite3 $DB "SELECT round_no, summary, delta_json FROM rsi_round ORDER BY round_
 # 蓝本与提案
 curl -s http://127.0.0.1:17091/blueprints/0fef5c50e1a0f058249870761e324785/proposals
 grep -E "MarkDelivered|REJECTED|recoverPendingDelivers|auto-proposal|not wired" \
-  /root/job-envs/sandboxes/flowloop-rpa-1795138507/.flowloop/daemon.log
+  /root/job-envs/sandboxes/workloop-rpa-1795138507/.workloop/daemon.log
 ```

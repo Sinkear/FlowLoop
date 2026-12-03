@@ -77,7 +77,7 @@ func TestBlueprintHTTPRoutes(t *testing.T) {
 	  "description": "http smoke",
 	  "nodes": [
 	    {"id": "n1", "type": "task", "title": "first", "task": {"assignee": "agent:` + agentID + `", "brief": "do first"}},
-	    {"id": "n9", "type": "end", "title": "done", "end": {"outcome": "success"}}
+	    {"id": "n9", "type": "end", "title": "done"}
 	  ],
 	  "edges": [
 	    {"source": "n1", "source_handle": "done", "target": "n9"}

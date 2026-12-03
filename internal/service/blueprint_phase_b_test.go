@@ -62,7 +62,7 @@ const capJSONTemplate = `{
   "nodes": [
     {"id": "n1", "type": "task", "title": "do the thing",
      "task": {"assignee": "capability:implementer", "brief": "do it"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n1", "source_handle": "done", "target": "n9"}
@@ -207,7 +207,7 @@ const spawnJSONTemplate = `{
      "spawn": {"assignee": "agent:PLANNER", "brief": "把 {{goal.title}} 拆成子项", "max_children": 3}},
     {"id": "n_after", "type": "task", "title": "整合收尾",
      "task": {"assignee": "agent:PLANNER", "brief": "整合全部子项结果"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n_plan", "source_handle": "done", "target": "n_after"},

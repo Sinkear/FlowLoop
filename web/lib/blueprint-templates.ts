@@ -28,7 +28,7 @@ const SERIAL = `{
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "围绕目标「{{goal.title}}」做调研，输出结论和关键事实"}},
     {"id": "t2", "type": "task", "title": "第二步·方案",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "基于上游结论：{{node.t1.output}}\\n写出可执行的方案"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t2"},
@@ -46,7 +46,7 @@ const PARALLEL = `{
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "围绕目标「{{goal.title}}」完成路线B的工作（与路线A互不依赖）"}},
     {"id": "t3", "type": "task", "title": "汇合·整合",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "整合两路产出：\\n路线A：{{node.t1.output}}\\n路线B：{{node.t2.output}}"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t3"},
@@ -59,13 +59,13 @@ const CONDITIONAL = `{
   "name": "按类别分流",
   "description": "激活时按任务类别走不同路径：hitl 走人工路径，其余走自动路径——条件只求值一次",
   "nodes": [
-    {"id": "c1", "type": "condition", "title": "类别判断",
-     "condition": {"expr": "goal.category == \\"hitl\\"", "cases": [{"id": "human", "test": "goal.category == \\"hitl\\""}], "else": "auto"}},
+    {"id": "c1", "type": "condition", "title": "类别判断（激活期）",
+     "condition": {"cases": [{"id": "human", "test": "goal.category == \\"hitl\\""}], "else": "auto"}},
     {"id": "t_human", "type": "task", "title": "人工路径",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "此任务类别需要人工检查点：{{goal.title}}"}},
     {"id": "t_auto", "type": "task", "title": "自动路径",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "直接执行：{{goal.title}}"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "c1", "source_handle": "human", "target": "t_human"},
@@ -83,7 +83,7 @@ const SPAWN = `{
      "spawn": {"assignee": "agent:__AGENT_ID__", "brief": "把目标「{{goal.title}}」拆成可并行的子项，每个子项给出标题和简报", "max_children": 4}},
     {"id": "n_after", "type": "task", "title": "整合收尾",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "全部子项完成后：整合各子项产出，给出目标「{{goal.title}}」的最终结论"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "n_plan", "source_handle": "done", "target": "n_after"},
@@ -97,7 +97,7 @@ const CAPABILITY = `{
   "nodes": [
     {"id": "n1", "type": "task", "title": "执行工作",
      "task": {"assignee": "capability:implementer", "brief": "围绕目标「{{goal.title}}」完成本角色职责内的工作"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "n1", "source_handle": "done", "target": "end_ok"}
@@ -119,7 +119,7 @@ const ROUTER = `{
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "直接动手完成：{{goal.title}}\\n（分析结论：{{node.n_analyze.output}}）"}},
     {"id": "t_thorough", "type": "task", "title": "周全执行",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "先写方案再执行：{{goal.title}}\\n（分析结论：{{node.n_analyze.output}}）"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "n_analyze", "source_handle": "done", "target": "n_route"},
@@ -145,8 +145,8 @@ const GATE = `{
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "方案已获人工放行，按方案执行：{{goal.title}}"}},
     {"id": "t_rework", "type": "task", "title": "返工修改",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "方案被驳回，按驳回意见返工：{{goal.title}}"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}},
-    {"id": "end_no", "type": "end", "title": "返工完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"},
+    {"id": "end_no", "type": "end", "title": "返工完成"}
   ],
   "edges": [
     {"source": "n_proposal", "source_handle": "done", "target": "n_gate"},
@@ -178,7 +178,7 @@ export const BLUEPRINT_TEMPLATES: BlueprintTemplate[] = [
   {
     key: "conditional",
     title: "条件分支",
-    desc: "按任务类别在激活时选路径：hitl 走人工，其余走自动。",
+    desc: "激活期按任务元数据选路径（只看 goal 字段，看不到运行结果）：hitl 走人工，其余走自动。",
     name: "按类别分流",
     description: "激活时按任务类别走不同路径：hitl 走人工路径，其余走自动路径——条件只求值一次",
     content: CONDITIONAL,

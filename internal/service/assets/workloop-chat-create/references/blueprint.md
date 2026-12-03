@@ -24,12 +24,12 @@
 
 | type | 必填 body | 声明端口（source_handle） |
 |---|---|---|
-| task | `task.assignee`、`task.brief`；`verify.mode=agent` 时还要 `verify.verifier` | `done`；可选 `failed` |
-| condition | `condition.expr`、`condition.cases[]`（≥1，每项 `id`+`test`） | 每个 `cases[].id` + `else` |
-| router | `router.classes[]`（≥2，每项 `id`+`title`）、`router.fallback` | 每个 `classes[].id` + `fallback` |
-| gate | `gate.prompt`、`gate.actions[]`（≥1，每项 `id`+`label`）、`gate.timeout{after,action}` | 每个 `actions[].id` + `timeout` |
-| spawn | `spawn.assignee`、`spawn.brief`；`child_type` 只能 `task`；`max_children` 1–8 | 无强制；`done`/`failed` 可选 |
-| end | `end.outcome` 只能 `success`/`failure`（可空，默认 success） | 无 |
+| task | `task.assignee`、`task.brief`；`verify.mode=agent` 时还要 `verify.verifier` | `done`（唯一出口；同端口多条出边＝广播依赖） |
+| condition | `condition.cases[]`（≥1，每项 `id`+`test`；激活期按 goal 元数据求值） | 每个 `cases[].id` + `else` |
+| router | `router.classes[]`（≥2，每项 `id`+`title`）、`router.fallback` | 每个 `classes[].id`（fallback 是其中一个 class，不另开端口） |
+| gate | `gate.prompt`、`gate.actions[]`（≥1，每项 `id`+`label`）；`gate.timeout` 可选（`after` 必填；`action` 可选） | 每个 `actions[].id`；写了 `timeout.action` 才需要 `timeout` |
+| spawn | `spawn.assignee`、`spawn.brief`；`child_type` 只能 `task`；`max_children` 1–8 | `done`（同端口可扇出；无强制出边） |
+| end | 无（完成标记；成功/失败由 goal 仲裁与 gate 决策决定） | 无 |
 
 condition 表达式是受限语法，不接脚本：
 
@@ -38,11 +38,67 @@ goal.<field> == | != | contains | starts_with | ends_with "<literal>"
 goal.<field> exists | empty
 ```
 
+### 分支怎么建：只有三种决策节点
+
+先说结论：**task / spawn 不是分支点**。它们的唯一出口 `done` 是广播依赖——接几条边，下游就全部在源 verified 后释放。要“二选一 / 多选一”，必须显式插一个决策节点：`condition`、`router`、`gate`。
+
+| 节点 | 何时选 | 依据 | 成本 | 谁决定 |
+|---|---|---|---|---|
+| condition | 任务开始前就能判断 | goal 的元数据字段 | 0 | 代码（激活期） |
+| router | 要看上游产出才能判断 | 上游输出的分类结果 | 1 次分类 run | agent |
+| gate | 需要人拍板 / 等审批 | 决策卡 | 等人 | 人 |
+
+**condition（静态分支）**
+
+```json
+{"id": "c1", "type": "condition", "title": "有无来源",
+ "condition": {"cases": [{"id": "with_ref", "test": "goal.source_ref exists"}]}}
+```
+
+- `cases[]` 按顺序求值，第一条命中即止；都不命中走 `else`（端口名固定为 `else`，可用 `condition.else` 改）。
+- 只能读 goal 的 9 个字段（`id/title/description/source_ref/category/domain_id/connection_id/execution_mode/created_by_type`），**看不到任何运行产出**；要读产出用 router 或 gate。
+- 激活期就剪枝，不产生 run、不花钱。
+- V3：每个 case + `else` 都必须有出边。
+
+**router（运行期分类）**
+
+```json
+{"id": "r1", "type": "router", "title": "按改动面分类",
+ "router": {"classes": [
+   {"id": "local_fix", "title": "小改", "description": "diff <200 行且不跨模块"},
+   {"id": "spec_first", "title": "大改", "description": "接口变更或跨模块"}],
+  "fallback": "spec_first"}}
+```
+
+- 编译成**一次分类 run**（由 goal owner 执行），agent 只输出 `{"class":"<id>"}`，且必须是已声明 class；解析失败 / 越界走 `fallback`。
+- 至少 2 个 class；`fallback` 必须是某个 class id（不是 `fallback` 这个字面量）。
+- **没有独立的 `fallback` 端口**：fallback 指回哪个 class，就复用那个 class 的端口；每个 class 的边只接一次。
+- 选中的 class 分支释放，其余分支连同后代一起剪除。
+- V3：每个 class 都必须有出边（fallback 不额外开端口）。
+
+**gate（人工门）**
+
+```json
+{"id": "g1", "type": "gate", "title": "上线前把关",
+ "gate": {"prompt": "复核 {{node.t1.output}} 是否可以上线",
+   "actions": [{"id": "approve", "label": "通过"}, {"id": "reject", "label": "打回"}],
+   "timeout": {"after": "24h", "action": "reject"}}}
+```
+
+- 编译成持有者 sub_goal 但**永不入队执行**；人拍板，或超时后由 sweeper 按声明动作处理。
+- `actions[]` ≥1；`timeout` **可选**（不写 = 一直等）。写 `timeout` 时 `after` 必填且能被 `time.ParseDuration` 解析（`24h`、`30m`，不能写 `1d`）。
+- `timeout.action` 可选：不写表示到点只提醒、不替人决策；写了必须是已声明 action，且 `timeout` 端口要指向与它**相同**的目标。
+- `gate.auto` 可选：单条上游产出测试命中时，平台自动按指定 action 放行；不常用，先不要主动加。
+
+**分支不要汇合到同一个 task**
+
+两个分支的边指向同一个下游 task，会让它同时依赖两边；未选中的分支被剪除后，这个依赖永远等不到 `verified`，下游会被级联取消。当前图不支持跨分支 join。让每个分支在自己的链上走到各自的 `end`；需要“收口”就在分支内各自完成。
+
 ### 边
 
 - `source` / `target` 必须指向存在的节点；`end` 不能有出边。
-- `source_handle` 必填，且必须是源节点声明的端口：task 的 `done`/`failed`，condition 的 case id 或 `else`，router 的 class id 或 `fallback`，gate 的 action id 或 `timeout`。
-- 同一个 `source + source_handle` 只能有一条出边。
+- `source_handle` 必填，且必须是源节点声明的端口：task / spawn 的 `done`，condition 的 case id 或 `else`，router 的 class id（fallback 复用其指回 class 的端口），gate 的 action id 或 `timeout`。
+- 同一个 `source + source_handle` 可以有多条出边（广播）：源节点 verified 后，这些目标全部释放。只有完全重复的边（同 source、handle、target）才拒绝。失败不要画成边，由返工 / 升级 / 级联处理。
 - 每个强制端口都必须有出边。
 
 ## V1–V5 校验易错点
@@ -66,8 +122,8 @@ goal.<field> exists | empty
 - 强制端口缺出边直接报错；port id 也走节点 id 正则。
 - `source_handle` 写了未声明的端口会报错。
 - router 少于 2 个 class 不算决策，直接报错；`fallback` 必须是已声明的 class id。
-- gate 缺 `actions` 或缺 `timeout` 直接报错；`timeout.after` 要能被 Go `time.ParseDuration` 解析，写 `24h`、`30m`，不要写 `1d`。
-- gate 的 `timeout` 边必须和 `timeout.action` 落到同一个目标节点，不一致会报 diverges。
+- gate 缺 `actions` 报错；`timeout` 可选，但写了的 `timeout.after` 要能被 Go `time.ParseDuration` 解析，写 `24h`、`30m`，不要写 `1d`。
+- 写了 `timeout.action` 时，`timeout` 边必须和它落到同一个目标节点，不一致会报 diverges。
 
 **V4 指派可解析**
 
@@ -94,7 +150,7 @@ goal.<field> exists | empty
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "围绕目标「{{goal.title}}」做调研，输出结论和关键事实"}},
     {"id": "t2", "type": "task", "title": "第二步·方案",
      "task": {"assignee": "agent:__AGENT_ID__", "brief": "基于上游结论：{{node.t1.output}}\n写出可执行的方案"}},
-    {"id": "end_ok", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "完成"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t2"},

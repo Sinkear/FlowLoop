@@ -32,8 +32,8 @@ func routerJSON(workerID string) string {
      "task": {"assignee": "agent:WORKER", "brief": "apply the quick fix"}},
     {"id": "n_long", "type": "task", "title": "long fix",
      "task": {"assignee": "agent:WORKER", "brief": "spec then fix"}},
-    {"id": "n_end_q", "type": "end", "title": "fin-q", "end": {"outcome": "success"}},
-    {"id": "n_end_l", "type": "end", "title": "fin-l", "end": {"outcome": "success"}}
+    {"id": "n_end_q", "type": "end", "title": "fin-q"},
+    {"id": "n_end_l", "type": "end", "title": "fin-l"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_route"},
@@ -65,8 +65,8 @@ func gateJSON(workerID string) string {
      "task": {"assignee": "agent:WORKER", "brief": "ship the approved work"}},
     {"id": "n_no", "type": "task", "title": "rework",
      "task": {"assignee": "agent:WORKER", "brief": "rework per rejection"}},
-    {"id": "n_end_ok", "type": "end", "title": "fin-ok", "end": {"outcome": "success"}},
-    {"id": "n_end_no", "type": "end", "title": "fin-no", "end": {"outcome": "failure"}}
+    {"id": "n_end_ok", "type": "end", "title": "fin-ok"},
+    {"id": "n_end_no", "type": "end", "title": "fin-no"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_gate"},

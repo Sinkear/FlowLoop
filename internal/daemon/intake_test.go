@@ -1419,7 +1419,7 @@ func TestIntakeDeleteDomainBatch(t *testing.T) {
 // task that fans into a success end.
 const blueprintGraphJSON = `{"name":"串行","description":"调研后收尾","nodes":[
  {"id":"t1","type":"task","title":"调研","task":{"assignee":"agent:a1","brief":"围绕目标做调研"}},
- {"id":"end_ok","type":"end","title":"完成","end":{"outcome":"success"}}],
+ {"id":"end_ok","type":"end","title":"完成"}],
  "edges":[{"source":"t1","source_handle":"done","target":"end_ok"}]}`
 
 // TestIntakeCreateBlueprint: the same ask-once contract as the other create
