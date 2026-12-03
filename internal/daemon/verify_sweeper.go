@@ -16,23 +16,6 @@ import (
 // it re-dispatches once or parks the goal for a human.
 const verifySweepInterval = 2 * time.Minute
 
-// runVerifySweeper keeps the verify-integrity sweeper on a 2-minute cadence
-// until ctx is cancelled. The startup pass is run synchronously by Run right
-// after ReconcileAllActive (so a restart heals stuck verifying sub-goals
-// before dispatch resumes); this loop covers the live window.
-func (d *Daemon) runVerifySweeper(ctx context.Context) {
-	tick := time.NewTicker(verifySweepInterval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			d.sweepVerifyingSubGoals(ctx)
-		}
-	}
-}
-
 // sweepVerifyingSubGoals runs ONE verify-integrity pass: heal every
 // verifying sub-goal whose latest verify run is terminal without a verdict
 // (same policy as ReconcileVerifyRun — one re-dispatch, then park), and

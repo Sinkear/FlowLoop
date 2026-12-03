@@ -15,22 +15,6 @@ import (
 // it never invents a decision the spec did not declare.
 const gateSweepInterval = time.Minute
 
-// runGateSweeper keeps the gate-timeout sweeper on a 1-minute cadence until
-// ctx is cancelled. The startup pass runs synchronously (a daemon restart
-// must not silently extend a gate's deadline past its timeout).
-func (d *Daemon) runGateSweeper(ctx context.Context) {
-	tick := time.NewTicker(gateSweepInterval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			d.sweepBlueprintGates(ctx)
-		}
-	}
-}
-
 // sweepBlueprintGates runs ONE gate-timeout pass. Errors are logged, never
 // fatal: a transient DB error must not take the daemon down, and the next
 // tick retries. ResolveBlueprintGate itself is transactional — a crash

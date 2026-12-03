@@ -262,6 +262,12 @@ func Open(path string) (*Store, error) {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_goal ON blueprint_node(goal_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_sub_goal ON blueprint_node(sub_goal_id)`,
+		// Sweep indexes (2026-12-03): the verify-integrity sweep and the
+		// gate-timeout sweep both filter on a state the ordinary goal/sub-goal
+		// indexes do not cover, so each pass was a full table SCAN. Partial
+		// indexes keep the write cost to the rows the sweeps actually read.
+		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_held_gate ON blueprint_node(node_type, state) WHERE node_type='gate' AND state='running'`,
+		`CREATE INDEX IF NOT EXISTS idx_sub_goal_verifying ON sub_goal(status) WHERE status='verifying'`,
 
 		// Phase B-2.1 (proposal §11.8): per-squad role vocabulary registry.
 		// Mirrors schema.sql for old DBs; zero rows = free-text roles kept

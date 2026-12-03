@@ -383,7 +383,7 @@ func (d *Daemon) IngestRunClaimed(ctx context.Context, mid string, p link.RunCla
 	d.machineLastEventMu.Lock()
 	d.machineLastEvent[p.RunID] = time.Now()
 	d.machineLastEventMu.Unlock()
-	go d.runMachineWatchdog(p.RunID, mid)
+	d.startMachineWatchdog(p.RunID, mid)
 	d.bus.Publish(ctx, events.Event{Topic: "run:claimed", Payload: map[string]any{
 		"run_id": p.RunID, "goal_id": goalID, "agent_id": agentID,
 		"attempt": attempt, "started_at": time.Now().UTC().Format(time.RFC3339Nano),
@@ -741,7 +741,46 @@ func (d *Daemon) lastRunActivity(ctx context.Context, runID string) runActivity 
 	return out
 }
 
-// runMachineWatchdog supervises a dispatched run. Two signals, two policies:
+// watchdogState is the slow-moving half of a remote run's supervision. The
+// clock itself lives in the deadline scheduler's heap (one deadline per
+// running remote run), NOT in a goroutine and ticker per run — at N parallel
+// remote runs the old shape meant N timers waking every 60s.
+type watchdogState struct {
+	machineID       string
+	start           time.Time
+	cancelSent      time.Time
+	idleNotified    bool
+	sessionNotified bool
+}
+
+// startMachineWatchdog registers a claimed remote run and arms its first
+// supervision deadline. Called from IngestRunClaimed (execution really began
+// only at the ack). A restart loses this in-memory state, but the run rows
+// still say 'running' — RecoverStuckRunning decides their fate, which is the
+// same policy the watchdog would have applied.
+func (d *Daemon) startMachineWatchdog(runID, machineID string) {
+	d.watchdogMu.Lock()
+	if d.watchdogs == nil {
+		// Tests and partially wired daemons reach here without New.
+		d.watchdogs = make(map[string]*watchdogState)
+	}
+	if d.sched == nil {
+		d.sched = newDeadlineScheduler(d)
+	}
+	if _, ok := d.watchdogs[runID]; ok {
+		d.watchdogMu.Unlock()
+		return
+	}
+	d.watchdogs[runID] = &watchdogState{machineID: machineID, start: time.Now()}
+	d.watchdogMu.Unlock()
+	d.sched.set(deadlineWatchdog, runID, time.Now().Add(idleWindow/2))
+}
+
+// runWatchdogTick runs ONE supervision pass for a remote run and re-arms the
+// next one. The state is copied out under the lock (machineWatchdogTick does
+// DB I/O, which must not run under watchdogMu) and written back afterwards.
+//
+// Two signals, two policies:
 //
 //   - idle (no events for idleWindow): NOTIFY the human, do NOT cancel. The
 //     silence may be a model rate-limit backoff that will recover — cancelling
@@ -756,18 +795,34 @@ func (d *Daemon) lastRunActivity(ctx context.Context, runID string) runActivity 
 // the machine has not reported the terminal state within a grace period (dead
 // link, or an executor that ignores run.cancel) it stamps cancelled locally —
 // the run must never hang 'running' on an unresponsive machine.
-func (d *Daemon) runMachineWatchdog(runID, machineID string) {
-	tick := time.NewTicker(idleWindow / 2)
-	defer tick.Stop()
-	start := time.Now()
-	cancelSent := time.Time{}
-	idleNotified := false
-	sessionNotified := false
-	for {
-		<-tick.C
-		if d.machineWatchdogTick(runID, machineID, start, &cancelSent, &idleNotified, &sessionNotified) {
-			return
+func (d *Daemon) runWatchdogTick(_ context.Context, runID string) {
+	d.watchdogMu.Lock()
+	cur, ok := d.watchdogs[runID]
+	if !ok {
+		d.watchdogMu.Unlock()
+		return
+	}
+	st := *cur
+	d.watchdogMu.Unlock()
+
+	cancelSent := st.cancelSent
+	idleNotified := st.idleNotified
+	sessionNotified := st.sessionNotified
+	done := d.machineWatchdogTick(runID, st.machineID, st.start, &cancelSent, &idleNotified, &sessionNotified)
+
+	d.watchdogMu.Lock()
+	if cur, ok := d.watchdogs[runID]; ok {
+		if done {
+			delete(d.watchdogs, runID)
+		} else {
+			cur.cancelSent = cancelSent
+			cur.idleNotified = idleNotified
+			cur.sessionNotified = sessionNotified
 		}
+	}
+	d.watchdogMu.Unlock()
+	if !done {
+		d.sched.set(deadlineWatchdog, runID, time.Now().Add(idleWindow/2))
 	}
 }
 
