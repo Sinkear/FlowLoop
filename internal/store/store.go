@@ -1,7 +1,7 @@
 // Package store is the SQLite persistence layer.
 //
-// Single-file SQLite (WAL mode) at $FLOWLOOP_HOME/flowloop.db by default
-// (~/.flowloop/flowloop.db when FLOWLOOP_HOME is unset).
+// Single-file SQLite (WAL mode) at $WORKLOOP_HOME/workloop.db by default
+// (~/.workloop/workloop.db when WORKLOOP_HOME is unset).
 // Schema is applied on Open via schema.sql (CREATE TABLE IF NOT EXISTS) —
 // no migration tool for now.
 package store
@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/paths"
+	"github.com/Sinkear/workloop/internal/paths"
 	_ "modernc.org/sqlite"
 )
 
@@ -28,7 +28,7 @@ type Store struct {
 }
 
 // Open opens (creating if needed) the SQLite database at path and applies
-// the schema. If path is empty, defaults to $FLOWLOOP_HOME/flowloop.db.
+// the schema. If path is empty, defaults to $WORKLOOP_HOME/workloop.db.
 func Open(path string) (*Store, error) {
 	if path == "" {
 		path = paths.DB()
@@ -132,6 +132,16 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE goal ADD COLUMN content_capture TEXT NOT NULL DEFAULT 'redacted'`,
 		`ALTER TABLE goal ADD COLUMN budget_usd REAL NOT NULL DEFAULT 2`,
 		`ALTER TABLE goal ADD COLUMN sample_rate REAL NOT NULL DEFAULT 1`,
+		// Current Loop round direction (2026-12-04): where this round leans.
+		`ALTER TABLE goal ADD COLUMN iteration_focus TEXT NOT NULL DEFAULT ''`,
+		// Per-run usage capture (Loop 工作台 cost page): the ACP usage_update
+		// snapshot lands on the run row. Largest observed context wins (the
+		// fill grows within a session); cost is overwritten with the latest
+		// cumulative total, so the page reads the final spend.
+		`ALTER TABLE run ADD COLUMN context_used INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN context_size INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE run ADD COLUMN cost_currency TEXT NOT NULL DEFAULT ''`,
 		// Workflow ownership (Phase B, WEB-IA-REDESIGN.md D1/D5): a squad's
 		// default workflow id. '' = none → tasks auto-decompose. New column
 		// only; the blueprint table rebuild above lives outside this loop.
@@ -155,6 +165,23 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE training_session ADD COLUMN critical_path_ms INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE training_session ADD COLUMN parallel_speedup REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE training_session ADD COLUMN finding_count INTEGER NOT NULL DEFAULT 0`,
+		// Eval suites (RSI-SCOPE-2026-12 P1): columns on the two RSI ledgers.
+		// The tables live in schema.sql; an old DB keeps its rows and gains
+		// these columns with empty defaults.
+		`ALTER TABLE eval_suite ADD COLUMN blueprint_version_id TEXT NOT NULL DEFAULT ''`,
+		// Phase E follow-up: suites follow the squad that owns the pinned
+		// workflow. The column + index live in the migration so an old DB gains
+		// the column before the index is created.
+		`ALTER TABLE eval_suite ADD COLUMN squad_id TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_eval_suite_squad ON eval_suite(squad_id, created_at)`,
+		`ALTER TABLE training_session ADD COLUMN eval_suite_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE training_session ADD COLUMN round_no INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE training_session ADD COLUMN patch_status TEXT NOT NULL DEFAULT 'none'`,
+		`ALTER TABLE rsi_round ADD COLUMN suite_version INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE rsi_round ADD COLUMN quality_delta_json TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE rsi_round ADD COLUMN convergence_state TEXT NOT NULL DEFAULT 'none'`,
+		`ALTER TABLE rsi_round ADD COLUMN rejected_novel_count INTEGER NOT NULL DEFAULT 0`,
+		`CREATE INDEX IF NOT EXISTS idx_eval_run_version ON eval_run(blueprint_version_id)`,
 		`DROP TABLE IF EXISTS trace_span`,
 		// Insight panel (2026-11-08): the optimization-round ledger replaces
 		// the never-written v1 snapshot table — trend data derives from rounds.
@@ -250,6 +277,12 @@ func Open(path string) (*Store, error) {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_goal ON blueprint_node(goal_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_sub_goal ON blueprint_node(sub_goal_id)`,
+		// Sweep indexes (2026-12-03): the verify-integrity sweep and the
+		// gate-timeout sweep both filter on a state the ordinary goal/sub-goal
+		// indexes do not cover, so each pass was a full table SCAN. Partial
+		// indexes keep the write cost to the rows the sweeps actually read.
+		`CREATE INDEX IF NOT EXISTS idx_blueprint_node_held_gate ON blueprint_node(node_type, state) WHERE node_type='gate' AND state='running'`,
+		`CREATE INDEX IF NOT EXISTS idx_sub_goal_verifying ON sub_goal(status) WHERE status='verifying'`,
 
 		// Phase B-2.1 (proposal §11.8): per-squad role vocabulary registry.
 		// Mirrors schema.sql for old DBs; zero rows = free-text roles kept
@@ -359,6 +392,11 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
+	if err := backfillEvalSuiteSquads(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("backfill eval suite squads: %w", err)
+	}
+
 	return &Store{db: db}, nil
 }
 
@@ -383,6 +421,17 @@ func backfillProjectSquads(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// backfillEvalSuiteSquads binds pre-existing suites to the squad that owns
+// their pinned workflow. Empty legacy workflows keep squad_id='' and remain
+// readable, but new suites are created from a squad-owned workflow.
+func backfillEvalSuiteSquads(db *sql.DB) error {
+	_, err := db.Exec(`
+		UPDATE eval_suite
+		   SET squad_id = COALESCE((SELECT b.squad_id FROM blueprint b WHERE b.id = eval_suite.blueprint_id), '')
+		 WHERE squad_id = ''`)
+	return err
 }
 
 // migrateBlueprintOwnership rebuilds the blueprint table once, adding

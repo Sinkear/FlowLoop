@@ -42,7 +42,7 @@ export const KIND_META: Record<CreateKind, CreateKindMeta> = {
     icon: <ListChecks className="h-4 w-4" />,
     desc: "挂在项目下、交给智能体或小队执行的一条工作。",
     hint: "说清要做什么；项目、负责人、工作流可以交给管家补",
-    placeholder: "例如：把 webhook 投递失败的重试逻辑写成文档，挂在 flowloop 项目下",
+    placeholder: "例如：把 webhook 投递失败的重试逻辑写成文档，挂在 workloop 项目下",
     examples: [
       "把 webhook 投递失败的重试逻辑写成一份文档，放到 webhook 面板旁边",
       "给任务看板加一个按负责人筛选的入口",

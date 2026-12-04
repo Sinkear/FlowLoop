@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // Blueprint endpoints (Phase A, docs/BLUEPRINT-PROPOSAL.md §5/§4.12): the
@@ -13,14 +13,23 @@ import (
 // spec-graph rendering endpoint that mirrors WorkflowGraph's shape so the
 // frontend renders it with the existing workflow-graph component.
 
-// listBlueprints returns workflows, optionally scoped to ?squad_id=. The
-// no-filter view is the global search surface (legacy + every squad).
+// listBlueprints returns workflows, optionally scoped to ?squad_id= and/or
+// ?domain_id=. domain_id applies the hootl selection filter: a project that
+// runs without a human reviewer is not offered gate-bearing workflows, since
+// binding one would be rejected by V7 anyway.
 func (h *Handlers) listBlueprints(w http.ResponseWriter, r *http.Request) {
 	if h.Blueprint == nil {
 		writeJSON(w, []service.Blueprint{}, nil)
 		return
 	}
-	out, err := h.Blueprint.ListBySquad(r.Context(), r.URL.Query().Get("squad_id"))
+	squadID := r.URL.Query().Get("squad_id")
+	var out []service.Blueprint
+	var err error
+	if domainID := r.URL.Query().Get("domain_id"); domainID != "" {
+		out, err = h.Blueprint.ListBySquadForDomain(r.Context(), squadID, domainID)
+	} else {
+		out, err = h.Blueprint.ListBySquad(r.Context(), squadID)
+	}
 	if out == nil {
 		out = []service.Blueprint{}
 	}

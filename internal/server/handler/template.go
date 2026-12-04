@@ -3,9 +3,10 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // ── templates (GitCode YAML 模板：列表 / 详情 / 刷新 / apply) ──
@@ -29,6 +30,38 @@ func (h *Handlers) getTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.Templates.Get(r.Context(), r.PathValue("kind"), r.PathValue("id"))
 	writeJSON(w, out, err)
+}
+
+// getTemplateRepo reports the configured practice-library source. Empty
+// git_url means "no source configured" — the practice library then shows its
+// configure-your-source empty state instead of a fetch error.
+func (h *Handlers) getTemplateRepo(w http.ResponseWriter, r *http.Request) {
+	if h.Templates == nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("template service not configured"))
+		return
+	}
+	cfg, err := h.Templates.RepoConfig(r.Context())
+	writeJSON(w, cfg, err)
+}
+
+// putTemplateRepo saves the source ({git_url, branch}); the caller then
+// POSTs /templates/refresh to pull the first snapshot.
+func (h *Handlers) putTemplateRepo(w http.ResponseWriter, r *http.Request) {
+	if h.Templates == nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("template service not configured"))
+		return
+	}
+	var cfg service.TemplateRepoConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := h.Templates.SetRepoConfig(r.Context(), cfg); err != nil {
+		writeJSON(w, nil, err)
+		return
+	}
+	saved, err := h.Templates.RepoConfig(r.Context())
+	writeJSON(w, saved, err)
 }
 
 // refreshTemplates force-refetches the template repo (body.token optional —
@@ -90,6 +123,24 @@ func (h *Handlers) applyAgentTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.TemplateApply.ApplyAgent(r.Context(), r.PathValue("id"), ov)
+	writeJSON(w, out, err)
+}
+
+// applyWorkflowTemplate turns a workflow-template into a squad-owned blueprint:
+// resolve the owning squad, rewrite agent:<name> placeholders to real ids,
+// validate, create draft v1 and publish (optional, default true).
+func (h *Handlers) applyWorkflowTemplate(w http.ResponseWriter, r *http.Request) {
+	if h.TemplateApply == nil || h.Blueprint == nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("template apply service not configured"))
+		return
+	}
+	var ov service.ApplyWorkflowOverrides
+	if err := json.NewDecoder(r.Body).Decode(&ov); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	svc := service.NewPracticeImportService(h.TemplateApply, h.Blueprint)
+	out, err := svc.ApplyWorkflowTemplate(r.Context(), r.PathValue("id"), ov)
 	writeJSON(w, out, err)
 }
 

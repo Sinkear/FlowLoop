@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/paths"
+	"github.com/Sinkear/workloop/internal/paths"
 )
 
 // ErrNotFound is returned by Get* when no row matches.
@@ -156,7 +156,7 @@ func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // ── filesystem layout helpers (shared with the daemon) ──
 
 // RunsRoot is the root of all run/domain filesystem state
-// ($FLOWLOOP_HOME/runs, ~/.flowloop/runs by default).
+// ($WORKLOOP_HOME/runs, ~/.workloop/runs by default).
 func RunsRoot() string {
 	return paths.Runs()
 }

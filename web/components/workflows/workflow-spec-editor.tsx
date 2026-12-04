@@ -25,15 +25,12 @@ type SpecSpawn = {
   [extra: string]: unknown;
 };
 
-type SpecEnd = { outcome?: string; [extra: string]: unknown };
-
 type EditorNode = {
   id: string;
   type: string;
   title: string;
   task?: SpecTask;
   spawn?: SpecSpawn;
-  end?: SpecEnd;
   condition?: Record<string, unknown>;
   router?: Record<string, unknown>;
   gate?: Record<string, unknown>;
@@ -62,7 +59,7 @@ const NODE_TYPES: Record<string, { label: string; cls: string }> = {
   task: { label: "任务", cls: "border-sky-500/40 bg-sky-500/10 text-sky-300" },
   spawn: { label: "拆解", cls: "border-violet-500/40 bg-violet-500/10 text-violet-300" },
   end: { label: "结束", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
-  condition: { label: "条件", cls: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
+  condition: { label: "静态分支", cls: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
   router: { label: "路由", cls: "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300" },
   gate: { label: "门禁", cls: "border-orange-500/40 bg-orange-500/10 text-orange-300" },
 };
@@ -90,12 +87,16 @@ function pretty(value: unknown): string {
 function normalizeNode(raw: unknown, i: number): EditorNode {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const type = typeof r.type === "string" ? r.type : "task";
-  return {
+  const node: EditorNode = {
     ...r,
     id: typeof r.id === "string" ? r.id : `node_${i + 1}`,
     type,
     title: typeof r.title === "string" ? r.title : "",
   };
+  // Legacy drafts may still carry the retired end.outcome body; drop it so
+  // saving the draft cleans it instead of resurrecting a dead field.
+  delete (node as Record<string, unknown>).end;
+  return node;
 }
 
 function normalizeEdge(raw: unknown): EditorEdge | null {
@@ -277,7 +278,7 @@ export function WorkflowSpecEditor({
               title: "拆解节点",
               spawn: { assignee: defaultAssignee, brief: "把目标拆成可直接执行的子任务。", child_type: "task" },
             }
-          : { id, type, title: "完成", end: { outcome: "success" } };
+          : { id, type, title: "完成" };
     commit({ ...graph, nodes: [...graph.nodes, node] });
   }
 
@@ -498,18 +499,10 @@ export function WorkflowSpecEditor({
                       条件 / 路由 / 门禁节点的分支配置暂不展开；切到 JSON 模式可编辑 cases、classes、actions。
                     </p>
                   ) : n.type === "end" ? (
-                    <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                      <Field label="结束结果">
-                        <select
-                          value={n.end?.outcome ?? "success"}
-                          onChange={(e) => patchNode(n.id, { end: { ...(n.end ?? {}), outcome: e.target.value } })}
-                          className={`${inputCls} h-8 w-32 text-xs`}
-                        >
-                          <option value="success">success（成功）</option>
-                          <option value="failure">failure（失败）</option>
-                        </select>
-                      </Field>
-                      <p className="text-[11px] text-ink-3">任务跑到这个节点时按结果收尾。</p>
+                    <div className="px-3 py-2.5">
+                      <p className="text-[11px] text-ink-3">
+                        结束节点只是图的完成标记；成功/失败由 goal 状态与 gate 决策决定，不在这里配置。
+                      </p>
                     </div>
                   ) : (
                     <div className="space-y-3 p-3">

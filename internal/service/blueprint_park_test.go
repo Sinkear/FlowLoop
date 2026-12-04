@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // parkGateJSON is the B-3 gate fixture without a timeout edge: the gate's
@@ -30,8 +30,8 @@ func parkGateJSON(workerID, timeoutJSON string) string {
      "task": {"assignee": "agent:WORKER", "brief": "ship the approved work"}},
     {"id": "n_no", "type": "task", "title": "rework",
      "task": {"assignee": "agent:WORKER", "brief": "rework per rejection"}},
-    {"id": "n_end_ok", "type": "end", "title": "fin-ok", "end": {"outcome": "success"}},
-    {"id": "n_end_no", "type": "end", "title": "fin-no", "end": {"outcome": "failure"}}
+    {"id": "n_end_ok", "type": "end", "title": "fin-ok"},
+    {"id": "n_end_no", "type": "end", "title": "fin-no"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_gate"},
@@ -61,7 +61,7 @@ func parkGateScenario(t *testing.T, timeoutJSON string) (*GoalService, *RunServi
 	g, err := gs.Create(ctx, Goal{
 		Title: "park goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // allowedOriginsSettingKey is the app_settings key for the runtime-editable
@@ -19,10 +19,10 @@ import (
 const allowedOriginsSettingKey = "platform.allowed_origins"
 
 // allowedOriginsEnvKeys are the process-environment spellings of the same
-// allowlist. FLOWLOOP_ALLOWED_ORIGINS is the current name; OUROFLOW_* is the
-// pre-rename alias, kept so start scripts written before the rename keep
-// working.
-var allowedOriginsEnvKeys = []string{"FLOWLOOP_ALLOWED_ORIGINS", "OUROFLOW_ALLOWED_ORIGINS"}
+// allowlist. There is exactly one name: a pre-rename alias would silently keep
+// old deployments working and hide a missing variable, which is worse than a
+// clear "no allowlist configured".
+var allowedOriginsEnvKeys = []string{"WORKLOOP_ALLOWED_ORIGINS"}
 
 // csrfAllowlist answers "may this browser Origin perform writes against the
 // daemon?" for origins that are not loopback and not same-origin. Two sources

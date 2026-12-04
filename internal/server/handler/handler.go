@@ -13,14 +13,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/daemon"
-	"github.com/Sinkear/flowloop/internal/issue"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/notify"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/daemon"
+	"github.com/Sinkear/workloop/internal/issue"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/notify"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 type Handlers struct {
+	// Store backs read-only checks that do not belong to one service (eval
+	// config resolution / agent existence). Optional in tests.
+	Store    *store.Store
 	Runtime  *service.RuntimeService
 	Agent    *service.AgentService
 	Goal     *service.GoalService
@@ -40,7 +44,7 @@ type Handlers struct {
 	// git exec). nil = the check is skipped (tests construct handlers
 	// without it).
 	Daemon *daemon.Daemon
-	// Machines is the remote-machine registry (the flowloop CLI's link,
+	// Machines is the remote-machine registry (the workloop CLI's link,
 	// CLI 分支 Phase 1).
 	Machines *service.MachineService
 	// Skills is the skills library (CLI 分支 Phase 4).
@@ -66,6 +70,17 @@ type Handlers struct {
 	ProjectSquad *service.ProjectSquadService
 	// RSI is the training-session / trace-analysis service (训练分析).
 	RSI *service.RSIService
+	// Eval is the Phase E evaluation-set service (nil = feature off).
+	Eval *service.EvalService
+	// EvalExec holds the executor + judge used by the two execution endpoints.
+	// nil = reads work, runs answer 409.
+	EvalExec *service.EvalRuntime
+	// Training is the resolved probe config (for GET /eval/training).
+	Training *service.TrainingConfig
+	// Judge is the resolved judging identity (nil = not loaded).
+	Judge *service.JudgeConfig
+	// Proposer is the resolved asking identity (nil = not loaded).
+	Proposer *service.ProposerConfig
 	// Blueprint is the spec-graph service (Phase A, docs/BLUEPRINT-PROPOSAL.md):
 	// versioned orchestration blueprints — create/draft/publish + spec-graph
 	// rendering. A goal pins a published version and the compiler turns it
@@ -125,6 +140,8 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /goals/{id}/env-changes", h.listEnvChanges)
 	mux.HandleFunc("POST /goals/{id}/blueprint-gates/{nodeKey}", h.resolveBlueprintGate)
 	mux.HandleFunc("GET /goals/{id}/runs", h.listRuns)
+	// Loop 工作台 cost page: per-task cost + context rollup (run usage rows).
+	mux.HandleFunc("GET /usage/tasks", h.taskUsage)
 	mux.HandleFunc("GET /goals/{id}/runs/{runId}/messages", h.listRunMessages)
 	mux.HandleFunc("GET /runs/{runId}/messages", h.listRunMessagesByID)
 	mux.HandleFunc("GET /goals/{id}/timeline", h.goalTimeline)
@@ -135,7 +152,28 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /goals/{id}/comments", h.listComments)
 	mux.HandleFunc("POST /goals/{id}/comments", h.createComment)
 
+	// Phase E (evaluation sets): suites/cases/constraints/runs + the two
+	// execution endpoints (validate, run round). Execution answers 409 until
+	// an executor + judge are configured.
+	mux.HandleFunc("GET /eval/suites", h.listEvalSuites)
+	mux.HandleFunc("POST /eval/suites", h.createEvalSuite)
+	mux.HandleFunc("GET /eval/suites/{id}", h.getEvalSuite)
+	mux.HandleFunc("POST /eval/suites/{id}/cases", h.addEvalCase)
+	mux.HandleFunc("POST /eval/suites/{id}/generate-cases", h.generateEvalCases)
+	mux.HandleFunc("POST /eval/suites/{id}/freeze", h.freezeEvalSuite)
+	mux.HandleFunc("GET /eval/suites/{id}/runs", h.listEvalRuns)
+	mux.HandleFunc("POST /eval/suites/{id}/rounds", h.runEvalRound)
+	mux.HandleFunc("POST /eval/suites/{id}/rejudge", h.rejudgeEvalSuite)
+	mux.HandleFunc("POST /eval/suites/{id}/propose", h.proposeEvalPatch)
+	mux.HandleFunc("GET /eval/constraints", h.listEvalConstraints)
+	mux.HandleFunc("POST /eval/constraints", h.addEvalConstraint)
+	mux.HandleFunc("POST /eval/cases/{id}/validate", h.validateEvalCase)
+	mux.HandleFunc("GET /eval/training", h.trainingStatus)
+	mux.HandleFunc("PUT /eval/training", h.saveTrainingConfig)
+
 	// RSI (训练分析): sessions, findings, overview.
+	// Loop 工作台 training tab: the six-stage training lifecycle per task.
+	mux.HandleFunc("GET /training/lifecycle", h.trainingLifecycle)
 	mux.HandleFunc("GET /rsi/sessions", h.listRsiSessions)
 	mux.HandleFunc("GET /rsi/sessions/{id}", h.getRsiSession)
 	mux.HandleFunc("GET /rsi/sessions/{id}/rounds", h.listRsiRounds)
@@ -192,6 +230,7 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /squads/{id}/roles", h.listSquadRoles)
 	mux.HandleFunc("POST /squads/{id}/roles", h.registerSquadRole)
 	mux.HandleFunc("DELETE /squads/{id}/roles/{name}", h.removeSquadRole)
+	mux.HandleFunc("GET /squads/{id}/projects", h.listSquadProjects)
 	mux.HandleFunc("GET /squad-roles", h.listAllSquadRoles)
 
 	mux.HandleFunc("GET /schedules", h.listSchedules)
@@ -237,10 +276,13 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	// Templates: the GitCode YAML template library + its apply paths.
 	mux.HandleFunc("GET /templates", h.listTemplates)
 	mux.HandleFunc("GET /templates/{kind}/{id}", h.getTemplate)
+	mux.HandleFunc("GET /templates/repo", h.getTemplateRepo)
+	mux.HandleFunc("PUT /templates/repo", h.putTemplateRepo)
 	mux.HandleFunc("POST /templates/refresh", h.refreshTemplates)
 	mux.HandleFunc("POST /templates/squads/{id}/apply", h.applySquadTemplate)
 	mux.HandleFunc("POST /templates/projects/{id}/apply", h.applyProjectTemplate)
 	mux.HandleFunc("POST /templates/agents/{id}/apply", h.applyAgentTemplate)
+	mux.HandleFunc("POST /templates/workflows/{id}/apply", h.applyWorkflowTemplate)
 	mux.HandleFunc("POST /templates/import/preview", h.previewTemplateImport)
 	mux.HandleFunc("POST /templates/import", h.importTemplate)
 	mux.HandleFunc("POST /intake", h.sendIntake)
@@ -1162,7 +1204,7 @@ func (h *Handlers) sendIntake(w http.ResponseWriter, r *http.Request) {
 }
 
 // intakeCreate is the chat-as-tool entry point (决策7-5): the steward agent
-// calls `flowloop create goal` etc., which hits this endpoint. It delegates
+// calls `workloop create goal` etc., which hits this endpoint. It delegates
 // to Daemon.DispatchIntake — a thin pass-through to intakeReg.dispatch. The
 // body is a full intakeAction JSON (intent + sub-struct), constructed by the
 // CLI from the agent's flags.

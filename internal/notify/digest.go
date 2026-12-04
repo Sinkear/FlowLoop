@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/card"
-	"github.com/Sinkear/flowloop/internal/card/feishu"
+	"github.com/Sinkear/workloop/internal/card"
+	"github.com/Sinkear/workloop/internal/card/feishu"
 )
 
 // Daily digest (M3-3): the morning summary card — pending approvals +
@@ -66,7 +66,7 @@ func BuildDigestCard(ctx context.Context, qs QueryStore, since, until time.Time,
 	return feishu.BuildCard(&card.Card{
 		Header:  card.CardHeader{Title: "📋 每日摘要 " + now.Format("01-02")},
 		Content: body.String(),
-		Footer:  "flowloop · 点开 Web 审批队列处理卡点",
+		Footer:  "workloop · 点开 Web 审批队列处理卡点",
 		Color:   card.CardColorBlue,
 	})
 }

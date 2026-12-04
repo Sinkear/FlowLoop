@@ -1,4 +1,4 @@
-import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary } from "./types";
+import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, ApplyWorkflowOverrides, ApplyWorkflowResult, TemplateRepoConfig, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary, TrainingLoop, TaskUsage } from "./types";
 
 // 默认走同源 /backend/*（Next rewrites 转发到本机 daemon 47813）——反代出
 // 去时浏览器无需直连 daemon。本地直连场景可显式设置 NEXT_PUBLIC_API_URL。
@@ -49,7 +49,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 // ── Runtime ──
 export const listRuntimes = () => api<Runtime[]>("/runtimes");
-// Remote machines registered via `flowloop connect` (CLI 分支 Phase 1).
+// Remote machines registered via `workloop connect` (CLI 分支 Phase 1).
 export const listMachines = () => api<import("./types").Machine[]>("/machines");
 // Skills library (CLI 分支 Phase 4).
 export const listSkills = () => api<import("./types").Skill[]>("/skills");
@@ -172,6 +172,7 @@ export interface CreateGoalBody {
   created_by_type?: string;
   created_by_id?: string;
   execution_mode?: ExecutionMode;
+  iteration_focus?: string;
   content_capture?: "none" | "redacted" | "full";
   budget_usd?: number;
   sample_rate?: number; // 0..1（不是百分数）
@@ -180,6 +181,8 @@ export interface CreateGoalBody {
   // 显式“不使用默认工作流”：小队任务默认会自动 pin 该队默认工作流，
   // 勾选此项才走自动拆解。
   skip_default_workflow?: boolean;
+  // Loop 模式：服务端在解析小队默认工作流后，要求该小队+工作流已有冻结评测集。
+  require_eval_suite?: boolean;
 }
 export const createGoal = (body: CreateGoalBody) =>
   api<Goal>("/goals", { method: "POST", body: JSON.stringify(body) });
@@ -355,6 +358,8 @@ export const setDomainWebhookSecret = (id: string, secret: string) =>
 // ── ProjectSquad（小队加入项目：不依赖仓库/webhook） ──
 export const listProjectSquads = (domainId: string) =>
   api<ProjectSquad[]>(`/domains/${domainId}/squads`);
+export const listSquadProjects = (squadId: string) =>
+  api<ProjectSquad[]>(`/squads/${squadId}/projects`);
 export const addProjectSquad = (domainId: string, squadId: string) =>
   api<ProjectSquad>(`/domains/${domainId}/squads`, {
     method: "POST",
@@ -489,10 +494,21 @@ export const refreshTemplates = (token?: string) =>
     method: "POST",
     body: JSON.stringify(token ? { token } : {}),
   });
+
+// The practice-library source ({git_url, branch}); empty git_url means the
+// deployer has not configured one yet (the UI shows the configure form).
+export const getTemplateRepo = () => api<TemplateRepoConfig>(`/templates/repo`);
+export const setTemplateRepo = (body: TemplateRepoConfig) =>
+  api<TemplateRepoConfig>(`/templates/repo`, { method: "PUT", body: JSON.stringify(body) });
 export const applySquadTemplate = (id: string, body: ApplySquadOverrides) =>
   api<ApplySquadResult>(`/templates/squads/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
 export const applyProjectTemplate = (id: string, body: ApplyProjectOverrides) =>
   api<ApplyProjectResult>(`/templates/projects/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
+// Apply a workflow template: resolve the owning squad, rewrite member
+// placeholders to real agent ids, create a squad-owned blueprint and (by
+// default) publish v1.
+export const applyWorkflowTemplate = (id: string, body: ApplyWorkflowOverrides) =>
+  api<ApplyWorkflowResult>(`/templates/workflows/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
 
 // ── RSI 训练分析（docs/research/rsi-summary.md §5.5） ──
 // 列表是裸数组；详情是一个聚合对象；overview 只吃 days。PATCH/POST 返回 {ok:true}，
@@ -538,10 +554,98 @@ export const listSquadWorkflows = (squadId: string, limit = 10) =>
 // 规范图与执行图共用 WorkflowGraph 形状（§4.12），前端零布局改动复用
 // workflow-graph 组件渲染。goal.blueprint_version_id 钉 published 版本，
 // Activate 时编译成 gated sub_goal。
-export const listBlueprints = (squadId?: string) =>
-  api<import("./types").Blueprint[]>(
-    squadId ? `/blueprints?squad_id=${encodeURIComponent(squadId)}` : "/blueprints",
+// domainId 让服务端按项目验收级别过滤：HOOTL 项目下不列出含 gate 的工作流
+// （筛选器是体验，V7 才是保证——创建/激活仍会被 400 挡住）。
+export const listBlueprints = (squadId?: string, domainId?: string) => {
+  const qs = new URLSearchParams();
+  if (squadId) qs.set("squad_id", squadId);
+  if (domainId) qs.set("domain_id", domainId);
+  const q = qs.toString();
+  return api<import("./types").Blueprint[]>(q ? `/blueprints?${q}` : "/blueprints");
+};
+
+// ── Phase E 评测集（API 在 internal/server/handler/eval.go）────────────
+// 读接口在 daemon 上永远可用；执行接口（validate/rounds/rejudge）需要
+// executor + judge，未配置时服务端 409 并说明缺哪一半。
+export const listEvalSuites = (domainId?: string, squadId?: string) => {
+  const params = new URLSearchParams();
+  if (domainId) params.set("domain_id", domainId);
+  if (squadId) params.set("squad_id", squadId);
+  const query = params.toString();
+  return api<import("./types").EvalSuite[]>(`/eval/suites${query ? `?${query}` : ""}`);
+};
+
+export const createEvalSuite = (body: {
+  domain_id: string;
+  squad_id?: string;
+  blueprint_version_id: string;
+  blueprint_id?: string;
+  source?: "conversation" | "history";
+}) =>
+  api<import("./types").EvalSuite>("/eval/suites", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const getEvalSuite = (id: string) =>
+  api<{ suite: import("./types").EvalSuite; cases: import("./types").EvalCase[] }>(
+    `/eval/suites/${id}`,
   );
+
+export const addEvalCase = (
+  suiteId: string,
+  body: {
+    title: string;
+    prompt: string;
+    attachments?: string[];
+    domain_tags?: string[];
+    smoke?: boolean;
+    holdout?: boolean;
+    points: import("./types").EvalPoint[];
+  },
+) =>
+  api<import("./types").EvalCase>(`/eval/suites/${suiteId}/cases`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+// 人给方向，agent 生成整批草稿；生成后仍需逐条双向校验与人工冻结。
+export const generateEvalCases = (
+  suiteId: string,
+  body: { direction: string; count?: number },
+) =>
+  api<import("./types").EvalCaseAuthorResult>(`/eval/suites/${suiteId}/generate-cases`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const validateEvalCase = (caseId: string) =>
+  api<{ case: import("./types").EvalCase; failures: { reason: string; detail: string[] }[] }>(
+    `/eval/cases/${caseId}/validate`,
+    { method: "POST" },
+  );
+
+export const freezeEvalSuite = (id: string) =>
+  api<import("./types").EvalSuite>(`/eval/suites/${id}/freeze`, { method: "POST" });
+
+export const listEvalRuns = (suiteId: string, limit = 200) =>
+  api<import("./types").EvalRun[]>(`/eval/suites/${suiteId}/runs?limit=${limit}`);
+
+export const getEvalTrainingStatus = () =>
+  api<import("./types").EvalTrainingStatus>("/eval/training");
+
+export const saveEvalTrainingConfig = (body: import("./types").EvalTrainingConfigInput) =>
+  api<import("./types").EvalTrainingStatus>("/eval/training", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+
+// proposer 出的是一个闭枚举 patch 对象，平台校验后落成草稿版本；发布仍归人。
+export const proposeEvalPatch = (suiteId: string, baseVersionId: string) =>
+  api<import("./types").StagedPatch>(`/eval/suites/${suiteId}/propose`, {
+    method: "POST",
+    body: JSON.stringify({ base_version_id: baseVersionId }),
+  });
 
 // 创建（web 工作流编辑器唯一后门之外的正规入口）：content 是完整的规范 JSON
 // 字符串，保存即过 V1–V6 校验，失败 400 带逐条原因。
@@ -747,3 +851,16 @@ export const saveChatConversation = (
 
 export const deleteChatConversation = (id: string) =>
   api<void>(`/chat/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+
+// ── Loop 工作台 · 训练生命周期 ──
+export const getTrainingLifecycle = (params?: { domainId?: string; days?: number }) => {
+  const qs = new URLSearchParams();
+  if (params?.domainId) qs.set("domain_id", params.domainId);
+  qs.set("days", String(params?.days ?? 90));
+  return api<{ loops: TrainingLoop[] }>(`/training/lifecycle?${qs.toString()}`);
+};
+
+// ── Loop 工作台 · 成本与上下文 ──
+export const getTaskUsage = (days = 30) =>
+  api<{ tasks: TaskUsage[] }>(`/usage/tasks?days=${days}`);

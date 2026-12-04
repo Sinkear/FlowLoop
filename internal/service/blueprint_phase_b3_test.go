@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // ── B-3 fixtures ──────────────────────────────────────────────────────────
@@ -32,8 +32,8 @@ func routerJSON(workerID string) string {
      "task": {"assignee": "agent:WORKER", "brief": "apply the quick fix"}},
     {"id": "n_long", "type": "task", "title": "long fix",
      "task": {"assignee": "agent:WORKER", "brief": "spec then fix"}},
-    {"id": "n_end_q", "type": "end", "title": "fin-q", "end": {"outcome": "success"}},
-    {"id": "n_end_l", "type": "end", "title": "fin-l", "end": {"outcome": "success"}}
+    {"id": "n_end_q", "type": "end", "title": "fin-q"},
+    {"id": "n_end_l", "type": "end", "title": "fin-l"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_route"},
@@ -65,8 +65,8 @@ func gateJSON(workerID string) string {
      "task": {"assignee": "agent:WORKER", "brief": "ship the approved work"}},
     {"id": "n_no", "type": "task", "title": "rework",
      "task": {"assignee": "agent:WORKER", "brief": "rework per rejection"}},
-    {"id": "n_end_ok", "type": "end", "title": "fin-ok", "end": {"outcome": "success"}},
-    {"id": "n_end_no", "type": "end", "title": "fin-no", "end": {"outcome": "failure"}}
+    {"id": "n_end_ok", "type": "end", "title": "fin-ok"},
+    {"id": "n_end_no", "type": "end", "title": "fin-no"}
   ],
   "edges": [
     {"source": "n_seed", "source_handle": "done", "target": "n_gate"},
@@ -141,14 +141,14 @@ func routerScenario(t *testing.T, summary string, wantChosen string, wantFallbac
 	gs, rs, _, st := bpCluster(t)
 	worker := seedAgent(t, st, "worker")
 	owner := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	ctx := context.Background()
 	bs := NewBlueprintService(st, events.NewBus())
 	v := seedPublishedContent(t, bs, "router-bp", routerJSON(worker))
 	g, err := gs.Create(ctx, Goal{
 		Title: "router goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
@@ -279,7 +279,7 @@ func gateScenario(t *testing.T) (*GoalService, *RunService, *store.Store, string
 	g, err := gs.Create(ctx, Goal{
 		Title: "gate goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
@@ -400,8 +400,11 @@ func TestBlueprintGateHumanDecisionReleasesChosenBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "done" {
-		t.Fatalf("goal must finalize after gate decision + branch completion, got %q", got.Status)
+	// D2: a gate-bearing workflow only exists on a hitl project, so the gate
+	// decision releases the branch but the project-level human checkpoint
+	// still holds the finished goal — that is the whole point of hitl.
+	if got.Status != "review" {
+		t.Fatalf("hitl project must park the finished gate goal in review, got %q", got.Status)
 	}
 }
 

@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/acp"
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/proto"
 )
 
 // ── Persistent ACP session (决策 6-21) ──
@@ -61,7 +61,7 @@ func (b *Backend) OpenSession(ctx context.Context, spec proto.SessionSpec) (prot
 		// The ACP convention for naming the client: _meta._channel lets the
 		// agent's runtime identify WHERE a session came from (a multi-tenant
 		// openagent can route/group platform sessions by it).
-		Meta: map[string]any{"_channel": "flowloop"},
+		Meta: map[string]any{"_channel": "workloop"},
 	})
 	if err != nil {
 		conn.Close()
@@ -102,7 +102,7 @@ func (s *session) Prompt(ctx context.Context, prompt string) (*proto.Run, error)
 
 	events := make(chan proto.Event, 256)
 	results := make(chan proto.Result, 1)
-	fwd := &eventForwarder{events: events}
+	fwd := newEventForwarder(events)
 	s.curMu.Lock()
 	s.current = fwd
 	s.curMu.Unlock()
@@ -232,5 +232,15 @@ func (s *session) OnPlan(acp.Plan)                                  {}
 func (s *session) OnAvailableCommandsUpdate([]acp.AvailableCommand) {}
 func (s *session) OnModeUpdate(acp.SessionModeId)                   {}
 func (s *session) OnConfigOptionUpdate([]acp.SessionConfigOption)   {}
-func (s *session) OnUsageUpdate(int, int, *acp.Cost)                {}
-func (s *session) OnSessionInfo(string, map[string]any)             {}
+func (s *session) OnUsageUpdate(used, total int, cost *acp.Cost) {
+	if s.current == nil {
+		return
+	}
+	e := proto.Event{Type: proto.EventUsage, ContextUsed: used, ContextSize: total}
+	if cost != nil {
+		e.CostUSD = cost.Amount
+		e.Currency = cost.Currency
+	}
+	s.current.push(e)
+}
+func (s *session) OnSessionInfo(string, map[string]any) {}

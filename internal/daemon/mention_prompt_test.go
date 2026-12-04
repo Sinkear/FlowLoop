@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // TestPromptCarriesSupplementaryMentionIntents (issue #44): the follow-up run

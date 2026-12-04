@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // Deleting a project must remove its association rows too. They have no FK to

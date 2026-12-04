@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
-// Machine is one remote execution host registered via `flowloop connect`
+// Machine is one remote execution host registered via `workloop connect`
 // (CLI 分支 Phase 1). The probed agent CLIs ride ProbedCLIs (raw JSON) —
 // they become runtime rows once remote execution lands (Phase 2).
 type Machine struct {

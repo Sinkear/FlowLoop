@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // TestOwnerRunTriggeredByHumanReplyWakeLine (决策 7-3): an owner run whose
@@ -100,7 +100,7 @@ func TestOwnerRunHumanReplyWakeIsNotConsult(t *testing.T) {
 		&service.ClaimedRow{RunID: "r-c", GoalID: goalID, AgentID: agentID, Attempt: 1},
 		promptInputs{
 			runRole: "consult", goalTitle: "g",
-			consultRun: true,
+			consultRun:       true,
 			triggerCommentID: replyID, triggerAuthor: "human",
 			triggerAuthorName: "某agent", triggerCommentContent: "看看",
 		})
@@ -155,13 +155,13 @@ func TestOwnerReplyWakeupCarriesPreviousAsk(t *testing.T) {
 	// parent — what the user is answering). Without this the owner cannot
 	// tell which of its questions the reply addresses. The parent comment's
 	// id is injected as the anchor so the owner can re-pull the full thread
-	// via `flowloop goal comments --after <id>` if the snippet is not
+	// via `workloop goal comments --after <id>` if the snippet is not
 	// enough — no truncateIn (a cut snippet with no anchor was worse than a
 	// longer prompt).
 	if !strings.Contains(prompt, "Your previous comment (comment "+askID+" — the user is replying to this") {
 		t.Fatalf("owner reply wake must label the previous-comment context with the parent comment id, got:\n%s", prompt)
 	}
-	if !strings.Contains(prompt, "flowloop goal comments --after "+askID) {
+	if !strings.Contains(prompt, "workloop goal comments --after "+askID) {
 		t.Fatalf("owner reply wake must expose the parent comment id as a pull anchor, got:\n%s", prompt)
 	}
 	if !strings.Contains(prompt, askText) {
@@ -172,7 +172,7 @@ func TestOwnerReplyWakeupCarriesPreviousAsk(t *testing.T) {
 // TestOwnerReplyWakeupNoParentIsBare: a human-triggered owner wake whose
 // trigger comment has NO agent parent (a top-level human comment, not a
 // reply) must NOT inject an empty "previous comment" block — the owner has
-// no prior words being replied to. Guards the SQL's parent_id != '' clause
+// no prior words being replied to. Guards the SQL's parent_id != ” clause
 // against a false-positive injection.
 func TestOwnerReplyWakeupNoParentIsBare(t *testing.T) {
 	d, st, goalID, agentID := seedCtx(t)

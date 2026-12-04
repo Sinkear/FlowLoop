@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // envChangeSeedGoal creates the goal fixture the ledger tests record against.

@@ -3,7 +3,7 @@
 > 本文件是 issue #31 复盘的逐项核实记录：把附件提出的 P1–P7 七项主张对照代码逐条核实，每项按「附件主张 → 代码核实 → 判定 → 修复方案」展开；全部行号与结论原样引自 [facts.md](facts.md)（Lead 核实、已编译验证），本文件不另行复核代码。
 
 - **核实基线**：分支 `fix/issue-31`，基线 commit `a7a60bb`（PR #29 合入后）
-- **核实对象**：附件 [sources/FlowLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md](sources/FlowLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md) §1 提出的 P1–P7
+- **核实对象**：附件 [sources/WorkLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md](sources/WorkLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md) §1 提出的 P1–P7
 - **背景数据**：蓝本「自动升级流水线」`051dbbd8f71ef729a1050ae9aa78a099`；R1 agent-browser / R2 drawio / R3 openviking 三任务全 pinned v1=`16ebee24dd5c3e64f1328d5225c038c5`
 
 ## 0. 判定总表
@@ -253,4 +253,4 @@ approve 时对 RSI 提案（`FindingID≠""`）自动调 `StartNextRoundFromProp
 | P6 | MarkDelivered 硬校验 + 级联 failed 自愈（收窄：仅救从未跑过的级联阵亡） | **已修复，单测绿**（TestCascadeFailedDependentRevivesWhenDependencyVerifies） |
 | P7 | nonRetryableMarkers 扩名单 8 词 + baseline 先收集后过滤 | **已修复**（goalHadFaultRuns fail-open） |
 
-时间顺序见 [timeline.md](timeline.md)；逐项详情见 findings-P1.md … findings-P7.md；修复执行与验证结果见 [execution-report.md](execution-report.md)。全部七项在分支 `fix/issue-31` 落地：`go build ./...` exit 0，`go test ./internal/...` 除 7 个 skill zip 环境用例（`$HOME/.flowloop/runs/skills` 无写权限，预存限制）外全绿。
+时间顺序见 [timeline.md](timeline.md)；逐项详情见 findings-P1.md … findings-P7.md；修复执行与验证结果见 [execution-report.md](execution-report.md)。全部七项在分支 `fix/issue-31` 落地：`go build ./...` exit 0，`go test ./internal/...` 除 7 个 skill zip 环境用例（`$HOME/.workloop/runs/skills` 无写权限，预存限制）外全绿。

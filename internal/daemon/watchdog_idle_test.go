@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/proto"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // insertToolRow persists one chat_message tool row as persistEvent would

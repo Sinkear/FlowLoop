@@ -14,7 +14,6 @@ type FormState = {
   domain_id: string;
   cron_expression: string;
   timezone: string;
-  category: string;
 };
 
 const INITIAL: FormState = {
@@ -26,7 +25,6 @@ const INITIAL: FormState = {
   domain_id: "",
   cron_expression: "",
   timezone: "UTC",
-  category: "hitl",
 };
 
 export function ScheduleCreateForm({ onClose, onCreated, embedded, initialProjectId }: { onClose: () => void; onCreated?: (schedule: Schedule) => void; embedded?: boolean; initialProjectId?: string }) {
@@ -37,6 +35,10 @@ export function ScheduleCreateForm({ onClose, onCreated, embedded, initialProjec
   const [form, setForm] = useState<FormState>({ ...INITIAL, domain_id: initialProjectId ?? "" });
 
   const set = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
+  // 项目决定验收级别：HOOTL 免复检 / HITL 人工验收 / 未设置按 HITL。
+  const projectLevel = domains?.find((d) => d.id === form.domain_id)?.acceptance_level;
+  const projectLevelLabel = projectLevel === "hootl" ? "HOOTL · 免复检" : projectLevel === "hitl" ? "HITL · 人工验收" : form.domain_id ? "项目未设置 → 按 HITL" : "选择项目后继承";
+  const projectLevelHint = "由所属项目决定；要改去项目设置里改项目验收级别";
   const error = create.error instanceof Error ? create.error.message : null;
 
   return (
@@ -145,15 +147,10 @@ export function ScheduleCreateForm({ onClose, onCreated, embedded, initialProjec
           />
         </Field>
 
-        <Field label="验收分类">
-          <select
-            value={form.category}
-            onChange={(event) => set({ category: event.target.value })}
-            className={inputCls}
-          >
-            <option value="hitl">HITL · 人工验收</option>
-            <option value="hootl">HOOTL · 免复检</option>
-          </select>
+        {/* 验收分类是项目级不变量（RSI-SCOPE-2026-12 D1）：定时任务从项目
+            继承，没有任务级覆盖；提交时也不必带 category。 */}
+        <Field label="验收分类（继承自项目）" hint={projectLevelHint}>
+          <div className={`${inputCls} flex items-center`}>{projectLevelLabel}</div>
         </Field>
 
         <div className="md:col-span-2">

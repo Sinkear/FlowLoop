@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // seedWatchdogCtx builds a daemon with bus + commentSvc + runSvc wired so

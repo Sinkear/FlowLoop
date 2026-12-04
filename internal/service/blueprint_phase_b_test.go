@@ -16,8 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // bpGoalSquad seeds a squad (leader+members with roles) and a squad-assigned
@@ -62,7 +62,7 @@ const capJSONTemplate = `{
   "nodes": [
     {"id": "n1", "type": "task", "title": "do the thing",
      "task": {"assignee": "capability:implementer", "brief": "do it"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n1", "source_handle": "done", "target": "n9"}
@@ -186,7 +186,7 @@ func TestBlueprintCapabilityOnAgentGoalRefused(t *testing.T) {
 	domID := seedDomain(t, st)
 	g, err := gs.Create(ctx, Goal{
 		Title: "agent goal", AssigneeType: "agent", AssigneeID: owner,
-		Status: "backlog", DomainID: domID, Category: "hootl", BlueprintVersionID: versions[0].ID,
+		Status: "backlog", DomainID: domID, BlueprintVersionID: versions[0].ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
@@ -207,7 +207,7 @@ const spawnJSONTemplate = `{
      "spawn": {"assignee": "agent:PLANNER", "brief": "把 {{goal.title}} 拆成子项", "max_children": 3}},
     {"id": "n_after", "type": "task", "title": "整合收尾",
      "task": {"assignee": "agent:PLANNER", "brief": "整合全部子项结果"}},
-    {"id": "n9", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "n9", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "n_plan", "source_handle": "done", "target": "n_after"},
@@ -231,10 +231,10 @@ func bpSpawnFixture(t *testing.T, gs *GoalService, bs *BlueprintService, st *sto
 	if _, err := bs.Publish(ctx, versions[0].ID, "init"); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 	g, err := gs.Create(ctx, Goal{
 		Title: "spawn goal", AssigneeType: "agent", AssigneeID: owner,
-		Status: "backlog", DomainID: domID, Category: "hootl", BlueprintVersionID: versions[0].ID,
+		Status: "backlog", DomainID: domID, BlueprintVersionID: versions[0].ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

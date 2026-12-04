@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // digestDaemonFixture builds a Daemon struct over a fresh store with the
-// marker set to the given schedule id ('' = unset) — enough for the digest
+// marker set to the given schedule id (” = unset) — enough for the digest
 // helpers, which only touch app_settings / goal / run / agent / runtime /
 // machine.
 func digestDaemonFixture(t *testing.T, markerScheduleID string) (*Daemon, *store.Store) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // captureEvents returns a func that drains the buffered capture of every
@@ -127,8 +127,8 @@ func TestHumanReplyToAgentCommentWakesOwner(t *testing.T) {
 	gs, rs, cs, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
-	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID})
 	first := enqueueFirst(t, rs, g)
 
 	// The agent's prior comment in the feed — the reply target.
@@ -276,7 +276,7 @@ func TestHumanReplyToAgentCommentOnSquadGoalWakesLeader(t *testing.T) {
 	ctx := context.Background()
 	leader := seedAgent(t, st, "leader")
 	member := seedAgent(t, st, "member")
-	domID := seedDomain(t, st)
+	domID := seedHootlDomain(t, st)
 
 	// Build a squad: leader + member.
 	squadSvc := NewSquadService(st, events.NewBus())
@@ -288,7 +288,7 @@ func TestHumanReplyToAgentCommentOnSquadGoalWakesLeader(t *testing.T) {
 		t.Fatalf("add member: %v", err)
 	}
 
-	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "squad", AssigneeID: sq.ID, Status: "active", DomainID: domID, Category: "hootl"})
+	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "squad", AssigneeID: sq.ID, Status: "active", DomainID: domID})
 	// The squad's first run is on the leader (owner). Finish it so the reply
 	// enqueues a fresh owner run rather than coalescing.
 	first := enqueueFirst(t, rs, g)
@@ -447,8 +447,8 @@ func TestAskHumanReleasesOnHumanReply(t *testing.T) {
 	gs, rs, cs, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
-	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID})
 	ownerRun := enqueueFirst(t, rs, g)
 
 	// Agent asks, ends its turn → goal holds active (TestAskHumanHoldsGoalActive).
@@ -505,8 +505,8 @@ func TestAskHumanAnsweredDoesNotHold(t *testing.T) {
 	gs, rs, cs, st := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, st, "owner")
-	domID := seedDomain(t, st)
-	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, st)
+	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID})
 	ownerRun := enqueueFirst(t, rs, g)
 	_ = st
 
@@ -540,8 +540,8 @@ func TestNonAskAgentCommentDoesNotHold(t *testing.T) {
 	gs, rs, cs, _ := newTestCluster(t)
 	ctx := context.Background()
 	agentA := seedAgent(t, gs.st, "owner")
-	domID := seedDomain(t, gs.st)
-	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID, Category: "hootl"})
+	domID := seedHootlDomain(t, gs.st)
+	g, _ := gs.Create(ctx, Goal{Title: "g", AssigneeType: "agent", AssigneeID: agentA, Status: "active", DomainID: domID})
 	ownerRun := enqueueFirst(t, rs, g)
 	// A plain agent comment (AskHuman=false) — a progress note, not a question.
 	if _, err := cs.Create(ctx, Comment{

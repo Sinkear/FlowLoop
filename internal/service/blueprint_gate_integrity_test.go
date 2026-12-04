@@ -136,7 +136,7 @@ func TestReviveFailedGateReholdsInsteadOfRun(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "gate goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
@@ -235,7 +235,7 @@ func TestResolveBlueprintGateRefusesPreHoldDecision(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "pre-hold goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

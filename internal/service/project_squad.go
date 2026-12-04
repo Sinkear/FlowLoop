@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // ProjectSquad is a squad's membership in a project. It is intentionally
@@ -30,8 +30,21 @@ func NewProjectSquadService(st *store.Store) *ProjectSquadService {
 // List returns the squads explicitly joined to a project (including rows
 // backfilled from legacy connections/assignees).
 func (s *ProjectSquadService) List(ctx context.Context, domainID string) ([]ProjectSquad, error) {
+	return s.list(ctx, "domain_id", domainID)
+}
+
+// ListBySquad returns the projects a squad has joined. The eval page uses it
+// to auto-fill the project when a squad belongs to exactly one project.
+func (s *ProjectSquadService) ListBySquad(ctx context.Context, squadID string) ([]ProjectSquad, error) {
+	return s.list(ctx, "squad_id", squadID)
+}
+
+func (s *ProjectSquadService) list(ctx context.Context, column, id string) ([]ProjectSquad, error) {
+	if column != "domain_id" && column != "squad_id" {
+		return nil, fmt.Errorf("unsupported project_squad filter %q", column)
+	}
 	rows, err := s.st.DB().QueryContext(ctx,
-		`SELECT domain_id, squad_id, created_at FROM project_squad WHERE domain_id=? ORDER BY created_at ASC`, domainID)
+		`SELECT domain_id, squad_id, created_at FROM project_squad WHERE `+column+`=? ORDER BY created_at ASC`, id)
 	if err != nil {
 		return nil, fmt.Errorf("list project squads: %w", err)
 	}

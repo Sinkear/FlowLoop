@@ -7,9 +7,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // modelResolution is the outcome of resolving agent.model against the

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/acp"
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/proto"
 )
 
 // ── Session backend (决策 6-21): one ACP session, many prompts ──

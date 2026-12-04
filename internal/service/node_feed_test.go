@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // ── node feed tests (决策 6-19) ─────────────────────────────────────────────
@@ -498,7 +498,7 @@ func routerFeedComment(t *testing.T, summary string) (Comment, *SubGoal, string)
 	g, err := gs.Create(ctx, Goal{
 		Title: "router goal", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)

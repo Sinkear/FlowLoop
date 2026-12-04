@@ -14,7 +14,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Sinkear/flowloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/acp"
 )
 
 // ErrUnsupportedProvider is returned when no backend is registered for a
@@ -88,6 +88,11 @@ const (
 	EventToolResult EventType = "tool_result" // a tool call finished
 	EventLog        EventType = "log"
 	EventError      EventType = "error"
+	// EventUsage is the agent's cumulative context/cost snapshot (ACP
+	// usage_update): ContextUsed/ContextSize are the context window fill,
+	// CostUSD is the session spend so far. It is NOT a chat message — the
+	// daemon persists it onto the run row and does not broadcast it.
+	EventUsage EventType = "usage"
 )
 
 // Event is one streamed item during a turn.
@@ -101,6 +106,12 @@ type Event struct {
 	// Status is the tool call status for tool_use/tool_result ("pending",
 	// "in_progress", "completed", "failed").
 	Status string `json:"status,omitempty"`
+	// Usage fields (EventUsage only): latest cumulative snapshot from the
+	// agent, not a per-chunk delta. CostUSD is the session total so far.
+	ContextUsed int     `json:"context_used,omitempty"`
+	ContextSize int     `json:"context_size,omitempty"`
+	CostUSD     float64 `json:"cost_usd,omitempty"`
+	Currency    string  `json:"currency,omitempty"`
 }
 
 // Result is the terminal outcome, delivered exactly once on the Run's Result

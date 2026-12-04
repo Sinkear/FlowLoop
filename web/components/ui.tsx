@@ -365,12 +365,12 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-end justify-between mb-6">
-      <div>
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
         <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.01em] text-ink">{title}</h1>
         {desc && <p className="mt-1 text-sm text-ink-3">{desc}</p>}
       </div>
-      {action}
+      {action && <div className="ml-auto shrink-0">{action}</div>}
     </div>
   );
 }

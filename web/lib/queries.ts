@@ -99,6 +99,7 @@ import {
   setDomainWebhookSecret,
   listConnections,
   listProjectSquads,
+  listSquadProjects,
   addProjectSquad,
   removeProjectSquad,
   createSquadConnection,
@@ -118,9 +119,14 @@ import {
   refreshTemplates,
   applySquadTemplate,
   applyProjectTemplate,
+  applyWorkflowTemplate,
+  getTemplateRepo,
+  setTemplateRepo,
   listRsiSessions,
   getRsiSession,
   getRsiOverview,
+  getTrainingLifecycle,
+  getTaskUsage,
   listRsiRounds,
   updateRsiFinding,
   retryRsiSession,
@@ -141,12 +147,24 @@ import {
   getPlanAlignment,
   getEnvChanges,
   resolveHeldGate,
+  listEvalSuites,
+  createEvalSuite,
+  getEvalSuite,
+  addEvalCase,
+  generateEvalCases,
+  validateEvalCase,
+  freezeEvalSuite,
+  listEvalRuns,
+  getEvalTrainingStatus,
+  saveEvalTrainingConfig,
+  proposeEvalPatch,
 } from "./api";
 import { useWSEvent } from "./ws";
 import type {
   WSEvent,
   ApplySquadOverrides,
   ApplyProjectOverrides,
+  ApplyWorkflowOverrides,
   RsiDetail,
   RsiRound,
   RsiSession,
@@ -197,6 +215,7 @@ export const qk = {
   domainWebhook: (id: string) => ["domainWebhook", id] as const,
   connections: ["connections"] as const,
   projectSquads: (domainId: string) => ["project-squads", domainId] as const,
+  squadProjects: (squadId: string) => ["squad-projects", squadId] as const,
   connectionsBySquad: (squadId: string) => ["connections", { squad_id: squadId }] as const,
   connectionWebhook: (id: string) => ["connectionWebhook", id] as const,
   im: ["im"] as const,
@@ -205,6 +224,8 @@ export const qk = {
   rsiSessions: ["rsi", "sessions"] as const,
   rsiSession: (id: string) => ["rsi", "sessions", id] as const,
   rsiOverview: (days: number) => ["rsi", "overview", days] as const,
+  trainingLifecycle: (domainId: string, days: number) => ["training", "lifecycle", domainId, days] as const,
+  taskUsage: (days: number) => ["usage", "tasks", days] as const,
   rsiRounds: (id: string) => ["rsi", "sessions", id, "rounds"] as const,
   workflowGoal: (goalId: string) => ["workflows", "goals", goalId] as const,
   workflowSquad: (squadId: string, limit: number) =>
@@ -214,6 +235,7 @@ export const qk = {
   blueprint: (id: string) => ["blueprints", id] as const,
   blueprintGraph: (versionId: string) => ["blueprints", "graph", versionId] as const,
   templates: ["templates"] as const,
+  templateRepo: ["template-repo"] as const,
   templatesByType: (type: string) => ["templates", { type }] as const,
   template: (kind: string, id: string) => ["templates", kind, id] as const,
 };
@@ -333,6 +355,7 @@ export function useInstallSkillFromRepo() {
     }) => installSkillFromRepo(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.skills });
+      qc.invalidateQueries({ queryKey: qk.templates });
     },
   });
 }
@@ -937,6 +960,13 @@ export function useProjectSquads(domainId: string) {
     enabled: !!domainId,
   });
 }
+export function useSquadProjects(squadId?: string) {
+  return useQuery({
+    queryKey: qk.squadProjects(squadId ?? ""),
+    queryFn: () => listSquadProjects(squadId!),
+    enabled: !!squadId,
+  });
+}
 export function useAddProjectSquad() {
   const qc = useQueryClient();
   return useMutation({
@@ -1133,6 +1163,23 @@ export function useRefreshTemplates() {
     },
   });
 }
+// The configured practice-library source. Kept separate from the template
+// list so the “configure source” empty state can render before any fetch.
+export function useTemplateRepo() {
+  return useQuery({ queryKey: qk.templateRepo, queryFn: getTemplateRepo });
+}
+
+export function useSetTemplateRepo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: setTemplateRepo,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.templateRepo });
+      qc.invalidateQueries({ queryKey: qk.templates });
+    },
+  });
+}
+
 // Apply a squad template: agents (+embedded skills) → squad → members.
 // On success invalidate agents/squads (the apply created platform rows).
 export function useApplySquadTemplate() {
@@ -1160,6 +1207,22 @@ export function useApplyProjectTemplate() {
       qc.invalidateQueries({ queryKey: qk.squads });
       qc.invalidateQueries({ queryKey: qk.goals });
       qc.invalidateQueries({ queryKey: qk.schedules });
+      qc.invalidateQueries({ queryKey: qk.templates });
+    },
+  });
+}
+
+// Apply a workflow template: creates a squad-owned blueprint and publishes v1.
+// Invalidate the workflow/blueprint lists so the copy appears immediately.
+export function useApplyWorkflowTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ApplyWorkflowOverrides }) =>
+      applyWorkflowTemplate(id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.blueprints });
+      qc.invalidateQueries({ queryKey: qk.squads });
+      qc.invalidateQueries({ queryKey: qk.templates });
     },
   });
 }
@@ -1358,10 +1421,10 @@ export function useSquadWorkflows(squadId: string, limit = 10) {
 // 只读查询；写操作（新草稿/改草稿/发布）走 mutation 后失效 blueprints 键。
 
 // 工作流列表（列表页）。
-export function useBlueprints(squadId?: string) {
+export function useBlueprints(squadId?: string, domainId?: string) {
   return useQuery({
-    queryKey: [...qk.blueprints, { squadId: squadId ?? "" }],
-    queryFn: () => listBlueprints(squadId),
+    queryKey: [...qk.blueprints, { squadId: squadId ?? "", domainId: domainId ?? "" }],
+    queryFn: () => listBlueprints(squadId, domainId),
   });
 }
 
@@ -1570,5 +1633,128 @@ export function useBlueprintAB(blueprintId: string | null, goalA: string | null,
     queryKey: qk.blueprintAB(blueprintId!, goalA!, goalB!),
     queryFn: () => compareBlueprintAB(blueprintId!, goalA!, goalB!),
     enabled: !!blueprintId && !!goalA && !!goalB,
+  });
+}
+
+// ── Phase E 评测集：suite 是版本化的（冻结后不可改），因此 key 带 id。
+export function useEvalSuites(domainId?: string, squadId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ["eval-suites", domainId ?? "", squadId ?? ""],
+    queryFn: () => listEvalSuites(domainId, squadId),
+    enabled,
+  });
+}
+
+export function useEvalSuite(id?: string) {
+  return useQuery({
+    queryKey: ["eval-suite", id ?? ""],
+    queryFn: () => getEvalSuite(id!),
+    enabled: !!id,
+  });
+}
+
+export function useEvalRuns(suiteId?: string) {
+  return useQuery({
+    queryKey: ["eval-runs", suiteId ?? ""],
+    queryFn: () => listEvalRuns(suiteId!, 200),
+    enabled: !!suiteId,
+  });
+}
+
+export function useEvalTrainingStatus() {
+  return useQuery({ queryKey: ["eval-training"], queryFn: getEvalTrainingStatus });
+}
+
+export function useSaveEvalTrainingConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: saveEvalTrainingConfig,
+    onSuccess: (data) => {
+      qc.setQueryData(["eval-training"], data);
+    },
+  });
+}
+
+export function useCreateEvalSuite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: createEvalSuite,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-suites"] }),
+  });
+}
+
+export function useAddEvalCase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, body }: { suiteId: string; body: Parameters<typeof addEvalCase>[1] }) =>
+      addEvalCase(suiteId, body),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", v.suiteId] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useGenerateEvalCases() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, body }: { suiteId: string; body: Parameters<typeof generateEvalCases>[1] }) =>
+      generateEvalCases(suiteId, body),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", v.suiteId] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useValidateEvalCase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ caseId }: { caseId: string; suiteId: string }) => validateEvalCase(caseId),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite"] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+      qc.invalidateQueries({ queryKey: ["eval-runs", v.suiteId] });
+    },
+  });
+}
+
+export function useFreezeEvalSuite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: freezeEvalSuite,
+    onSuccess: (su) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", su.id] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useProposeEvalPatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, baseVersionId }: { suiteId: string; baseVersionId: string }) =>
+      proposeEvalPatch(suiteId, baseVersionId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-runs"] }),
+  });
+}
+
+
+// Loop 工作台 · 训练生命周期（评测集 → 任务 → 发现 → 采纳 → 下一轮）。
+export function useTrainingLifecycle(domainId = "", days = 90) {
+  return useQuery({
+    queryKey: qk.trainingLifecycle(domainId, days),
+    queryFn: () => getTrainingLifecycle({ domainId, days }),
+    refetchInterval: 30_000,
+  });
+}
+
+// Loop 工作台 · 成本页（按任务的金额 + 上下文占用）。30s 轮询让进行中的
+// 任务随着 usage_update 落库自动长大，不需要手动刷新。
+export function useTaskUsage(days = 30) {
+  return useQuery({
+    queryKey: qk.taskUsage(days),
+    queryFn: () => getTaskUsage(days),
+    refetchInterval: 30_000,
   });
 }

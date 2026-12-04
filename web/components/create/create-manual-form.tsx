@@ -20,6 +20,7 @@ export function CreateManualForm({
   projectId,
   blueprintVersionId,
   squadId,
+  loopMode,
   onClose,
   onDone,
 }: {
@@ -28,6 +29,7 @@ export function CreateManualForm({
   projectId?: string;
   blueprintVersionId?: string;
   squadId?: string;
+  loopMode?: boolean;
   onClose?: () => void;
   /** 创建成功：调用方决定是跳详情还是收起弹窗。 */
   onDone?: (dest: string) => void;
@@ -44,6 +46,7 @@ export function CreateManualForm({
         initialProjectId={projectId}
         initialBlueprintVersionId={blueprintVersionId}
         initialSquadId={squadId}
+        loopMode={loopMode}
         onClose={close}
         onCreated={(goal) => done(`/goals/${goal.id}`)}
       />

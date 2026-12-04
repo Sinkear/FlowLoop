@@ -20,9 +20,9 @@ import (
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/skip2/go-qrcode"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // Connector is the IM connection manager: the Web-driven Feishu connect
@@ -202,8 +202,8 @@ func (c *Connector) StartRegistration(ctx context.Context) (string, QRInfo, erro
 func (c *Connector) registrationOptions() *registration.Options {
 	return &registration.Options{
 		AppPreset: &registration.AppPreset{
-			Name: "flowloop-bot",
-			Desc: "flowloop butler: your AI workflow steward — work goes to me, checkpoints come to you",
+			Name: "workloop-bot",
+			Desc: "workloop butler: your AI workflow steward — work goes to me, checkpoints come to you",
 		},
 		Addons: &registration.AppAddons{
 			Scopes: registration.AppAddonsScopes{

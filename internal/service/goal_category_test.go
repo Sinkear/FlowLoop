@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // TestGoalCategoryHITLParkedByGate is the HITL control arm for the v3
@@ -111,17 +111,25 @@ func TestGoalCategoryHOOTLAutoCompletes(t *testing.T) {
 	gs, rs, _, st := newTestCluster(t)
 	ctx := context.Background()
 	agent := seedAgent(t, st, "A")
-	domID := seedDomainWithGates(t, st)
+	// D1: the unattended arm is a PROJECT-level promise — the project must say
+	// hootl; a task may not declare it on its own.
+	dom, err := NewDomainService(st, events.NewBus()).Create(ctx, Domain{
+		Name: "hootl-gated-domain", GitURL: "https://example.com/hootl-gated.git", AcceptanceLevel: AcceptanceHOOTL,
+	})
+	if err != nil {
+		t.Fatalf("seed hootl domain: %v", err)
+	}
+	domID := dom.ID
 
 	g, err := gs.Create(ctx, Goal{
-		Title: "unattended work", Category: "hootl",
+		Title: "unattended work",
 		AssigneeType: "agent", AssigneeID: agent, Status: "active", DomainID: domID,
 	})
 	if err != nil {
 		t.Fatalf("create goal: %v", err)
 	}
 	if g.Category != "hootl" {
-		t.Fatalf("explicit category must be kept, got %q", g.Category)
+		t.Fatalf("category must be derived from the project, got %q", g.Category)
 	}
 
 	type finishedPayload struct {
@@ -205,8 +213,7 @@ func TestGoalAcceptancePrecedence(t *testing.T) {
 	cases := []struct{ name, domainID, category, want string }{
 		{"project hootl + empty task", hootlDom, "", "hootl"},
 		{"project unset + empty task", unsetDom, "", "hitl"},
-		{"explicit hitl overrides project hootl", hootlDom, "hitl", "hitl"},
-		{"explicit hootl overrides project unset", unsetDom, "hootl", "hootl"},
+		{"explicit value agreeing with the project", hootlDom, "hootl", "hootl"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,6 +234,24 @@ func TestGoalAcceptancePrecedence(t *testing.T) {
 			}
 			if got.Category != tc.want {
 				t.Fatalf("stored category = %q, want %q", got.Category, tc.want)
+			}
+		})
+	}
+
+	// D1: an explicit task value that DISAGREES with the project is a client
+	// bug — rejected (400), never a silent override. This is the assertion the
+	// web form no longer offers; the API keeps it honest.
+	for _, tc := range []struct{ name, domainID, category string }{
+		{"explicit hitl disagrees with project hootl", hootlDom, "hitl"},
+		{"explicit hootl disagrees with unset (hitl) project", unsetDom, "hootl"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := gs.Create(ctx, Goal{
+				Title: tc.name, Category: tc.category,
+				AssigneeType: "agent", AssigneeID: agent, Status: "active", DomainID: tc.domainID,
+			})
+			if !errors.Is(err, ErrValidation) {
+				t.Fatalf("override must be ErrValidation, got %v", err)
 			}
 		})
 	}

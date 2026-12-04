@@ -296,7 +296,7 @@ export function WorkbenchCreateScreen({
             autoFocus
           />
           <p className="mt-2 text-center text-[11px] text-ink-3">
-            管家会补齐字段并用 flowloop CLI 落地；想边聊边改，发出去之后继续追问就行。
+            管家会补齐字段并用 workloop CLI 落地；想边聊边改，发出去之后继续追问就行。
           </p>
           {notice ? <div className="mt-3">{notice}</div> : null}
         </div>

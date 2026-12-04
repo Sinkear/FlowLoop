@@ -3,7 +3,7 @@ package ws
 import (
 	"net/http"
 
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/logging"
 	"github.com/gorilla/websocket"
 )
 

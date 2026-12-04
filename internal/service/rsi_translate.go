@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/logging"
 )
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -72,7 +72,7 @@ type translateCtx struct {
 	g         *WorkflowGraph
 	remaining int // remaining cap budget; -1 = uncapped
 	seen      map[string]bool
-	touched   map[string]bool // node/edge keys already claimed by a draft (this run + live proposals)
+	touched   map[string]bool   // node/edge keys already claimed by a draft (this run + live proposals)
 	owners    map[string]string // patch key → proposal id of the live pending/approved proposal that claimed it (P3 visibility)
 	blocked   []translationBlock
 	cats      map[string]bool
@@ -88,8 +88,8 @@ type translateCtx struct {
 type translationBlock struct {
 	FindingCategory string `json:"category"`
 	ProposalTitle   string `json:"proposal_title"`
-	Reason          string `json:"reason"`               // "touched" | "same-title"
-	Key             string `json:"key,omitempty"`         // the claimed node/edge key (touched)
+	Reason          string `json:"reason"`                      // "touched" | "same-title"
+	Key             string `json:"key,omitempty"`               // the claimed node/edge key (touched)
 	OwnerProposalID string `json:"owner_proposal_id,omitempty"` // the live proposal holding the key/title
 }
 
@@ -979,7 +979,7 @@ func translateHumanWait(ctx context.Context, s *RSIService, t *translateCtx, f R
 	var inbound []SpecEdge
 	for i := range t.spec.Nodes {
 		n := &t.spec.Nodes[i]
-		if n.Type != "end" || n.End == nil || n.End.Outcome == "failure" {
+		if n.Type != "end" {
 			continue
 		}
 		var got []SpecEdge
@@ -998,7 +998,7 @@ func translateHumanWait(ctx context.Context, s *RSIService, t *translateCtx, f R
 		}
 	}
 	if end == nil {
-		logging.Debugf("[rsi] auto-proposal skipped for goal %s: no success end node with direct task inbound", t.goalID)
+		logging.Debugf("[rsi] auto-proposal skipped for goal %s: no end node with direct task inbound", t.goalID)
 		return nil, nil
 	}
 	packID := t.freeNodeID("rsi_review_pack")

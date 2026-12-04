@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Phase D (proposal §13) tests:
@@ -41,7 +41,7 @@ func chain4JSON(withDataFlow bool) string {
      "task": {"assignee": "agent:WORKER", "brief": "third independent step"}},
     {"id": "t4", "type": "task", "title": "step four",
      "task": {"assignee": "agent:WORKER", "brief": "fourth independent step"}},
-    {"id": "end_ok", "type": "end", "title": "fin", "end": {"outcome": "success"}}
+    {"id": "end_ok", "type": "end", "title": "fin"}
   ],
   "edges": [
     {"source": "t1", "source_handle": "done", "target": "t2"},
@@ -62,7 +62,7 @@ func runPinnedTrainGoalToDone(t *testing.T, gs *GoalService, rs *RunService, st 
 	// would skip the compile step entirely — that is the engine's guarantee).
 	g, err := gs.Create(ctx, Goal{
 		Title: title, AssigneeType: "agent", AssigneeID: workerID,
-		Status: "backlog", DomainID: domainID, Category: "hootl", ExecutionMode: "train",
+		Status: "backlog", DomainID: domainID, ExecutionMode: "train",
 		BlueprintVersionID: versionID, SampleRate: 1,
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func proposalsOf(t *testing.T, bs *BlueprintService, bpID string) []BlueprintPro
 // proposal. Re-analyzing must not double-draft (title dedup).
 func TestPhaseDAutoProposalChainToFork(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	worker := seedAgent(t, st, "d1w-"+newID()[:8])
 
 	content := strings.ReplaceAll(chain4JSON(false), "agent:WORKER", "agent:"+worker)
@@ -267,7 +267,7 @@ func TestPhaseDAutoProposalChainToFork(t *testing.T) {
 // must refuse (no proposal at all, even though serial_chain fires).
 func TestPhaseDAutoProposalSkipsDataFlowChain(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	worker := seedAgent(t, st, "d2w-"+newID()[:8])
 
 	content := strings.ReplaceAll(chain4JSON(true), "agent:WORKER", "agent:"+worker)
@@ -294,14 +294,14 @@ func TestPhaseDAutoProposalSkipsDataFlowChain(t *testing.T) {
 // spec — even if a serial_chain finding exists, nothing can be patched.
 func TestPhaseDAutoProposalIgnoresInferGoals(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	worker := seedAgent(t, st, "d3w-"+newID()[:8])
 
 	// infer-mode train goal with a hand-built serial chain: 3 sub-goals,
 	// each depending on the previous one.
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "D3 infer goal", AssigneeType: "agent", AssigneeID: worker,
-		Status: "active", DomainID: dom, ExecutionMode: "train", SampleRate: 1, Category: "hootl",
+		Status: "active", DomainID: dom, ExecutionMode: "train", SampleRate: 1,
 	})
 	if err != nil {
 		t.Fatalf("goal: %v", err)

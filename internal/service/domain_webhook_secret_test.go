@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 // TestSetWebhookSecret covers the explicit write/clear path for the repo-level
@@ -18,7 +18,7 @@ func TestSetWebhookSecret(t *testing.T) {
 
 	d, err := svc.Create(ctx, Domain{
 		Name:   "webhook-secret",
-		GitURL: "https://github.com/Sinkear/flowloop.git",
+		GitURL: "https://github.com/Sinkear/workloop.git",
 	})
 	if err != nil {
 		t.Fatalf("create domain: %v", err)

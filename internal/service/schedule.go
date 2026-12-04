@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Schedule is a cron-triggered goal template. Each firing clones a fresh goal
@@ -106,14 +106,26 @@ func (s *ScheduleService) validateSchedule(ctx context.Context, sch *Schedule) e
 	default:
 		return NewValidationError("assignee_type must be agent or squad")
 	}
-	// v3 HITL/HOOTL: each fired goal inherits this mode. Empty means the
-	// default human-in-the-loop; anything else is a client bug.
-	switch sch.Category {
-	case "":
-		sch.Category = "hitl"
-	case "hitl", "hootl":
-	default:
+	// v4 (RSI-SCOPE-2026-12 D1): a fired goal's category is DERIVED from its
+	// project, so the schedule stores the derived value too — one place to
+	// change the human commitment (the project), not one per schedule. An
+	// explicit disagreement is a client bug; an agreeing value is accepted.
+	level, domainFound, err := effectiveDomainLevel(ctx, s.st.DB(), sch.DomainID)
+	if err != nil {
+		return err
+	}
+	if sch.Category != "" && sch.Category != AcceptanceHITL && sch.Category != AcceptanceHOOTL {
 		return NewValidationError("category must be hitl or hootl")
+	}
+	if sch.Category != "" && domainFound && sch.Category != level {
+		return NewValidationError(fmt.Sprintf(
+			"category %q conflicts with the project's acceptance level %q: a schedule's category is derived from the project and cannot be overridden",
+			sch.Category, level))
+	}
+	if domainFound {
+		sch.Category = level
+	} else if sch.Category == "" {
+		sch.Category = AcceptanceHITL
 	}
 	// Phase C (WEB-IA-REDESIGN D3/D5): the workflow pin is validated ONCE, when
 	// the schedule is saved — the daemon copies it onto every fired goal
@@ -141,6 +153,14 @@ func (s *ScheduleService) validateSchedule(ctx context.Context, sch *Schedule) e
 		}
 		if ownerSquad != "" && sch.AssigneeID != ownerSquad {
 			return NewValidationError("workflow belongs to a different squad — pick one of this squad's workflows or use auto-decomposition")
+		}
+		// V7 (RSI-SCOPE-2026-12 D2), same rule as a hand-created goal: the pin
+		// is checked once at save, so a schedule never promises a human gate on
+		// a project that will not staff one.
+		if problems, err := pinnedVersionAcceptanceProblem(ctx, s.st.DB(), sch.BlueprintVersionID, sch.Category); err != nil {
+			return err
+		} else if len(problems) > 0 {
+			return acceptanceGateError(sch.BlueprintVersionID, problems)
 		}
 	}
 	// The analysis axis mirrors goal validation exactly (same accepted values,
@@ -282,7 +302,7 @@ func (s *ScheduleService) Update(ctx context.Context, id string, sch Schedule) (
 		}
 		// Category is not identity, but a time-only edit must not silently
 		// flip the built-in schedule's mode: empty carries forward (same rule
-		// as timezone), a non-empty value is an explicit mode change.
+		// as timezone); validateSchedule then re-derives it from the project.
 		if sch.Category == "" {
 			sch.Category = existing.Category
 		}

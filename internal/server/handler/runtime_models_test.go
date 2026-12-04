@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/daemon"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/daemon"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // modelsResponse mirrors the GET /runtimes/{id}/models contract exactly:

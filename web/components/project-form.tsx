@@ -165,12 +165,21 @@ export function ProjectForm({ project, onClose, onCreated, embedded }: { project
       <form id="project-form" onSubmit={submit} className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="名称">
-            <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="如：flowloop" required />
+            <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="如：workloop" required />
           </Field>
           <Field label="验收级别" hint={ACCEPTANCE_DESC[level]}>
             <Segmented
               value={level}
-              onChange={(v) => setLevelState(v)}
+              onChange={(v) => {
+                if (v === "hootl" && project && project.acceptance_level !== "hootl") {
+                  // D4 (RSI-SCOPE-2026-12): 切到 HOOTL 等于撤销对在建任务的
+                  // 人工复核承诺。存在在建任务时后端会拒绝，这里先讲清楚。
+                  if (!window.confirm("切到 HOOTL 后，项目里的任务不会再有人工复核收尾，含人工 gate 的工作流也不能再用。存在在建任务时会被后端拒绝——确定切换？")) {
+                    return;
+                  }
+                }
+                setLevelState(v);
+              }}
               options={[
                 { value: "", label: "待定" },
                 { value: "hitl", label: "人工验收 HITL" },
@@ -234,7 +243,7 @@ export function ProjectForm({ project, onClose, onCreated, embedded }: { project
               <input value={branch} onChange={(e) => setBranch(e.target.value)} className={inputCls} placeholder="main" />
             </Field>
             <Field label="提交身份">
-              <input value={identity} onChange={(e) => setIdentity(e.target.value)} className={inputCls} placeholder="flowloop-bot <bot@example.com>" />
+              <input value={identity} onChange={(e) => setIdentity(e.target.value)} className={inputCls} placeholder="workloop-bot <bot@example.com>" />
             </Field>
             <div className="md:col-span-2">
               <Field label="访问令牌" hint="用于 clone / push / webhook / 读写 PR；编辑时留空表示保持原令牌。">

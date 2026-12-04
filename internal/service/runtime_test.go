@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/link"
+	"github.com/Sinkear/workloop/internal/link"
 )
 
 // TestRuntimeModelsEndpoint covers RuntimeService.Models: identity fields

@@ -46,8 +46,8 @@ import type { Agent, ChatConversationMeta, Runtime, Skill } from "@/lib/types";
 //   GET /chat/conversations       [{id,title,participants,message_count,...}]
 //   GET /chat/conversations/<id>  {..meta, messages:[...]}（打开时才拉整段）
 //   PUT /chat/conversations/<id>  前端去抖保存（流式回复期间不逐字写）
-// localStorage 只剩两件小事：flowloop-chat-active-v1（本浏览器上次打开哪段）
-// 和旧版 flowloop-chat-index-v1 / conv key —— 首次访问自动导入服务端后删掉。
+// localStorage 只剩两件小事：workloop-chat-active-v1（本浏览器上次打开哪段）
+// 和旧版 workloop-chat-index-v1 / conv key —— 首次访问自动导入服务端后删掉。
 // 只存文本事件；工具卡片的输入输出已在事件里，加载历史后仍能展开。
 
 type ChatMsg = ChatEvent & {
@@ -66,10 +66,10 @@ type ConvMeta = {
   messageCount: number;
 };
 
-const ACTIVE_KEY = "flowloop-chat-active-v1";
-const LEGACY_INDEX_KEY = "flowloop-chat-index-v1";
-const LEGACY_IMPORTED_KEY = "flowloop-chat-imported-v1";
-const legacyConvKey = (id: string) => `flowloop-chat-conv-v1-${id}`;
+const ACTIVE_KEY = "workloop-chat-active-v1";
+const LEGACY_INDEX_KEY = "workloop-chat-index-v1";
+const LEGACY_IMPORTED_KEY = "workloop-chat-imported-v1";
+const legacyConvKey = (id: string) => `workloop-chat-conv-v1-${id}`;
 const MAX_CONVS = 30;
 const MAX_MSGS = 300;
 const NEW_TITLE = "新对话";
@@ -111,7 +111,7 @@ function clearLegacyHistory(index: ConvMeta[]) {
 
 // 旧版管家历史迁移：只迁移一次，迁完删旧 key，避免两套记录同时存在。
 function migrateLegacy(): { meta: ConvMeta; messages: ChatMsg[] } | null {
-  for (const key of ["flowloop-chat-history-steward", "flowloop-chat-history"]) {
+  for (const key of ["workloop-chat-history-steward", "workloop-chat-history"]) {
     const old = readJSON<ChatEvent[]>(key);
     if (!Array.isArray(old) || !old.length) continue;
     const now = Date.now();
@@ -316,11 +316,11 @@ export function ChatWorkbench({ className, shownTick = 0 }: { className?: string
   // 组件常驻（只在离开 /chat 时隐藏），所以离开页面后回复继续、呼吸点继续亮；
   // 刷新页面后广播一次 0，避免旧状态残留。
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent("flowloop-chat-busy", { detail: { count: busyCount } }));
+    window.dispatchEvent(new CustomEvent("workloop-chat-busy", { detail: { count: busyCount } }));
   }, [busyCount]);
   useEffect(() => {
     return () => {
-      window.dispatchEvent(new CustomEvent("flowloop-chat-busy", { detail: { count: 0 } }));
+      window.dispatchEvent(new CustomEvent("workloop-chat-busy", { detail: { count: 0 } }));
     };
   }, []);
 
@@ -1433,7 +1433,7 @@ function AgentLine({ agentName, show }: { agentName?: string; show: boolean }) {
 
 /**
  * 「已创建」跳转卡片：管家在回复里给出实体路径（或技能约定的
- * [[flowloop:open /projects/<id>|打开项目]] 标记）时，对话里直接给一张
+ * [[workloop:open /projects/<id>|打开项目]] 标记）时，对话里直接给一张
  * 可点的卡，省得用户复制路径再粘地址栏。
  */
 function ChatLinkCards({ links }: { links: EntityLink[] }) {

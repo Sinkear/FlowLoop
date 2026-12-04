@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // blueprintNodeCount counts the compiled spec ledger rows for a goal.
@@ -85,7 +85,7 @@ func TestCreateActivePinnedBlueprintCompiles(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "bp active", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "active",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create active pinned goal: %v", err)
@@ -127,7 +127,7 @@ func TestCreateBacklogPinnedBlueprintCompilesOnActivate(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "bp backlog", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "backlog",
-		Category: "hootl", BlueprintVersionID: v.ID,
+		BlueprintVersionID: v.ID,
 	})
 	if err != nil {
 		t.Fatalf("create backlog pinned goal: %v", err)
@@ -166,7 +166,6 @@ func TestCreateActiveInferGoalHasNoBlueprintNodes(t *testing.T) {
 	g, err := gs.Create(ctx, Goal{
 		Title: "infer active", Description: "d", DomainID: domID,
 		AssigneeType: "agent", AssigneeID: owner, Status: "active",
-		Category: "hootl",
 	})
 	if err != nil {
 		t.Fatalf("create active infer goal: %v", err)

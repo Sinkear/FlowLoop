@@ -2,8 +2,8 @@
 
 - 日期：2026-11-26
 - 蓝本：自动升级流水线（051dbbd8f71ef729a1050ae9aa78a099）
-- 关联 issue：https://github.com/Sinkear/FlowLoop/issues/31
-- 来源材料：`sources/FlowLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md`（附件原文，未改动）
+- 关联 issue：https://github.com/Sinkear/WorkLoop/issues/31
+- 来源材料：`sources/WorkLoop自动升级流水线-三任务对照复盘与提案闭环问题记录.md`（附件原文，未改动）
 - 复盘范围：2026-11-26 三任务对照复盘（R1 agent-browser / R2 drawio / R3 openviking，全 pinned v1=16ebee24dd5c3e64f1328d5225c038c5）
 
 ## 结论（TL;DR）
@@ -44,7 +44,7 @@
 ## 指标
 
 - `go build ./...`：exit 0。
-- `go test ./internal/...`：**全绿**，仅 7 个 skill zip 用例失败＝预存环境限制（`$HOME/.flowloop/runs/skills` 无写权限；用 `HOME=/tmp/dsh-testhome GOPATH=/home/sinkear/go` 跑即全 PASS），与本次改动无关。
+- `go test ./internal/...`：**全绿**，仅 7 个 skill zip 用例失败＝预存环境限制（`$HOME/.workloop/runs/skills` 无写权限；用 `HOME=/tmp/dsh-testhome GOPATH=/home/sinkear/go` 跑即全 PASS），与本次改动无关。
 - 新增测试 3 个：`TestBlueprintVersionDiffListsFieldChanges`（P1）、`TestApproveProposalAutoRebasesSibling`（P2）、`TestCascadeFailedDependentRevivesWhenDependencyVerifies`（P6，`internal/service/revive_cascade_test.go`）。
 - 回归系列全绿：`TestNextRound*`(5)、`TestDraftProposalFromFinding*`(2)、`TestPhaseDAutoProposal*`(4)、`TestBlueprintProposal*`(3)、`TestAnalyzeRoundNumberingScopedByWorkflowOwner`、`TestRetryGatedSubGoalRespectsDependsOn`、`TestDependsOnDependencyFailureCascades`、`TestWakeReleaseCarriesDispatchAnchor`。
 - web：7 文件 `tsc --noEmit` exit 0；未起 dev server 做人工验收（见 execution-report.md §3）。

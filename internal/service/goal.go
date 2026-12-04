@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -70,6 +70,15 @@ type Goal struct {
 	ContentCapture string  `json:"content_capture"` // none|redacted|full
 	BudgetUSD      float64 `json:"budget_usd"`
 	SampleRate     float64 `json:"sample_rate"`
+	// IterationFocus is the direction this Loop round asks the executor, judge
+	// and proposer to lean towards (balanced|token|tool|speed|pass_rate|quality).
+	// Empty on infer goals; train goals default to balanced. It belongs to the
+	// ROUND, not to the eval suite or the workflow.
+	IterationFocus string `json:"iteration_focus"`
+	// RequireEvalSuite is a transient request flag (never persisted): a Loop
+	// task must not start before its squad has a frozen eval suite for the
+	// pinned workflow. The HTTP body carries it; List/Get never scan it.
+	RequireEvalSuite bool `json:"require_eval_suite,omitempty"`
 	// BlueprintVersionID pins a published blueprint version (Phase A,
 	// docs/BLUEPRINT-PROPOSAL.md): '' = infer mode (leader plans freely —
 	// semantics unchanged); non-empty = the goal is spec-driven — Activate
@@ -134,7 +143,7 @@ const maxAttempts = 3
 // e.g. "401 Unauthorized"): markers must be lowercase, and isNonRetryable
 // lowercases the summary before matching — same convention as
 // classifyFailure (failure_explain.go).
-// (RSI R2 提案3【已批准】—— 基线重建 flowloop-int-v2 时语义化重放)
+// (RSI R2 提案3【已批准】—— 基线重建 workloop-int-v2 时语义化重放)
 //
 // P7 (issue #31): quota/billing markers added. Live: 11-26 the SAME
 // "免费 Token 额度已用完" summary retried 9 times across two windows
@@ -315,19 +324,30 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 	if g.CreatedByType == "" {
 		g.CreatedByType = "human"
 	}
-	// v3 HITL/HOOTL acceptance precedence: an explicit task-level category
-	// (hitl/hootl) always wins; when the task leaves it empty, inherit the
-	// project default from the domain's 验收级别 (acceptance_level), and fall
-	// back to the platform default hitl. Any other value is a client bug and
-	// must be rejected rather than silently treated as hitl (it would
-	// park/goal-done the wrong way).
-	if g.Category == "" {
-		g.Category = s.inheritAcceptanceCategory(ctx, g.DomainID)
+	// v4 (RSI-SCOPE-2026-12 D1): the PROJECT's acceptance level is the
+	// invariant and goal.category is DERIVED from it — a single task must not
+	// promise a different human commitment than its project. An explicit
+	// value that disagrees with the project is a client bug: rejected (400)
+	// rather than silently overridden. An agreeing value is still accepted so
+	// old clients keep working. A project left unset ("") behaves as hitl —
+	// the human checkpoint is the safe default.
+	level, domainFound, err := effectiveDomainLevel(ctx, s.st.DB(), g.DomainID)
+	if err != nil {
+		return nil, err
 	}
-	switch g.Category {
-	case "hitl", "hootl":
-	default:
+	if g.Category != "" && g.Category != AcceptanceHITL && g.Category != AcceptanceHOOTL {
 		return nil, NewValidationError("category must be hitl or hootl")
+	}
+	if g.Category != "" && domainFound && g.Category != level {
+		return nil, NewValidationError(fmt.Sprintf(
+			"category %q conflicts with the project's acceptance level %q: goal.category is derived from the project and cannot be overridden (change the project's acceptance level instead)",
+			g.Category, level))
+	}
+	if domainFound {
+		g.Category = level
+	}
+	if g.Category == "" {
+		g.Category = AcceptanceHITL
 	}
 	// Note: review is a transitive status (the checkpoint gate) — reject it at
 	// creation so callers can't plant a goal in a waiting state. (blocked was
@@ -407,6 +427,7 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 	// a PUBLISHED version, and an owned workflow must match the task's squad.
 	// Legacy (squad_id='') pins stay readable for already-pinned goals/tests;
 	// new UI never offers them.
+	pinnedByDefault := false
 	if g.BlueprintVersionID == "" && g.AssigneeType == "squad" && g.AssigneeID != "" && !g.SkipDefaultWorkflow {
 		var defWorkflow string
 		if err := s.st.DB().QueryRowContext(ctx,
@@ -422,6 +443,7 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 				return nil, fmt.Errorf("load squad default workflow version: %w", err)
 			}
 			g.BlueprintVersionID = defaultPin
+			pinnedByDefault = defaultPin != ""
 			if defaultPin != "" && !modeProvided {
 				g.ExecutionMode = "train"
 			}
@@ -447,7 +469,80 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 				return nil, NewValidationError("workflow belongs to a different squad — pick one of this task's squad workflows or use auto-decomposition")
 			}
 		}
+		// V7 (RSI-SCOPE-2026-12 D2): a hootl project must not bind a workflow
+		// containing gate nodes — a gate is a human decision point. Checked
+		// here (binding) because blueprints are squad-owned and carry no
+		// domain: the project level is only knowable at the binding site.
+		if problems, err := pinnedVersionAcceptanceProblem(ctx, s.st.DB(), g.BlueprintVersionID, g.Category); err != nil {
+			return nil, err
+		} else if len(problems) > 0 {
+			if pinnedByDefault {
+				// The pin came from the squad's default workflow, not from the
+				// caller: refusing creation would brick the project until the
+				// squad republishes. Drop the default instead (auto-decompose)
+				// — same degradation the schedule firer uses — and say so.
+				logging.Warnf("goal: hootl project %s cannot use squad %s's gate-bearing default workflow %s — creating without a workflow",
+					g.DomainID, g.AssigneeID, g.BlueprintVersionID)
+				g.BlueprintVersionID = ""
+				// No pin, no subject to optimise: train without a workflow
+				// would open an RSI session that never sees a spec.
+				g.ExecutionMode = "infer"
+			} else {
+				return nil, acceptanceGateError(g.BlueprintVersionID, problems)
+			}
+		}
 	}
+	// The focus (a Loop round's optimisation direction) and the eval-suite
+	// guard are resolved AFTER the workflow pin: a squad task with no explicit
+	// mode can become train because its default workflow was just pinned, and
+	// the guard needs the pin's blueprint id. Doing either earlier would let a
+	// default-workflow task bypass both.
+	if g.RequireEvalSuite && g.ExecutionMode != "train" {
+		return nil, NewValidationError(
+			"Loop 任务必须绑定一个可用的工作流：当前没有固定的工作流版本（默认工作流不可用、被跳过或属于不可执行的自动拆解），无法发起训练。")
+	}
+	if g.ExecutionMode == "train" {
+		if g.IterationFocus == "" {
+			g.IterationFocus = IterationFocusBalanced
+		}
+		focus, err := NormalizeIterationFocus(g.IterationFocus)
+		if err != nil {
+			return nil, err
+		}
+		g.IterationFocus = focus
+	} else {
+		if strings.TrimSpace(g.IterationFocus) != "" {
+			return nil, NewValidationError("iteration_focus only applies to train goals")
+		}
+		g.IterationFocus = ""
+	}
+	if g.RequireEvalSuite {
+		if g.AssigneeType != "squad" || g.AssigneeID == "" || g.BlueprintVersionID == "" {
+			return nil, NewValidationError("a Loop task needs a squad and a pinned workflow — select the squad's workflow before starting a training round")
+		}
+		status, version, err := loopSuiteForWorkflow(ctx, s.st.DB(), g.AssigneeID, g.DomainID, g.BlueprintVersionID)
+		if err != nil {
+			return nil, err
+		}
+		switch status {
+		case SuiteFrozen:
+			// ready: any frozen suite of this squad+workflow gives the loop a
+			// reproducible baseline; the exact pinned version is preferred by
+			// the lookup but not required (a vN+1 round measures against the
+			// existing vN baseline).
+		case SuiteDraft:
+			return nil, NewValidationError(fmt.Sprintf(
+				"这个工作流的评测集还是草稿（v%d）：先到 Loop → 评测集冻结它，再发起训练。", version))
+		case "":
+			return nil, NewValidationError(
+				"这个训练任务还没有评测集：请先到 Loop → 评测集，按「小队 + 工作流」创建并冻结一套判据。没有同题基线，训练结果无法比较。")
+		default:
+			return nil, NewValidationError(fmt.Sprintf(
+				"这个工作流的评测集是 %s：Loop 需要一套已冻结的评测集。", status))
+		}
+	}
+	// Transient request flag only; never echo it back as goal state.
+	g.RequireEvalSuite = false
 	g.ID = newID()
 	g.CreatedAt = now()
 
@@ -462,9 +557,9 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 		domainID = g.DomainID
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO goal (id,title,description,domain_id,assignee_type,assignee_id,status,category,handoff_note,created_by_type,created_by_id,created_at,source_ref,connection_id,execution_mode,content_capture,budget_usd,sample_rate,blueprint_version_id)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		g.ID, g.Title, g.Description, domainID, g.AssigneeType, g.AssigneeID, g.Status, g.Category, g.HandoffNote, g.CreatedByType, g.CreatedByID, g.CreatedAt, g.SourceRef, g.ConnectionID, g.ExecutionMode, g.ContentCapture, g.BudgetUSD, g.SampleRate, g.BlueprintVersionID); err != nil {
+		`INSERT INTO goal (id,title,description,domain_id,assignee_type,assignee_id,status,category,handoff_note,created_by_type,created_by_id,created_at,source_ref,connection_id,execution_mode,content_capture,budget_usd,sample_rate,iteration_focus,blueprint_version_id)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		g.ID, g.Title, g.Description, domainID, g.AssigneeType, g.AssigneeID, g.Status, g.Category, g.HandoffNote, g.CreatedByType, g.CreatedByID, g.CreatedAt, g.SourceRef, g.ConnectionID, g.ExecutionMode, g.ContentCapture, g.BudgetUSD, g.SampleRate, g.IterationFocus, g.BlueprintVersionID); err != nil {
 		return nil, fmt.Errorf("insert goal: %w", err)
 	}
 	// The creation activity carries the category: the UI timeline reads this
@@ -500,6 +595,11 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 		content := "[@" + label + "](mention://" + g.AssigneeType + "/" + g.AssigneeID + ") " + g.Title
 		if g.Description != "" {
 			content += "\n" + g.Description
+		}
+		if g.ExecutionMode == "train" && g.IterationFocus != "" {
+			content += "\n\n当前迭代轮次方向：" + IterationFocusLabel(g.IterationFocus) + "。" +
+				IterationFocusGuidance(g.IterationFocus) +
+				"\n这是这一轮的方向：执行、判读与后续提案都先按它取舍；它不放宽 mandatory、判读标准或质量门。"
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO comment (id,goal_id,author_type,author_id,parent_id,content,created_at) VALUES (?,?,?,?,NULL,?,?)`,
@@ -567,7 +667,7 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 
 func (s *GoalService) List(ctx context.Context) ([]Goal, error) {
 	rows, err := s.st.DB().QueryContext(ctx,
-		`SELECT g.id,g.title,g.description,g.domain_id,g.assignee_type,g.assignee_id,g.status,g.category,g.handoff_note,g.review_request,g.human_iterations,g.created_by_type,g.created_by_id,g.created_at,g.source_ref,g.connection_id,g.attention,g.execution_mode,g.content_capture,g.budget_usd,g.sample_rate,g.blueprint_version_id,
+		`SELECT g.id,g.title,g.description,g.domain_id,g.assignee_type,g.assignee_id,g.status,g.category,g.handoff_note,g.review_request,g.human_iterations,g.created_by_type,g.created_by_id,g.created_at,g.source_ref,g.connection_id,g.attention,g.execution_mode,g.content_capture,g.budget_usd,g.sample_rate,g.iteration_focus,g.blueprint_version_id,
 		        (SELECT r.agent_id FROM run r WHERE r.goal_id = g.id AND r.status IN ('running','queued') ORDER BY r.created_at DESC LIMIT 1),
 		        CASE WHEN g.status != 'review' THEN ''
 		     WHEN (SELECT COUNT(*) FROM run r WHERE r.goal_id=g.id AND r.role='review' AND r.status IN ('queued','running')) = 0 THEN 'awaiting_approval'
@@ -585,7 +685,7 @@ func (s *GoalService) List(ctx context.Context) ([]Goal, error) {
 	for rows.Next() {
 		var g Goal
 		var domainID, currentAgent sql.NullString
-		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &domainID, &g.AssigneeType, &g.AssigneeID, &g.Status, &g.Category, &g.HandoffNote, &g.ReviewRequest, &g.HumanIterations, &g.CreatedByType, &g.CreatedByID, &g.CreatedAt, &g.SourceRef, &g.ConnectionID, &g.Attention, &g.ExecutionMode, &g.ContentCapture, &g.BudgetUSD, &g.SampleRate, &g.BlueprintVersionID, &currentAgent, &g.ReviewPhase, &g.BlueprintID, &g.BlueprintName, &g.BlueprintVersion); err != nil {
+		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &domainID, &g.AssigneeType, &g.AssigneeID, &g.Status, &g.Category, &g.HandoffNote, &g.ReviewRequest, &g.HumanIterations, &g.CreatedByType, &g.CreatedByID, &g.CreatedAt, &g.SourceRef, &g.ConnectionID, &g.Attention, &g.ExecutionMode, &g.ContentCapture, &g.BudgetUSD, &g.SampleRate, &g.IterationFocus, &g.BlueprintVersionID, &currentAgent, &g.ReviewPhase, &g.BlueprintID, &g.BlueprintName, &g.BlueprintVersion); err != nil {
 			return nil, err
 		}
 		g.DomainID = domainID.String
@@ -741,7 +841,7 @@ func (s *GoalService) Get(ctx context.Context, id string) (*Goal, error) {
 	var g Goal
 	var domainID, currentAgent sql.NullString
 	err := s.st.DB().QueryRowContext(ctx,
-		`SELECT g.id,g.title,g.description,g.domain_id,g.assignee_type,g.assignee_id,g.status,g.category,g.handoff_note,g.review_request,g.human_iterations,g.created_by_type,g.created_by_id,g.created_at,g.source_ref,g.connection_id,g.attention,g.execution_mode,g.content_capture,g.budget_usd,g.sample_rate,g.blueprint_version_id,
+		`SELECT g.id,g.title,g.description,g.domain_id,g.assignee_type,g.assignee_id,g.status,g.category,g.handoff_note,g.review_request,g.human_iterations,g.created_by_type,g.created_by_id,g.created_at,g.source_ref,g.connection_id,g.attention,g.execution_mode,g.content_capture,g.budget_usd,g.sample_rate,g.iteration_focus,g.blueprint_version_id,
 		        (SELECT r.agent_id FROM run r WHERE r.goal_id = g.id AND r.status IN ('running','queued') ORDER BY r.created_at DESC LIMIT 1),
 		        CASE WHEN g.status != 'review' THEN ''
 		     WHEN (SELECT COUNT(*) FROM run r WHERE r.goal_id=g.id AND r.role='review' AND r.status IN ('queued','running')) = 0 THEN 'awaiting_approval'
@@ -751,7 +851,7 @@ func (s *GoalService) Get(ctx context.Context, id string) (*Goal, error) {
 		        COALESCE((SELECT b.name FROM blueprint_version bv JOIN blueprint b ON b.id=bv.blueprint_id WHERE bv.id=g.blueprint_version_id),''),
 		        COALESCE((SELECT bv.version FROM blueprint_version bv WHERE bv.id=g.blueprint_version_id),0)
 		 FROM goal g WHERE g.id=?`, id).
-		Scan(&g.ID, &g.Title, &g.Description, &domainID, &g.AssigneeType, &g.AssigneeID, &g.Status, &g.Category, &g.HandoffNote, &g.ReviewRequest, &g.HumanIterations, &g.CreatedByType, &g.CreatedByID, &g.CreatedAt, &g.SourceRef, &g.ConnectionID, &g.Attention, &g.ExecutionMode, &g.ContentCapture, &g.BudgetUSD, &g.SampleRate, &g.BlueprintVersionID, &currentAgent, &g.ReviewPhase, &g.BlueprintID, &g.BlueprintName, &g.BlueprintVersion)
+		Scan(&g.ID, &g.Title, &g.Description, &domainID, &g.AssigneeType, &g.AssigneeID, &g.Status, &g.Category, &g.HandoffNote, &g.ReviewRequest, &g.HumanIterations, &g.CreatedByType, &g.CreatedByID, &g.CreatedAt, &g.SourceRef, &g.ConnectionID, &g.Attention, &g.ExecutionMode, &g.ContentCapture, &g.BudgetUSD, &g.SampleRate, &g.IterationFocus, &g.BlueprintVersionID, &currentAgent, &g.ReviewPhase, &g.BlueprintID, &g.BlueprintName, &g.BlueprintVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -3258,7 +3358,7 @@ func (s *GoalService) compileWakeNoteTx(ctx context.Context, tx *sql.Tx, goalID,
 			if len(titles) == 0 {
 				continue // raced to rework — nothing to name
 			}
-			bullets = append(bullets, fmt.Sprintf("- Sub-goal(s) %q failed — decide: cancel or re-create (inspect with `flowloop subgoal get <id>`, cancel with `flowloop subgoal cancel <id>`)", strings.Join(titles, ", ")))
+			bullets = append(bullets, fmt.Sprintf("- Sub-goal(s) %q failed — decide: cancel or re-create (inspect with `workloop subgoal get <id>`, cancel with `workloop subgoal cancel <id>`)", strings.Join(titles, ", ")))
 		case "integration":
 			// ready changes to merge (决策 6-8). The no-code wrapup face is its
 			// own bit now (see case "wrapup") — the flag layer was split to match
@@ -3268,7 +3368,7 @@ func (s *GoalService) compileWakeNoteTx(ctx context.Context, tx *sql.Tx, goalID,
 				return "", "", err
 			}
 			if ready > 0 {
-				bullets = append(bullets, fmt.Sprintf("- %d change(s) ready to integrate — inspect with `flowloop change list`, merge each with `flowloop change integrate <id>`", ready))
+				bullets = append(bullets, fmt.Sprintf("- %d change(s) ready to integrate — inspect with `workloop change list`, merge each with `workloop change integrate <id>`", ready))
 			}
 		case "wrapup":
 			// no-code wrapups: verified sub-goals whose deliverable lives in
@@ -3699,4 +3799,28 @@ func mustExist(ctx context.Context, st *store.Store, query, id, label string) er
 		return NewValidationError(fmt.Sprintf("%s %q does not exist", label, id))
 	}
 	return nil
+}
+
+// loopSuiteForWorkflow reports the best eval-suite state for a squad's
+// workflow. The exact pinned version wins, but a frozen suite from an earlier
+// version of the same workflow also counts: it supplies the baseline that a
+// newer round measures against. Drafts never satisfy the Loop guard.
+func loopSuiteForWorkflow(ctx context.Context, db *sql.DB, squadID, domainID, blueprintVersionID string) (status string, version int, err error) {
+	err = db.QueryRowContext(ctx,
+		`SELECT s.status, s.version
+		   FROM eval_suite s
+		   JOIN blueprint_version pv ON pv.blueprint_id = s.blueprint_id
+		  WHERE s.squad_id = ? AND s.domain_id = ? AND pv.id = ?
+		  ORDER BY CASE s.status WHEN 'frozen' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,
+		           CASE WHEN s.blueprint_version_id = ? THEN 0 ELSE 1 END,
+		           s.version DESC
+		  LIMIT 1`, squadID, domainID, blueprintVersionID, blueprintVersionID).
+		Scan(&status, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("look up loop eval suite: %w", err)
+	}
+	return status, version, nil
 }

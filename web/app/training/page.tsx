@@ -1,464 +1,906 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BarChart3, Plus } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import type { ComponentType } from "react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronRight,
+  Dumbbell,
+  FlaskConical,
+  GitBranch,
+  Plus,
+  Repeat2,
+  Rocket,
+  Search,
+} from "lucide-react";
+import { LoopTabs } from "@/components/loop-tabs";
+import { useCreateDialog } from "@/components/create/create-dialog";
+import { iterationFocusHint, iterationFocusLabel } from "@/lib/iteration-focus";
 import {
   Badge,
-  Button,
   Empty,
   PageBody,
   PageHeader,
   SectionCard,
-  Segmented,
-  Skeleton,
+  STATUS_LABEL,
   StatStrip,
   Toolbar,
+  inputCls,
 } from "@/components/ui";
-import {
-  useDomains,
-  useGoals,
-  useRsiOverview,
-  useRsiSessions,
-  useSquads,
-} from "@/lib/queries";
-import type { RsiSession, RsiSessionStatus } from "@/lib/types";
-import { useCreateDialog } from "@/components/create/create-dialog";
-import { relTime } from "@/lib/utils";
-import { TrainingTrend } from "@/components/training/trend-strip";
-import {
-  DASH,
-  categoryLabel,
-  fmtInt,
-  fmtMs,
-  fmtRatio,
-  fmtSpeedup,
-  measured,
-} from "@/components/training/format";
+import { useBlueprints, useDomains, useEvalSuites, useTrainingLifecycle } from "@/lib/queries";
+import { cn, relTime } from "@/lib/utils";
+import type { Blueprint, EvalSuite, LoopEvalRound, TrainingLoop } from "@/lib/types";
 
-// 状态筛选把中间态折成「进行中」：用户关心的是“还没好 / 好了 / 失败”，
-// 而不是 waiting/analyzing 两段实现细节（详情页会显示精确状态）。
-type StatusFilter = "all" | "active" | "ready" | "failed" | "skipped";
-type RangeFilter = "all" | "7" | "30";
+type Tone = "default" | "muted" | "accent" | "warn" | "err";
+type Stage = {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: Tone;
+  icon: ComponentType<{ className?: string }>;
+  href?: string;
+};
 
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "active", label: "进行中" },
-  { value: "ready", label: "已分析" },
-  { value: "failed", label: "失败" },
-  { value: "skipped", label: "已跳过" },
-];
+const PATCH_LABEL: Record<string, string> = {
+  none: "未评估",
+  smoke: "冒烟评估",
+  full: "全量评估",
+  admitted: "已准入",
+  rejected: "未准入",
+};
 
-const RANGE_OPTIONS: { value: RangeFilter; label: string }[] = [
-  { value: "30", label: "30 天" },
-  { value: "7", label: "7 天" },
-  { value: "all", label: "全部" },
-];
+const TONE_TEXT: Record<Tone, string> = {
+  default: "text-ink",
+  muted: "text-ink-3",
+  accent: "text-accent",
+  warn: "text-warn",
+  err: "text-err",
+};
 
-const ACTIVE_STATUSES: RsiSessionStatus[] = ["waiting", "analyzing"];
+const STAGE_CELL: Record<Tone, string> = {
+  default: "border-line bg-surface-1",
+  muted: "border-line bg-surface-2/25",
+  accent: "border-accent/30 bg-accent/[0.07]",
+  warn: "border-amber-500/30 bg-amber-500/[0.06]",
+  err: "border-red-500/30 bg-red-500/[0.06]",
+};
 
-// 列宽：任务名自适应，其余定宽；项目/小队用于回答“这是哪个项目、哪支队伍跑的”，
-// 窄屏下只保留任务名 + 一行摘要（摘要里同样带项目/小队）。
-// Tailwind 的 JIT 只扫描静态字面量，所以栅格模板必须写成完整类名，
-// 不能用变量插值（否则样式不会被生成）。
-const ROW_GRID =
-  "grid gap-1.5 px-4 py-3 transition-colors hover:bg-surface-2/40 lg:grid-cols-[minmax(0,1fr)_104px_92px_84px_76px_52px_72px_64px_52px_minmax(0,128px)] lg:items-center lg:gap-3";
-const HEAD_GRID =
-  "hidden lg:grid lg:grid-cols-[minmax(0,1fr)_104px_92px_84px_76px_52px_72px_64px_52px_minmax(0,128px)] border-b border-line px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3 lg:gap-3";
+const SUITE_META: Record<string, { label: string; cls: string }> = {
+  draft: { label: "草稿", cls: "border-amber-500/30 bg-amber-500/10 text-amber-300" },
+  frozen: { label: "已冻结", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
+  retired: { label: "已退役", cls: "border-line bg-surface-2 text-ink-3" },
+};
 
-function fullTime(iso: string): string {
-  if (!iso) return DASH;
-  const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? iso : t.toLocaleString("zh-CN");
+type WorkflowGroup = {
+  key: string;
+  domainId: string;
+  squadId: string;
+  domainName: string;
+  blueprintId: string;
+  latestVersionId: string;
+  name: string;
+  loops: TrainingLoop[];
+  suites: EvalSuite[];
+  latestActivity: string;
+};
+
+function shortId(id: string) {
+  return id ? id.slice(0, 8) : "";
 }
 
-function matchesStatus(status: RsiSessionStatus, filter: StatusFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "active":
-      return ACTIVE_STATUSES.includes(status);
-    default:
-      return status === filter;
-  }
+function evalSuiteHref(domainId: string, suiteId: string, squadId = "") {
+  const params = new URLSearchParams();
+  if (domainId) params.set("domain_id", domainId);
+  if (squadId) params.set("squad_id", squadId);
+  if (suiteId) params.set("suite", suiteId);
+  return `/training/eval?${params.toString()}`;
 }
 
-function TrainingRow({
-  session,
-  projectName,
-  squadName,
-}: {
-  session: RsiSession;
-  projectName: string;
-  squadName: string;
-}) {
-  // 工作流归属由会话快照提供（旧会话为空，回退到 goal 上的版本）。
-  // 迭代按「小队 × 工作流」聚合的前提就是这一行能被看见。
-  const workflow = session.blueprint_id
-    ? `${session.blueprint_name || "已删除的工作流"} · v${session.blueprint_version || "?"}`
-    : "自动拆解";
-  const time = session.started_at ? relTime(session.started_at) : DASH;
-  // 只有 ready 才有“当前报告”。waiting/skipped 的列值是 0，analyzing/failed
-  // 则可能残留上一次分析的列值——都不是当前结果，统一显示「—」。
-  // ready 时 finding_count=0 是真实结果，保留 0。
-  const ready = session.status === "ready";
-  const nodeValue = ready ? fmtInt(measured(session.node_count)) : DASH;
-  const cpValue = ready ? fmtMs(measured(session.critical_path_ms)) : DASH;
-  const speedupValue = ready ? fmtSpeedup(measured(session.parallel_speedup)) : DASH;
-  const findingValue = ready ? fmtInt(session.finding_count) : DASH;
-  const topCategory = ready ? session.top_category : "";
+function evalGroupHref(group: WorkflowGroup) {
+  const params = new URLSearchParams();
+  if (group.domainId) params.set("domain_id", group.domainId);
+  if (group.squadId) params.set("squad_id", group.squadId);
+  return `/training/eval${params.toString() ? `?${params.toString()}` : ""}`;
+}
+
+function roundActive(loop: TrainingLoop) {
   return (
-    <li className="relative">
-      <div className={ROW_GRID}>
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            {/* 主链接：::after 撑满整行，点行内空白也能进迭代。 */}
-            <Link
-              href={`/training/${session.id}`}
-              className="min-w-0 truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] hover:text-accent-dim"
+    loop.goal_status === "active" ||
+    loop.session?.status === "waiting" ||
+    loop.session?.status === "analyzing"
+  );
+}
+
+function suiteStage(loop: TrainingLoop): Stage {
+  if (!loop.suite) {
+    return {
+      label: "评测集",
+      value: "未创建",
+      hint: loop.blueprint_id ? "先为这个工作流冻结判据" : "任务没有固定工作流",
+      tone: "muted",
+      icon: FlaskConical,
+      href: `/training/eval?domain_id=${encodeURIComponent(loop.domain_id)}`,
+    };
+  }
+  const meta = SUITE_META[loop.suite.status] ?? SUITE_META.draft;
+  return {
+    label: "评测集",
+    value: `v${loop.suite.version} · ${meta.label}`,
+    hint:
+      loop.suite.status === "frozen"
+        ? `${loop.suite.case_count} 个用例 · 同题基线`
+        : `${loop.suite.case_count} 个用例 · 冻结后才能用于准入`,
+    tone: loop.suite.status === "frozen" ? "accent" : "warn",
+    icon: FlaskConical,
+    href: evalSuiteHref(loop.domain_id, loop.suite.id, loop.suite.squad_id),
+  };
+}
+
+function taskStage(loop: TrainingLoop): Stage {
+  const status = loop.goal_status;
+  const tone: Tone =
+    status === "active" || status === "review"
+      ? "accent"
+      : status === "failed" || status === "cancelled"
+        ? "err"
+        : status === "backlog"
+          ? "muted"
+          : "default";
+  return {
+    label: "发起任务",
+    value: STATUS_LABEL[status] ?? status,
+    hint: loop.blueprint_id
+      ? `${loop.blueprint_name || "工作流"} v${loop.blueprint_version}`
+      : "未钉工作流 · 自动拆解",
+    tone,
+    icon: Rocket,
+    href: `/goals/${loop.goal_id}`,
+  };
+}
+
+function findingsStage(loop: TrainingLoop): Stage {
+  const session = loop.session;
+  if (!session) {
+    return {
+      label: "迭代发现",
+      value: "—",
+      hint: "等待任务执行",
+      tone: "muted",
+      icon: Search,
+    };
+  }
+  if (session.status === "analyzing") {
+    return {
+      label: "迭代发现",
+      value: "分析中",
+      hint: "发现随分析产出",
+      tone: "accent",
+      icon: Search,
+      href: `/training/${session.id}`,
+    };
+  }
+  if (!session.finding_count) {
+    return {
+      label: "迭代发现",
+      value: "—",
+      hint: session.status === "ready" ? "本轮没有发现" : "尚未分析",
+      tone: "muted",
+      icon: Search,
+      href: `/training/${session.id}`,
+    };
+  }
+  return {
+    label: "迭代发现",
+    value: `${session.finding_count} 条`,
+    hint: session.top_title || session.top_category || "打开详情看全部发现",
+    icon: Search,
+    href: `/training/${session.id}`,
+  };
+}
+
+function adoptionStage(loop: TrainingLoop): Stage {
+  const proposal = loop.proposal;
+  if (proposal) {
+    if (proposal.status === "pending") {
+      return {
+        label: "采纳",
+        value: "待拍板",
+        hint: proposal.title || "提案等你决定",
+        tone: "warn",
+        icon: CheckCircle2,
+        href: loop.blueprint_id ? `/workflows/${loop.blueprint_id}#wf-proposals` : undefined,
+      };
+    }
+    if (proposal.status === "approved") {
+      return {
+        label: "采纳",
+        value: "已采纳",
+        hint: proposal.applied_version_id
+          ? `应用 ${shortId(proposal.applied_version_id)}`
+          : "已发布新版本",
+        tone: "accent",
+        icon: CheckCircle2,
+        href: loop.blueprint_id ? `/workflows/${loop.blueprint_id}` : undefined,
+      };
+    }
+    return {
+      label: "采纳",
+      value: "已驳回",
+      hint: proposal.title || "本轮不改工作流",
+      tone: "muted",
+      icon: CheckCircle2,
+    };
+  }
+  const round = loop.eval_round;
+  if (round && round.patch_status !== "none") {
+    const tone: Tone =
+      round.patch_status === "admitted"
+        ? "accent"
+        : round.patch_status === "rejected"
+          ? "err"
+          : "default";
+    return {
+      label: "采纳",
+      value: PATCH_LABEL[round.patch_status] ?? round.patch_status,
+      hint: `${round.smoke_passed}/${round.smoke_cases} 冒烟 · 配对 +${round.pairs_wins}/-${round.pairs_losses}`,
+      tone,
+      icon: CheckCircle2,
+      href: loop.suite ? evalSuiteHref(loop.domain_id, loop.suite.id, loop.suite.squad_id) : undefined,
+    };
+  }
+  return {
+    label: "采纳",
+    value: "暂无提案",
+    hint: "看完发现可生成提案",
+    tone: "muted",
+    icon: CheckCircle2,
+  };
+}
+
+function nextStage(loop: TrainingLoop): Stage {
+  if (loop.next_goal) {
+    return {
+      label: "下一轮",
+      value: `第 ${loop.round_no + 1} 轮`,
+      hint: `已生成 · ${STATUS_LABEL[loop.next_goal.status] ?? loop.next_goal.status}`,
+      tone: "accent",
+      icon: Repeat2,
+      href: `/goals/${loop.next_goal.id}`,
+    };
+  }
+  if (loop.proposal?.status === "approved") {
+    return {
+      label: "下一轮",
+      value: "待发起",
+      hint: "从提案页启动下一轮",
+      tone: "warn",
+      icon: Repeat2,
+      href: loop.blueprint_id ? `/workflows/${loop.blueprint_id}#wf-proposals` : undefined,
+    };
+  }
+  return {
+    label: "下一轮",
+    value: "—",
+    hint: "采纳后自动带出版本",
+    tone: "muted",
+    icon: Repeat2,
+  };
+}
+
+function loopStages(loop: TrainingLoop): Stage[] {
+  return [
+    suiteStage(loop),
+    taskStage(loop),
+    findingsStage(loop),
+    adoptionStage(loop),
+    nextStage(loop),
+  ];
+}
+
+function buildGroups(
+  loops: TrainingLoop[],
+  suites: EvalSuite[],
+  blueprints: Blueprint[],
+  domains: { id: string; name: string }[],
+): WorkflowGroup[] {
+  const names = new Map(blueprints.map((blueprint) => [blueprint.id, blueprint.name]));
+  const squadByBlueprint = new Map(blueprints.map((blueprint) => [blueprint.id, blueprint.squad_id]));
+  const latestVersionByBlueprint = new Map(
+    blueprints.map((blueprint) => [blueprint.id, blueprint.latest_version_id]),
+  );
+  const domainNames = new Map(domains.map((domain) => [domain.id, domain.name]));
+  const groups = new Map<string, WorkflowGroup>();
+
+  const ensure = (domainId: string, blueprintId: string, fallbackName = "", squadId = "") => {
+    const key = `${domainId}::${blueprintId || "auto"}`;
+    let group = groups.get(key);
+    if (!group) {
+      const name =
+        blueprintId === ""
+          ? "自动拆解（未固定工作流）"
+          : names.get(blueprintId) || fallbackName || `工作流 ${shortId(blueprintId)}`;
+      group = {
+        key,
+        domainId,
+        squadId: squadId || squadByBlueprint.get(blueprintId) || "",
+        domainName: domainNames.get(domainId) || (domainId ? shortId(domainId) : "—"),
+        blueprintId,
+        latestVersionId: blueprintId ? latestVersionByBlueprint.get(blueprintId) || "" : "",
+        name,
+        loops: [],
+        suites: [],
+        latestActivity: "",
+      };
+      groups.set(key, group);
+    } else if (fallbackName && group.name.startsWith("工作流 ")) {
+      group.name = fallbackName;
+    }
+    if (!group.squadId && squadId) group.squadId = squadId;
+    return group;
+  };
+
+  for (const loop of loops) {
+    const group = ensure(loop.domain_id, loop.blueprint_id, loop.blueprint_name, loop.suite?.squad_id);
+    if (!group.latestVersionId && loop.workflow_version_id) {
+      group.latestVersionId = loop.workflow_version_id;
+    }
+    group.loops.push(loop);
+  }
+  for (const suite of suites) {
+    ensure(suite.domain_id, suite.blueprint_id, "", suite.squad_id).suites.push(suite);
+  }
+
+  for (const group of groups.values()) {
+    group.loops.sort((a, b) => a.round_no - b.round_no || a.created_at.localeCompare(b.created_at));
+    group.suites.sort((a, b) => a.version - b.version);
+    group.latestActivity =
+      [
+        ...group.loops.map((loop) => loop.created_at),
+        ...group.suites.map((suite) => suite.created_at),
+      ]
+        .sort()
+        .slice(-1)[0] || "";
+  }
+
+  return [...groups.values()].sort((a, b) => {
+    const attention = (group: WorkflowGroup) =>
+      group.loops.some((loop) => loop.proposal?.status === "pending") ? 2 : 0;
+    const running = (group: WorkflowGroup) => group.loops.filter(roundActive).length;
+    return (
+      attention(b) - attention(a) ||
+      running(b) - running(a) ||
+      b.latestActivity.localeCompare(a.latestActivity)
+    );
+  });
+}
+
+function StageCell({ stage, index }: { stage: Stage; index: number }) {
+  const Icon = stage.icon;
+  const tone = stage.tone ?? "default";
+  const card = (
+    <div
+      className={cn(
+        "flex h-full w-full flex-col rounded-lg border px-3 py-2.5 transition-colors",
+        STAGE_CELL[tone],
+        stage.href && "group-hover:border-accent/45 group-hover:bg-surface-2/45",
+      )}
+    >
+      <div className="flex items-center gap-1.5 text-[10px] tracking-[0.08em] text-ink-3">
+        <Icon className="h-3 w-3 shrink-0" />
+        <span className="font-mono">{String(index + 1).padStart(2, "0")}</span>
+        <span className="truncate">{stage.label}</span>
+      </div>
+      <p
+        className={cn("mt-1.5 truncate font-mono text-[12px] font-medium tabular-nums", TONE_TEXT[tone])}
+        title={stage.value}
+      >
+        {stage.value}
+      </p>
+      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-ink-3" title={stage.hint}>
+        {stage.hint}
+      </p>
+    </div>
+  );
+
+  return (
+    <div className="flex min-w-[138px] flex-1">
+      {stage.href ? (
+        <Link href={stage.href} className="group flex w-full rounded-lg focus-visible:outline-none">
+          {card}
+        </Link>
+      ) : (
+        card
+      )}
+    </div>
+  );
+}
+
+function SuiteChip({
+  suite,
+  active,
+  evalRound,
+  pinnedVersion,
+}: {
+  suite: EvalSuite;
+  active: boolean;
+  evalRound?: LoopEvalRound;
+  pinnedVersion?: number;
+}) {
+  const meta = SUITE_META[suite.status] ?? SUITE_META.draft;
+  const pin = pinnedVersion ? `v${pinnedVersion}` : shortId(suite.blueprint_version_id);
+  const verdict = evalRound
+    ? `最近判定：冒烟 ${evalRound.smoke_passed}/${evalRound.smoke_cases}，配对 +${evalRound.pairs_wins}/-${evalRound.pairs_losses}`
+    : "还没有训练轮判定";
+  return (
+    <Link
+      href={evalSuiteHref(suite.domain_id, suite.id, suite.squad_id)}
+      title={`评测集 v${suite.version} · ${meta.label} · ${suite.case_count} 用例 · 钉住 ${pin}\n${verdict}`}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors hover:brightness-110",
+        meta.cls,
+        active && "ring-1 ring-accent/35",
+      )}
+    >
+      <span className="font-mono font-semibold">v{suite.version}</span>
+      <span>{meta.label}</span>
+      <span className="opacity-80">{suite.case_count} 用例</span>
+      <span className="font-mono opacity-60">钉 {pin}</span>
+      {evalRound ? (
+        <span className="font-mono opacity-70">
+          +{evalRound.pairs_wins}/-{evalRound.pairs_losses}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function RoundRow({ loop, last }: { loop: TrainingLoop; last: boolean }) {
+  const stages = loopStages(loop);
+  return (
+    <div className={cn("px-5 py-4", !last && "border-b border-line")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex h-6 min-w-[34px] items-center justify-center rounded-full border border-accent/30 bg-accent/[0.08] px-2 font-mono text-[10px] font-medium text-accent">
+          R{loop.round_no}
+        </span>
+        <Link
+          href={`/goals/${loop.goal_id}`}
+          className="min-w-0 truncate text-sm font-medium text-ink hover:text-accent"
+        >
+          {loop.goal_title}
+        </Link>
+        <Badge status={loop.goal_status} />
+        {loop.execution_mode === "train" ? (
+          <>
+            <span className="rounded border border-accent/25 bg-accent/[0.06] px-1.5 py-0.5 text-[10px] text-accent">
+              迭代开
+            </span>
+            <span
+              className="rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-2"
+              title={iterationFocusHint(loop.iteration_focus)}
             >
-              {session.goal_title || "（未命名任务）"}
+              方向 · {iterationFocusLabel(loop.iteration_focus)}
+            </span>
+          </>
+        ) : null}
+        <span className="ml-auto text-[11px] text-ink-3">{relTime(loop.created_at)}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Link
+            href={`/goals/${loop.goal_id}`}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+          >
+            任务
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
+          {loop.session ? (
+            <Link
+              href={`/training/${loop.session.id}`}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+            >
+              迭代详情
+              <ArrowUpRight className="h-3 w-3" />
             </Link>
-            {session.goal_id && (
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-3 overflow-x-auto pb-1">
+        <div className="flex min-w-[920px] items-stretch">
+          {stages.map((stage, index) => (
+            <Fragment key={stage.label}>
+              <StageCell stage={stage} index={index} />
+              {index < stages.length - 1 ? (
+                <span className="flex w-5 shrink-0 items-center justify-center text-ink-3/50" aria-hidden="true">
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              ) : null}
+            </Fragment>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WorkflowCard({
+  group,
+  onNewTask,
+}: {
+  group: WorkflowGroup;
+  onNewTask: (group: WorkflowGroup) => void;
+}) {
+  const first = group.loops[0];
+  const latest = group.loops[group.loops.length - 1];
+  const pending = [...group.loops].reverse().find((loop) => loop.proposal?.status === "pending");
+  const activeCount = group.loops.filter(roundActive).length;
+  const activeSuiteId = latest?.suite?.id || "";
+  const evals = new Map<string, LoopEvalRound>();
+  const pinnedVersions = new Map<string, number>();
+  for (const loop of group.loops) {
+    if (loop.suite && loop.eval_round) evals.set(loop.suite.id, loop.eval_round);
+    if (loop.workflow_version_id) pinnedVersions.set(loop.workflow_version_id, loop.blueprint_version);
+  }
+  const roundText =
+    group.loops.length === 0
+      ? "还没有训练轮次"
+      : group.loops.length === 1
+        ? `R${first.round_no}`
+        : `R${first.round_no}–R${latest.round_no}，共 ${group.loops.length} 轮`;
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-line bg-surface-1 shadow-xs">
+      <header className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-2">
+          <GitBranch className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {group.blueprintId ? (
               <Link
-                href={`/goals/${session.goal_id}`}
-                className="relative z-10 inline-flex shrink-0 items-center gap-0.5 text-[11px] text-ink-3 transition-colors hover:text-accent"
-                title="查看这次迭代对应的任务"
+                href={`/workflows/${group.blueprintId}`}
+                className="truncate text-[15px] font-semibold text-ink hover:text-accent"
               >
-                任务
-                <ArrowUpRight className="h-3 w-3" />
+                {group.name}
               </Link>
+            ) : (
+              <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
+            )}
+            {latest ? <Badge status={latest.goal_status} /> : null}
+            {pending ? (
+              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">
+                提案待拍板
+              </span>
+            ) : null}
+            {activeCount ? (
+              <span className="inline-flex items-center gap-1 rounded border border-accent/25 bg-accent/[0.06] px-1.5 py-0.5 text-[10px] text-accent">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                {activeCount} 轮进行中
+              </span>
+            ) : null}
+            {!group.loops.length && group.suites.length ? (
+              <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+                等待第一轮
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
+            <span>{group.domainName}</span>
+            <span aria-hidden="true">·</span>
+            <span>{roundText}</span>
+            {latest?.blueprint_version ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">最新 v{latest.blueprint_version}</span>
+              </>
+            ) : null}
+            <span aria-hidden="true">·</span>
+            <span>最近 {group.latestActivity ? relTime(group.latestActivity) : "—"}</span>
+          </p>
+        </div>
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
+          {pending && group.blueprintId ? (
+            <Link
+              href={`/workflows/${group.blueprintId}#wf-proposals`}
+              className="inline-flex h-7 items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 text-[11px] text-amber-300 hover:brightness-110"
+            >
+              去拍板
+            </Link>
+          ) : null}
+          {group.blueprintId ? (
+            <Link
+              href={`/workflows/${group.blueprintId}`}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-ink-2 hover:border-accent/50 hover:text-accent"
+            >
+              打开工作流
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+          {group.blueprintId ? (
+            <button
+              type="button"
+              onClick={() => onNewTask(group)}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/[0.08] px-2 text-[11px] text-accent hover:brightness-110"
+            >
+              <Plus className="h-3 w-3" />
+              新建训练任务
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="border-b border-line bg-surface-2/20 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-2">
+            <FlaskConical className="h-3.5 w-3.5 text-ink-3" />
+            评测集
+          </span>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {group.suites.length ? (
+              group.suites.map((suite) => (
+                <SuiteChip
+                  key={suite.id}
+                  suite={suite}
+                  active={suite.id === activeSuiteId}
+                  evalRound={evals.get(suite.id)}
+                  pinnedVersion={pinnedVersions.get(suite.blueprint_version_id)}
+                />
+              ))
+            ) : (
+              <span className="text-[11px] text-ink-3">
+                尚未建立评测集。训练轮次可以继续，但没有同题实验判据；建议先冻结一个版本。
+              </span>
             )}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-ink-3">
-            <span title="这次任务按哪个工作流执行；自动拆解 = 没有固定工作流，发现不会自动转成提案">
-              {workflow}
-            </span>
-          </div>
-          {/* 窄屏摘要行：状态/时间/数量压成一行，桌面端由各列分别显示。 */}
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3 lg:hidden">
-            <Badge status={session.status} />
-            {projectName && <span>{projectName}</span>}
-            {squadName && <span>{squadName}</span>}
-            <span>{time}</span>
-            <span>{nodeValue} 节点</span>
-            <span>关键路径 {cpValue}</span>
-            <span>{speedupValue}</span>
-            <span>{findingValue} 发现</span>
-            {topCategory && <span>{categoryLabel(topCategory)}</span>}
-          </div>
+          <Link
+            href={evalGroupHref(group)}
+            className="inline-flex w-full items-center justify-end gap-1 text-[11px] text-ink-3 hover:text-accent sm:w-auto"
+          >
+            管理评测集
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
         </div>
+      </div>
 
-        <span className="hidden truncate text-xs text-ink-2 lg:block" title={projectName || undefined}>
-          {projectName || DASH}
-        </span>
-
-        <span className="hidden truncate text-xs text-ink-2 lg:block" title={squadName || undefined}>
-          {squadName || DASH}
-        </span>
-
-        <span className="hidden text-xs text-ink-2 lg:block" title={fullTime(session.started_at)}>
-          {time}
-        </span>
-
-        <span className="hidden lg:block">
-          <Badge status={session.status} />
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {nodeValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {cpValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {speedupValue}
-        </span>
-
-        <span className="hidden text-right font-mono text-xs tabular-nums text-ink-2 lg:block">
-          {findingValue}
-        </span>
-
-        <span className="hidden min-w-0 lg:block">
-          {topCategory ? (
-            <>
-              <span className="block truncate text-xs text-ink-2">
-                {session.top_title || categoryLabel(topCategory)}
-              </span>
-              <span className="block font-mono text-[10px] text-ink-3">
-                {categoryLabel(topCategory)}
-                {session.error ? " · 有错误" : ""}
-              </span>
-            </>
-          ) : (
-            <span className="text-xs text-ink-3">{DASH}</span>
-          )}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2.5">
+        <span className="text-[11px] font-medium text-ink-2">训练全过程</span>
+        <span className="font-mono text-[10px] text-ink-3">{group.loops.length} 轮</span>
+        <span className="ml-auto hidden text-[10px] tracking-[0.04em] text-ink-3 sm:block">
+          从左到右：评测集 → 发起任务 → 发现 → 采纳 → 下一轮
         </span>
       </div>
-    </li>
+
+      {group.loops.length ? (
+        <div>
+          {group.loops.map((loop, index) => (
+            <RoundRow key={loop.goal_id} loop={loop} last={index === group.loops.length - 1} />
+          ))}
+        </div>
+      ) : (
+        <div className="px-5 py-8 text-center">
+          <p className="text-sm text-ink-2">
+            {group.suites.length
+              ? "评测集已经在位，下一步是发起第一轮训练任务。"
+              : "这个工作流还没有训练记录。先建评测集，再发起一轮训练。"}
+          </p>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-3">
+            第一轮会从「评测集」开始，跑完执行后产出发现与提案，再把版本带到下一轮。
+          </p>
+          <div className="mt-3 flex justify-center gap-2">
+            <Link
+              href={evalGroupHref(group)}
+              className="rounded-md border border-line px-3 py-1.5 text-xs text-ink-2 hover:border-accent/50 hover:text-accent"
+            >
+              打开评测集
+            </Link>
+            <button
+              type="button"
+              onClick={() => onNewTask(group)}
+              className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:brightness-110"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新建训练任务
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
 export default function TrainingPage() {
   const { open } = useCreateDialog();
-  const { data: sessions, isLoading, isError, error } = useRsiSessions();
-  // 会话只带 goal_title / domain_id；项目名、小队名要 join goal + domains/squads。
-  const { data: goals } = useGoals();
-  const { data: domains } = useDomains();
-  const { data: squads } = useSquads();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [range, setRange] = useState<RangeFilter>("30");
-  const [projectFilter, setProjectFilter] = useState("all");
+  const domains = useDomains();
+  const [domainId, setDomainId] = useState("");
+  const [days, setDays] = useState(90);
+  const [q, setQ] = useState("");
+  const lifecycle = useTrainingLifecycle(domainId, days);
+  const suites = useEvalSuites(domainId || undefined);
+  const blueprints = useBlueprints(undefined, domainId || undefined);
 
-  const goalById = useMemo(() => new Map((goals ?? []).map((g) => [g.id, g])), [goals]);
-  const domainById = useMemo(() => new Map((domains ?? []).map((d) => [d.id, d])), [domains]);
-  const squadById = useMemo(() => new Map((squads ?? []).map((s) => [s.id, s])), [squads]);
+  const loops = useMemo(() => lifecycle.data?.loops ?? [], [lifecycle.data]);
+  const suiteList = useMemo(() => suites.data ?? [], [suites.data]);
+  const groups = useMemo(
+    () => buildGroups(loops, suiteList, blueprints.data ?? [], domains.data ?? []),
+    [loops, suiteList, blueprints.data, domains.data],
+  );
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return groups;
+    return groups.filter((group) =>
+      [
+        group.name,
+        group.domainName,
+        ...group.loops.map(
+          (loop) =>
+            `${loop.goal_title} R${loop.round_no} ${loop.blueprint_name} ${loop.proposal?.title || ""}`,
+        ),
+        ...group.suites.map((suite) => `v${suite.version} ${suite.status} 评测集`),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [groups, q]);
 
-  const projectIdOf = (s: RsiSession) => goalById.get(s.goal_id)?.domain_id || s.domain_id;
-
-  const projectOptions = useMemo(() => {
-    const ids = new Set<string>();
-    for (const s of sessions ?? []) {
-      const pid = projectIdOf(s);
-      if (pid) ids.add(pid);
-    }
-    return [...ids]
-      .map((id) => ({ id, name: domainById.get(id)?.name || id.slice(0, 8) }))
-      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-    // projectIdOf 只依赖 goalById / 会话自身；依赖列表已覆盖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, goalById, domainById]);
-
-  // 概览跟随时间范围（契约 days 参数），状态/项目筛选只作用于列表。
-  const days = range === "7" ? 7 : range === "30" ? 30 : 365;
-  const {
-    data: overview,
-    isLoading: overviewLoading,
-    isError: overviewError,
-    error: overviewErr,
-    refetch: refetchOverview,
-  } = useRsiOverview(days);
-
-  const visible = useMemo(() => {
-    const cutoff =
-      range === "all" ? null : Date.now() - Number(range) * 24 * 60 * 60 * 1000;
-    return (sessions ?? [])
-      .filter((s) => matchesStatus(s.status, statusFilter))
-      .filter((s) => projectFilter === "all" || projectIdOf(s) === projectFilter)
-      .filter((s) => {
-        if (cutoff === null) return true;
-        const t = Date.parse(s.started_at);
-        return !Number.isNaN(t) && t >= cutoff;
-      })
-      .sort((a, b) => {
-        const ta = Date.parse(a.started_at);
-        const tb = Date.parse(b.started_at);
-        return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, statusFilter, range, projectFilter, goalById]);
-
-  const rangeLabel = range === "7" ? "近 7 天" : range === "30" ? "近 30 天" : "全部时间";
-  // overview 在没有任何会话时各项都是 0；显示「0% / 0.00×」会比「—」更像真实值。
-  // 查询失败时同样不能用 0 冒充数据，全部退化为「—」并给出重试入口。
-  const hasSessions = !overviewError && (overview?.sessions ?? 0) > 0;
-  const successRate = hasSessions ? overview?.success_rate ?? null : null;
-  const avgSpeedup = hasSessions ? overview?.avg_parallel_speedup ?? null : null;
-  const avgRework = hasSessions ? overview?.avg_rework_ratio ?? null : null;
-  const overviewUnavailable = overviewLoading || overviewError;
+  const active = loops.filter(roundActive).length;
+  const pending = loops.filter((loop) => loop.proposal?.status === "pending").length;
+  const frozenSuites = suiteList.filter((suite) => suite.status === "frozen").length;
+  const maxRound = loops.reduce((n, loop) => Math.max(n, loop.round_no), 0);
 
   return (
-    <PageBody>
-      <Link href="/" className="text-xs text-ink-3 transition-colors hover:text-ink-2">
-        ← 工作台
-      </Link>
-
+    <PageBody className="space-y-5">
       <PageHeader
-        title="迭代"
-        desc="迭代是一次执行的镜子，不是评分"
+        title="Loop"
+        desc="训练按工作流组织：评测集和每一轮闭环都在本页展开，先看判据，再顺着轮次看它怎么跑到下一版。"
         action={
-          <Button onClick={() => open("task")}>
-            <Plus className="mr-1 h-4 w-4" />
-            新建任务
-          </Button>
+          <button
+            type="button"
+            onClick={() => open("task", { loop: true })}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:brightness-110"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            新建训练任务
+          </button>
         }
       />
-
-      {overviewError && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-[11px] text-red-300">
-          <span className="min-w-0 flex-1">
-            迭代概览读取失败：
-            {overviewErr instanceof Error ? overviewErr.message : String(overviewErr)}
-          </span>
-          <Button
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => void refetchOverview()}
-          >
-            重试
-          </Button>
-        </div>
-      )}
+      <LoopTabs />
 
       <StatStrip
         items={[
           {
-            label: "迭代数",
-            value: overviewUnavailable ? DASH : fmtInt(overview?.sessions ?? null),
-            hint:
-              range === "all"
-                ? "迭代会话（不含跳过；概览上限 365 天）"
-                : `${rangeLabel}的迭代会话`,
+            label: "训练工作流",
+            value: groups.length,
+            hint: `最近 ${days} 天 · ${loops.length} 轮 · 最多第 ${maxRound || 0} 轮`,
           },
           {
-            label: "成功率",
-            value: overviewUnavailable ? DASH : fmtRatio(successRate),
-            tone:
-              successRate === null
-                ? "default"
-                : successRate >= 0.8
-                  ? "ok"
-                  : successRate <= 0.5
-                    ? "warn"
-                    : "default",
-            hint: "目标完成 / 全部会话（不含跳过）",
+            label: "进行中",
+            value: active,
+            tone: active ? "info" : "muted",
+            hint: active ? "含等待分析与分析中" : "没有在跑的轮次",
           },
           {
-            label: "平均并行加速",
-            value: overviewUnavailable ? DASH : fmtSpeedup(avgSpeedup),
-            tone: avgSpeedup !== null && avgSpeedup >= 1.5 ? "ok" : avgSpeedup !== null && avgSpeedup < 1.05 ? "warn" : "default",
-            hint: "总工作量 / 关键路径；1× = 完全串行",
+            label: "待拍板",
+            value: pending,
+            tone: pending ? "warn" : "muted",
+            hint: pending ? "提案等你采纳或驳回" : "没有待决提案",
           },
           {
-            label: "平均返工率",
-            value: overviewUnavailable ? DASH : fmtRatio(avgRework),
-            tone: avgRework !== null && avgRework >= 0.3 ? "warn" : "default",
-            hint: "验证 rejected / 总验证轮次",
+            label: "评测集",
+            value: suites.isLoading && !suiteList.length ? "—" : suiteList.length,
+            tone: frozenSuites ? "info" : "muted",
+            hint: `${frozenSuites} 个已冻结 · 全部版本，不受时间窗限制`,
           },
         ]}
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-line bg-surface-2/25 px-3.5 py-2 text-[11px] text-ink-3">
-        <span>
-          人工等待{" "}
-          <span className="font-mono text-ink-2">
-            {fmtMs(overviewUnavailable ? null : overview?.human_wait_ms ?? null)}
-          </span>
+      <Toolbar>
+        <select
+          className={cn(inputCls, "h-8 w-48 cursor-pointer text-xs")}
+          value={domainId}
+          onChange={(event) => setDomainId(event.target.value)}
+        >
+          <option value="">全部项目</option>
+          {(domains.data ?? []).map((domain) => (
+            <option key={domain.id} value={domain.id}>
+              {domain.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className={cn(inputCls, "h-8 w-28 cursor-pointer text-xs")}
+          value={days}
+          onChange={(event) => setDays(Number(event.target.value))}
+        >
+          <option value={7}>最近 7 天</option>
+          <option value={30}>最近 30 天</option>
+          <option value={90}>最近 90 天</option>
+          <option value={365}>最近 1 年</option>
+        </select>
+        <label className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+          <input
+            className={cn(inputCls, "h-8 w-64 pl-7 text-xs")}
+            placeholder="搜工作流、轮次或评测集…"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+          />
+        </label>
+        <span className="ml-auto text-[11px] text-ink-3">
+          {filtered.length} 个工作流 · {filtered.reduce((n, group) => n + group.loops.length, 0)} 轮
         </span>
-        <span>
-          验证开销{" "}
-          <span className="font-mono text-ink-2">
-            {fmtRatio(overviewUnavailable ? null : overview?.avg_verify_overhead_ratio ?? null)}
-          </span>
-        </span>
-        <span>
-          结构发现{" "}
-          <span className="font-mono text-ink-2">
-            {overviewUnavailable ? DASH : fmtInt(overview?.findings ?? null)}
-          </span>
-        </span>
-        <span>
-          P95 交付耗时{" "}
-          <span className="font-mono text-ink-2">
-            {fmtMs(hasSessions ? overview?.p95_lead_time_ms ?? null : null)}
-          </span>
-        </span>
-      </div>
+      </Toolbar>
 
-      {!overviewError && <TrainingTrend trend={overview?.trend} loading={overviewLoading} />}
-
-      <SectionCard
-        title="迭代会话"
-        count={visible.length}
-        desc={`${rangeLabel} · 按开始时间倒序`}
-        bodyClassName="p-0"
-      >
-        <div className="border-b border-line px-4 py-2.5">
-          <Toolbar>
-            <Segmented value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
-            <div className="ml-auto flex flex-wrap items-center gap-3">
-              {projectOptions.length > 0 && (
-                <label className="flex items-center gap-2 text-[11px] text-ink-3">
-                  项目
-                  <select
-                    value={projectFilter}
-                    onChange={(e) => setProjectFilter(e.target.value)}
-                    className="rounded-md border border-line bg-surface-1 px-2 py-1 text-xs text-ink-2 outline-none transition-colors focus:border-accent-dim"
-                  >
-                    <option value="all">全部</option>
-                    {projectOptions.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-ink-3">时间范围</span>
-                <Segmented value={range} onChange={setRange} options={RANGE_OPTIONS} />
-              </div>
-            </div>
-          </Toolbar>
+      {(suites.isError || blueprints.isError) && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-300">
+          评测集或工作流名称读取失败，训练轮次仍可查看。
+          {suites.isError ? ` 评测集：${String(suites.error)}` : ""}
+          {blueprints.isError ? ` 工作流：${String(blueprints.error)}` : ""}
         </div>
+      )}
 
-        {isLoading ? (
-          <div className="divide-y divide-line">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="space-y-2 px-4 py-4">
-                <Skeleton className="h-4 w-1/3" />
-                <Skeleton className="h-3 w-2/3" />
-              </div>
-            ))}
+      {lifecycle.isLoading && !loops.length ? (
+        <div className="space-y-4">
+          {[0, 1].map((index) => (
+            <div key={index} className="h-64 animate-pulse rounded-xl border border-line bg-surface-1" />
+          ))}
+        </div>
+      ) : lifecycle.isError ? (
+        <SectionCard title="训练闭环">
+          <div className="px-4 py-6 text-xs text-err">
+            训练闭环暂时不可用：{String(lifecycle.error)}
           </div>
-        ) : isError ? (
-          <Empty icon={<BarChart3 className="h-5 w-5" />}>
-            读取迭代会话失败：{error instanceof Error ? error.message : String(error)}
+        </SectionCard>
+      ) : !filtered.length ? (
+        <SectionCard title="训练工作流">
+          <Empty icon={<Dumbbell className="h-5 w-5" />}>
+            {q
+              ? "没有匹配的工作流、轮次或评测集，换个关键词。"
+              : "还没有训练工作流。先给工作流冻结一个评测集，再发起第一轮训练；两者都会出现在这里。"}
           </Empty>
-        ) : !sessions?.length ? (
-          <Empty icon={<BarChart3 className="h-5 w-5" />}>
-            还没有迭代会话。任务开启迭代后，进入终态会自动分析并出现在这里；用右上角「新建任务」派一条。
-          </Empty>
-        ) : !visible.length ? (
-          <Empty>当前筛选条件下没有会话；换个状态、项目或时间范围看看。</Empty>
-        ) : (
-          <>
-            <div className={HEAD_GRID}>
-              <span>任务</span>
-              <span>项目</span>
-              <span>小队</span>
-              <span>开始</span>
-              <span>状态</span>
-              <span className="text-right">节点</span>
-              <span className="text-right">关键路径</span>
-              <span className="text-right">加速</span>
-              <span className="text-right">发现</span>
-              <span>主瓶颈</span>
+          {!q ? (
+            <div className="flex justify-center gap-2 pb-6">
+              <Link
+                href={`/training/eval${domainId ? `?domain_id=${encodeURIComponent(domainId)}` : ""}`}
+                className="inline-flex items-center gap-1 rounded-md border border-line px-3 py-1.5 text-xs text-ink-2 hover:border-accent/50 hover:text-accent"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                打开评测集
+              </Link>
+              <button
+                type="button"
+                onClick={() => open("task", { loop: true })}
+                className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:brightness-110"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                新建训练任务
+              </button>
             </div>
-            <ul className="divide-y divide-line">
-              {visible.map((s) => {
-                const goal = goalById.get(s.goal_id);
-                const pid = goal?.domain_id || s.domain_id;
-                const squad =
-                  s.squad_name ||
-                  (goal?.assignee_type === "squad"
-                    ? squadById.get(goal.assignee_id)?.name ?? ""
-                    : "");
-                return (
-                  <TrainingRow
-                    key={s.id}
-                    session={s}
-                    projectName={pid ? domainById.get(pid)?.name || pid.slice(0, 8) : ""}
-                    squadName={squad}
-                  />
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </SectionCard>
+          ) : null}
+        </SectionCard>
+      ) : (
+        <div className="space-y-4">
+          {filtered.map((group) => (
+            <WorkflowCard
+              key={group.key}
+              group={group}
+              onNewTask={(g) =>
+                open("task", {
+                  loop: true,
+                  squadId: g.squadId,
+                  projectId: g.domainId,
+                  blueprintVersionId: g.latestVersionId,
+                })
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      <p className="px-1 text-[11px] leading-relaxed text-ink-3">
+        评测集展示该项目下所有版本，不受上方时间窗限制；训练轮次按所选时间窗加载。每一轮沿用同一套五步口径：
+        评测集 → 发起任务 → 迭代发现 → 采纳 → 下一轮。执行进度统一汇总到消息中心的训练进度看板。
+      </p>
     </PageBody>
   );
 }

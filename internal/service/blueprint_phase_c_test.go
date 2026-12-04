@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Phase C (proposal §12) acceptance tests:
@@ -213,7 +213,7 @@ func runInferGoalToEnd(t *testing.T, gs *GoalService, rs *RunService, st *store.
 	squadID := workflowSquadForDomain(t, st, domainID, worker)
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "t", AssigneeType: "squad", AssigneeID: squadID,
-		Status: "active", DomainID: domainID, Category: "hootl",
+		Status: "active", DomainID: domainID, 
 	})
 	if err != nil {
 		t.Fatalf("goal: %v", err)
@@ -270,7 +270,7 @@ func runInferGoalToEnd(t *testing.T, gs *GoalService, rs *RunService, st *store.
 // goal in between breaks the streak and does not draft.
 func TestInferShapeThreeIsomorphismsDraftV1(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 
 	// three identical shapes → draft appears.
 	runInferGoalToEnd(t, gs, rs, st, dom)
@@ -333,7 +333,7 @@ func differentShapeGoal(t *testing.T, gs *GoalService, rs *RunService, st *store
 	worker := seedAgent(t, st, "w2-"+newID()[:8])
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "t2", AssigneeType: "agent", AssigneeID: worker,
-		Status: "active", DomainID: domainID, Category: "hootl",
+		Status: "active", DomainID: domainID, 
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +407,7 @@ func lastGoalID(t *testing.T, st *store.Store) string {
 // metrics faces + numeric deltas present, notes mention the infer-mode caveat.
 func TestGoalABCompareFacesAndDeltas(t *testing.T) {
 	gs, rs, _, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	a := runInferGoalToEnd(t, gs, rs, st, dom)
 	b := runInferGoalToEnd(t, gs, rs, st, dom)
 

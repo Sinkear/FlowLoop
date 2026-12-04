@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/card"
+	"github.com/Sinkear/workloop/internal/card"
 )
 
 // BuildCard converts a card.Card into a Feishu interactive card JSON string

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Domain is an asset/evolution domain: a shared repo (or a scratch project
@@ -24,7 +24,7 @@ type Domain struct {
 	// GitCredentials is the platform's REMOTE-OPERATION identity (decision
 	// 3-5): the token used for issue comments/close AND git push — every
 	// remote action appears under this account. Configure a dedicated
-	// flowloop-bot account's token (GitHub or GitCode — both platforms
+	// workloop-bot account's token (GitHub or GitCode — both platforms
 	// render comments under the authenticating account) so the human's own
 	// identity stays clean; commits are separately authored by git_identity.
 	GitCredentials    string `json:"git_credentials"`
@@ -249,8 +249,8 @@ func (s *DomainService) Delete(ctx context.Context, id string) error {
 // the platform token is required, the provider is github|gitcode, and the
 // assignee may be an agent or a squad.
 // deriveIssueSource infers the issue tracker identity (owner/repo +
-// provider) from the repo URL: https://gitcode.com/flowloop/test-repo.git →
-// ("flowloop/test-repo", "gitcode"). Handles https/http and ssh shapes.
+// provider) from the repo URL: https://gitcode.com/workloop/test-repo.git →
+// ("workloop/test-repo", "gitcode"). Handles https/http and ssh shapes.
 func deriveIssueSource(gitURL string) (ownerRepo, provider string) {
 	u := strings.TrimSpace(gitURL)
 	u = strings.TrimPrefix(u, "https://")
@@ -428,7 +428,42 @@ func (s *DomainService) SetAcceptanceLevel(ctx context.Context, id, level string
 	if err := validateAcceptanceLevel(level); err != nil {
 		return nil, err
 	}
-	res, err := s.st.DB().ExecContext(ctx,
+	// D4 (RSI-SCOPE-2026-12): promoting a project to hootl removes the human
+	// checkpoint it promised when the current work was created. That promise
+	// cannot be revoked under running work — finish or cancel first. The
+	// opposite direction (hootl→hitl) tightens, so it always passes.
+	//
+	// The read, the count and the write run in ONE transaction: with a single
+	// sqlite connection a check outside the write would still let a concurrent
+	// create slip a fresh hitl goal in between, which is exactly the window
+	// this guard exists to close.
+	tx, err := s.st.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("set domain acceptance level: %w", err)
+	}
+	defer tx.Rollback()
+	var stored string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COALESCE(acceptance_level,'') FROM domain WHERE id=?`, id).Scan(&stored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("load domain acceptance level: %w", err)
+	}
+	if level == AcceptanceHOOTL && EffectiveAcceptanceLevel(stored) != AcceptanceHOOTL {
+		var inFlight int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM goal WHERE domain_id=? AND status NOT IN ('done','failed','cancelled')`,
+			id).Scan(&inFlight); err != nil {
+			return nil, fmt.Errorf("count in-flight goals: %w", err)
+		}
+		if inFlight > 0 {
+			return nil, NewValidationError(fmt.Sprintf(
+				"cannot switch the project to hootl while %d goal(s) are still in flight: finish or cancel them first — they were created under a human-reviewed commitment",
+				inFlight))
+		}
+	}
+	res, err := tx.ExecContext(ctx,
 		`UPDATE domain SET acceptance_level=? WHERE id=?`, level, id)
 	if err != nil {
 		return nil, fmt.Errorf("set domain acceptance level: %w", err)
@@ -439,6 +474,9 @@ func (s *DomainService) SetAcceptanceLevel(ctx context.Context, id, level string
 	}
 	if n == 0 {
 		return nil, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("set domain acceptance level: %w", err)
 	}
 	return s.Get(ctx, id)
 }

@@ -7,10 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
-	"time"
 
-	"github.com/Sinkear/flowloop/internal/acp"
-	"github.com/Sinkear/flowloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/proto"
 )
 
 // Backend is the ACP provider backend. It builds an acp.Session over the
@@ -95,7 +94,7 @@ func (b *Backend) Execute(ctx context.Context, spec proto.ExecuteSpec) (*proto.R
 			results <- proto.Result{Status: proto.StatusFailed, Output: proto.AppendStderr("new session: "+err.Error(), conn.Stderr), Err: err}
 			return
 		}
-		fwd := &eventForwarder{events: events}
+		fwd := newEventForwarder(events)
 		sess.SetEventHandler(fwd)
 		// Execution-environment proxy (DESIGN.md 决策 4-8): the run's
 		// handler answers the agent's fs/terminal RPCs.
@@ -171,11 +170,29 @@ func (b *Backend) Execute(ctx context.Context, spec proto.ExecuteSpec) (*proto.R
 // (the old select-default push silently dropped events AND raced the
 // close — a real panic window).
 type eventForwarder struct {
-	events     chan<- proto.Event
+	events chan<- proto.Event
+	// notify coalesces "queue became non-empty" wakeups (cap 1): push never
+	// blocks, and the pump's select wakes the instant an event lands instead
+	// of re-checking the queue on a 2ms ticker. done closes with the
+	// forwarder so a closed-and-empty pump has something to select on
+	// besides the notify token.
+	notify     chan struct{}
+	done       chan struct{}
 	mu         sync.Mutex
 	queue      []proto.Event
 	closed     bool
 	eventCount int // total events received this turn (monotonic, never reset by pump draining)
+}
+
+// newEventForwarder wires the channels the pump selects on. Both call sites
+// (one-shot Execute and the persistent session's per-turn Prompt) go through
+// here so a zero-value forwarder is never pumped.
+func newEventForwarder(events chan<- proto.Event) *eventForwarder {
+	return &eventForwarder{
+		events: events,
+		notify: make(chan struct{}, 1),
+		done:   make(chan struct{}),
+	}
 }
 
 // push enqueues an event. Non-blocking and lossless (bounded by memory, not
@@ -187,8 +204,18 @@ func (f *eventForwarder) push(e proto.Event) {
 		return
 	}
 	f.queue = append(f.queue, e)
-	f.eventCount++
+	// Usage snapshots must not satisfy the zero-event guard: a turn that only
+	// reported usage did no work.
+	if e.Type != proto.EventUsage {
+		f.eventCount++
+	}
 	f.mu.Unlock()
+	// Wake the pump (non-blocking, coalescing: a pending token already means
+	// "there may be work" and one more wakeup would be redundant).
+	select {
+	case f.notify <- struct{}{}:
+	default:
+	}
 }
 
 // hasEvents reports whether this turn received at least one session/update
@@ -204,28 +231,41 @@ func (f *eventForwarder) hasEvents() bool {
 }
 
 // close marks the forwarder closed; the pump drains the remaining queue and
-// then closes the events channel.
+// then closes the events channel. Idempotent.
 func (f *eventForwarder) close() {
 	f.mu.Lock()
-	f.closed = true
+	if !f.closed {
+		f.closed = true
+		close(f.done)
+	}
 	f.mu.Unlock()
+	// Wake a pump that is parked on notify with an empty queue: it must
+	// re-check closed and close events.
+	select {
+	case f.notify <- struct{}{}:
+	default:
+	}
 }
 
 // pump forwards queued events to the events channel until closed-and-empty,
-// then closes it. Started once per Execute.
+// then closes it. Started once per Execute (or per session turn). It is
+// event-driven: push wakes it through notify, so an idle turn costs zero
+// wakeups and a new event is forwarded immediately instead of up to 2ms
+// later (the old ticker). done unblocks it when close races a drain.
 func (f *eventForwarder) pump() {
-	ticker := time.NewTicker(2 * time.Millisecond)
-	defer ticker.Stop()
 	for {
 		f.mu.Lock()
 		if len(f.queue) == 0 {
-			if f.closed {
-				f.mu.Unlock()
+			closed := f.closed
+			f.mu.Unlock()
+			if closed {
 				close(f.events)
 				return
 			}
-			f.mu.Unlock()
-			<-ticker.C
+			select {
+			case <-f.notify:
+			case <-f.done:
+			}
 			continue
 		}
 		e := f.queue[0]
@@ -308,8 +348,16 @@ func (f *eventForwarder) OnAvailableCommandsUpdate([]acp.AvailableCommand) {}
 func (f *eventForwarder) OnModeUpdate(acp.SessionModeId)                   {}
 func (f *eventForwarder) OnConfigOptionUpdate([]acp.SessionConfigOption)   {}
 
-// OnUsageUpdate is a no-op since W-RSI (2026-11-08): usage spans retired —
-// the workflow analyzer reads entity tables only.
-func (f *eventForwarder) OnUsageUpdate(int, int, *acp.Cost) {}
+// OnUsageUpdate forwards the agent's cumulative context/cost snapshot. The
+// daemon persists it on the run row (no chat_message row): usage is an
+// attribute of the run, not a transcript item.
+func (f *eventForwarder) OnUsageUpdate(used, total int, cost *acp.Cost) {
+	e := proto.Event{Type: proto.EventUsage, ContextUsed: used, ContextSize: total}
+	if cost != nil {
+		e.CostUSD = cost.Amount
+		e.Currency = cost.Currency
+	}
+	f.push(e)
+}
 
 func (f *eventForwarder) OnSessionInfo(string, map[string]any) {}

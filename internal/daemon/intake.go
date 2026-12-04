@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/notify"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/notify"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // runIntakeTask executes an inbound-message parse run: the parser
@@ -87,7 +87,7 @@ func (d *Daemon) runIntakeTask(ctx context.Context, q *service.ClaimedRow, promp
 
 	// Legacy transports have no executor anymore (the unified model
 	// dispatches everything to machines).
-	d.failIntakeRun(ctx, q, "this runtime has no machine — run `flowloop connect` and point the agent at a machine-owned runtime", runType)
+	d.failIntakeRun(ctx, q, "this runtime has no machine — run `workloop connect` and point the agent at a machine-owned runtime", runType)
 }
 
 // ingestIntakeArtifact completes an intake run from its FILE artifact
@@ -203,7 +203,12 @@ type goalAction struct {
 	AssigneeID   string `json:"assignee_id"`
 	AssigneeType string `json:"assignee_type"` // "agent" (default) | "squad"
 	DomainID     string `json:"domain_id"`
-	Category     string `json:"category"` // "hitl" (default) | "hootl"
+	// Category mirrors the project's acceptance level. Kept parseable for old
+	// callers; the service derives the stored value from the project and
+	// rejects a disagreement, so this is an assertion, not a choice.
+	Category           string `json:"category"`
+	ExecutionMode      string `json:"execution_mode"`       // "infer" (default) | "train"
+	BlueprintVersionID string `json:"blueprint_version_id"` // pinned workflow, optional
 }
 
 // agentAction carries the create_agent fields. Technical config (env/model/
@@ -433,7 +438,7 @@ func (r *intakeRegistry) fallbackReply() string {
 }
 
 // DispatchIntake is the chat-as-tool entry point (决策7-5): the steward agent
-// calls `flowloop create goal` etc., which hits POST /intake/dispatch, which
+// calls `workloop create goal` etc., which hits POST /intake/dispatch, which
 // calls this. It receives a full intakeAction JSON (the same contract the IM
 // processor-run path produces from intake.json) and dispatches it through
 // intakeReg — the SAME handlers + draft/merge/collectAndAsk logic. No kind→intent
@@ -545,14 +550,16 @@ func (d *Daemon) doCreateGoal(ctx context.Context, g goalAction, hasAgents bool)
 		assigneeID = d.resolveAssigneeID(ctx, assigneeType, assigneeID)
 	}
 	createdGoal, err := d.goalSvc.Create(ctx, service.Goal{
-		Title:         g.Title,
-		Description:   g.Description,
-		DomainID:      domainID,
-		AssigneeType:  assigneeType,
-		AssigneeID:    assigneeID,
-		Status:        "active",
-		Category:      g.Category,
-		CreatedByType: "human",
+		Title:              g.Title,
+		Description:        g.Description,
+		DomainID:           domainID,
+		AssigneeType:       assigneeType,
+		AssigneeID:         assigneeID,
+		Status:             "active",
+		Category:           g.Category,
+		ExecutionMode:      g.ExecutionMode,
+		BlueprintVersionID: g.BlueprintVersionID,
+		CreatedByType:      "human",
 	})
 	if err != nil {
 		return reply("创建任务失败：" + err.Error())
@@ -969,7 +976,7 @@ func (d *Daemon) blueprintSpecHint(ctx context.Context) string {
 	b.WriteString("工作流内容是一个 SpecGraph JSON，字段形状必须是：\n")
 	b.WriteString(`{"name":"图名","description":"可选说明","nodes":[`)
 	b.WriteString(`{"id":"t1","type":"task","title":"第一步","task":{"assignee":"agent:<agent-id>","brief":"要做的事"}},`)
-	b.WriteString(`{"id":"end_ok","type":"end","title":"完成","end":{"outcome":"success"}}`)
+	b.WriteString(`{"id":"end_ok","type":"end","title":"完成"}`)
 	b.WriteString(`],"edges":[{"source":"t1","source_handle":"done","target":"end_ok"}]}` + "\n")
 	b.WriteString("node.id 只能是小写字母开头 + 小写字母/数字/下划线；至少一个 end 节点（outcome=success|failure）；task 必须嵌套在 \"task\" 对象里；可选节点类型 condition/router/gate/spawn（Phase B）。\n")
 	if d.platformHasAgents(ctx) {

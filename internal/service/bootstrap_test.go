@@ -16,7 +16,7 @@ func TestBootstrapScriptEmbedsServerAndToken(t *testing.T) {
 	if strings.Count(out, "--token 's3cret'") != 2 {
 		t.Fatalf("token must be on both the foreground and sidecar connect paths:\n%s", out)
 	}
-	if !strings.Contains(out, "/download/flowloop") {
+	if !strings.Contains(out, "/download/workloop") {
 		t.Fatalf("script must pull the CLI from the daemon:\n%s", out)
 	}
 	if !strings.HasPrefix(out, "#!/bin/sh") {

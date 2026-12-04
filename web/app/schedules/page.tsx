@@ -488,9 +488,12 @@ function ScheduleFormFields({
   set: (patch: Partial<ScheduleFormState>) => void;
   agents?: { id: string; name: string }[];
   squads?: { id: string; name: string; default_workflow_id?: string }[];
-  domains?: { id: string; name: string }[];
+  domains?: { id: string; name: string; acceptance_level?: string }[];
   blueprints?: Blueprint[];
 }) {
+  // 验收分类从项目派生（RSI-SCOPE-2026-12 D1）：只读展示，提交值由表单
+  // 在 domain 变化时对齐，避免用旧值撞后端的一致性检查。
+  const projectLevel = domains?.find((d) => d.id === form.domain_id)?.acceptance_level;
   // 可选工作流 = 本队已发布的版本（latest_version_id 就是最新发布版本的 id）。
   // 没发布过的队只给「自动拆解」，不给一个钉上去必然 400 的选项。
   const squadId = form.assignee_type === "squad" ? form.assignee_id : "";
@@ -678,15 +681,15 @@ function ScheduleFormFields({
           </Field>
         </>
       )}
-      {/* Feature B：触发出来的 Goal 继承此验收分类。 */}
+      {/* 验收分类是项目级不变量（RSI-SCOPE-2026-12 D1）：触发出来的任务
+          从项目继承，这里只读展示。 */}
       <Field
-        label="验收分类"
-        hint={form.category === "hootl" ? "无需人工复检，任务完成即结束" : "结束前进入 review 阶段等待人工审批"}
+        label="验收分类（继承自项目）"
+        hint={projectLevel === "hootl" ? "触发出来的任务免复检——由项目决定" : projectLevel === "hitl" ? "触发出来的任务结束前进入 review——由项目决定" : form.domain_id ? "项目未设置验收级别 → 按 HITL" : "选择项目后继承；未选项目按 HITL"}
       >
-        <select value={form.category} onChange={(e) => set({ category: e.target.value })} className={inputCls}>
-          <option value="hitl">HITL · 人工验收</option>
-          <option value="hootl">HOOTL · 免复检</option>
-        </select>
+        <div className={`${inputCls} flex items-center`}>
+          {form.category === "hootl" ? "HOOTL · 免复检" : "HITL · 人工验收"}
+        </div>
       </Field>
       <Field label="Cron 表达式" hint="5 字段 cron: 分 时 日 月 星期（必填）">
         <input value={form.cron_expression} onChange={(e) => set({ cron_expression: e.target.value })} className={`${inputCls} font-mono`} required placeholder="0 9 * * 1-5" />
@@ -737,7 +740,7 @@ function NewScheduleForm({
 }: {
   agents?: { id: string; name: string }[];
   squads?: { id: string; name: string; default_workflow_id?: string }[];
-  domains?: { id: string; name: string }[];
+  domains?: { id: string; name: string; acceptance_level?: string }[];
   blueprints?: Blueprint[];
   onClose: () => void;
 }) {
@@ -751,6 +754,13 @@ function NewScheduleForm({
     sample_rate: 1, budget_usd: 2,
   });
   const set = (patch: Partial<ScheduleFormState>) => setForm((f) => ({ ...f, ...patch }));
+  const projectLevel = domains?.find((d) => d.id === form.domain_id)?.acceptance_level;
+  // 项目变了，派生值跟着变（提交的值必须与项目一致，否则后端 400）。
+  useEffect(() => {
+    if (!form.domain_id) return;
+    const derived = projectLevel === "hootl" ? "hootl" : "hitl";
+    if (form.category !== derived) set({ category: derived });
+  }, [form.domain_id, projectLevel, form.category]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -800,7 +810,7 @@ function EditScheduleDialog({
   schedule: Schedule;
   agents?: { id: string; name: string }[];
   squads?: { id: string; name: string; default_workflow_id?: string }[];
-  domains?: { id: string; name: string }[];
+  domains?: { id: string; name: string; acceptance_level?: string }[];
   blueprints?: Blueprint[];
   onClose: () => void;
 }) {
@@ -825,6 +835,14 @@ function EditScheduleDialog({
     budget_usd: typeof schedule.budget_usd === "number" ? schedule.budget_usd : 2,
   });
   const set = (patch: Partial<ScheduleFormState>) => setForm((f) => ({ ...f, ...patch }));
+  const projectLevel = domains?.find((d) => d.id === form.domain_id)?.acceptance_level;
+  // 项目改了验收级别（或换项目）后，这里必须对齐再提交：PUT 是全量替换，
+  // 带着旧 category 会被后端的一致性检查拒绝。
+  useEffect(() => {
+    if (!form.domain_id) return;
+    const derived = projectLevel === "hootl" ? "hootl" : "hitl";
+    if (form.category !== derived) set({ category: derived });
+  }, [form.domain_id, projectLevel, form.category]);
 
   // assignee/domain 与原值不同时显示"仅影响后续触发"提示。
   const assigneeChanged = form.assignee_id !== schedule.assignee_id || form.assignee_type !== schedule.assignee_type;

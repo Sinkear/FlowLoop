@@ -27,37 +27,41 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/logging"
 
-	"github.com/Sinkear/flowloop/internal/acp"
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/gitutil"
-	"github.com/Sinkear/flowloop/internal/issue"
-	"github.com/Sinkear/flowloop/internal/notify"
-	"github.com/Sinkear/flowloop/internal/paths"
-	"github.com/Sinkear/flowloop/internal/proto"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/gitutil"
+	"github.com/Sinkear/workloop/internal/issue"
+	"github.com/Sinkear/workloop/internal/notify"
+	"github.com/Sinkear/workloop/internal/paths"
+	"github.com/Sinkear/workloop/internal/proto"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 	"github.com/google/uuid"
 )
 
-// DaemonVersion is the flowloop-daemon build version, echoed in register
+// DaemonVersion is the workloop-daemon build version, echoed in register
 // results — the CLI and the daemon warn each other on a mismatch (protocol
 // drift between an old binary and a new daemon surfaces at connect time).
 // var (not const): the release build stamps the real version via
-// -ldflags "-X <pkg>.DaemonVersion=$FLOWLOOP_COMPILE_VERSION" (build.sh)
+// -ldflags "-X <pkg>.DaemonVersion=$WORKLOOP_COMPILE_VERSION" (build.sh)
 // so the CLI and the daemon ship one shared version stamp.
 var DaemonVersion = "0.0.1-beta.1"
 
-// dispatchTickInterval is how often the daemon claims queued runs. Claims are
-// per-agent (only within the set of agents with free worker slots), so this
-// bounds perceived latency without hot-looping.
-const dispatchTickInterval = 500 * time.Millisecond
+// dispatchFallbackInterval is the safety net for run dispatching. Claims are
+// event-driven now (run:enqueued and worker-free wakeups reset the loop), so
+// this only bounds how long a LOST wakeup can strand a queue: the normal
+// path claims immediately, not on the tick.
+const dispatchFallbackInterval = 30 * time.Second
 
-// scheduleTickInterval is how often the daemon scans schedule for due firings.
+// scheduleTickInterval is the retry cadence for a schedule that is already
+// due but whose fire keeps failing (the normal path wakes on the exact
+// next_run_at held in the deadline scheduler; a successful fire advances it).
 const scheduleTickInterval = 5 * time.Second
 
 // scheduleFireTTL is how long a schedule-fired run may sit queued before the
@@ -162,11 +166,28 @@ type Daemon struct {
 	// steady state (every tick re-evaluates), but a STALL is the event worth
 	// recording — 30s between reports keeps a 4h stall readable.
 	lastFrictionAt time.Time
-	teamImportSvc  *service.TeamImportService // team-import processor run lifecycle
-	domainSvc      *service.DomainService     // intake: domain CRUD (NL-driven)
-	skillSvc       *service.SkillService      // intake: skill CRUD (NL-driven)
-	blueprintSvc   *service.BlueprintService  // intake: blueprint creation (NL-driven)
-	rsi            *service.RSIService        // trace collection + training analysis (optional)
+	// dispatchWake coalesces "work may be claimable" wakeups (run:enqueued, a
+	// worker slot freed) into one dispatch pass. Cap 1 on purpose: a burst of
+	// enqueues must not queue a burst of claim loops.
+	dispatchWake chan struct{}
+	// sched is the daemon's single timer (scheduler.go): every periodic sweep
+	// and every per-run remote watchdog deadline lives here, re-armed from DB
+	// truth at boot. It replaces the eight fixed tickers and the per-run
+	// watchdog goroutine.
+	sched *deadlineScheduler
+	// digestInFlight keeps a slow IM send from overlapping the next digest
+	// check (the check itself stays on the scheduler goroutine).
+	digestInFlight atomic.Bool
+	// watchdogs holds the supervision state of remote runs (one scheduler
+	// deadline per entry). The map is the slow-moving half; the deadline is
+	// the clock. Guarded by watchdogMu.
+	watchdogMu    sync.Mutex
+	watchdogs     map[string]*watchdogState
+	teamImportSvc *service.TeamImportService // team-import processor run lifecycle
+	domainSvc     *service.DomainService     // intake: domain CRUD (NL-driven)
+	skillSvc      *service.SkillService      // intake: skill CRUD (NL-driven)
+	blueprintSvc  *service.BlueprintService  // intake: blueprint creation (NL-driven)
+	rsi           *service.RSIService        // trace collection + training analysis (optional)
 
 	mu          sync.Mutex
 	workers     map[string]*agentRunner // agentID → per-agent scheduler
@@ -200,13 +221,11 @@ type Daemon struct {
 	// counter (a handoff cancel must not count as a watchdog stall). Guarded
 	// by mu.
 	runCancelReasons map[string]string
-	// reviewReadyTimers / reviewReadyFired implement the reviewer-first
-	// approval card (Option A): the human's card waits until this window's
-	// review runs are terminal (or the fallback elapses / no reviewer
-	// exists). The timer covers a hung reviewer; the fired flag dedupes the
-	// card to one per window. Guarded by mu.
-	reviewReadyTimers map[string]*time.Timer
-	reviewReadyFired  map[string]bool
+	// reviewReadyFired dedupes the reviewer-first approval card to one per
+	// window. The fallback timer that covered a hung reviewer is gone (a
+	// review run's terminal event closes the window; a hung reviewer follows
+	// the ordinary run lifecycle). Guarded by mu.
+	reviewReadyFired map[string]bool
 	// mcpExecs maps runID → the run's workspace MCP executor (DESIGN.md
 	stopped bool
 	ctx     context.Context
@@ -251,6 +270,9 @@ type agentRunner struct {
 	daemonCtx context.Context
 	run       func(context.Context, *service.ClaimedRow)
 	maxConc   int
+	// onFree wakes the dispatcher the moment a slot frees: without it a run
+	// queued behind a saturated agent would wait for the 30s fallback tick.
+	onFree func()
 }
 
 // New wires the daemon. im + qs are the M3 IM surfaces: the connector is the
@@ -271,7 +293,6 @@ func New(st *store.Store, bus *events.Bus, addr string, protoReg *proto.Registry
 		toolBuffers:       make(map[string]map[string]*toolRow),
 		runCancels:        make(map[string]context.CancelFunc),
 		runCancelReasons:  make(map[string]string),
-		reviewReadyTimers: make(map[string]*time.Timer),
 		reviewReadyFired:  make(map[string]bool),
 		machinePeers:      make(map[string]*link.Peer),
 		machineLastSeq:    make(map[string]int64),
@@ -281,11 +302,20 @@ func New(st *store.Store, bus *events.Bus, addr string, protoReg *proto.Registry
 		machinePollWake:   make(map[string]chan struct{}),
 		machineLastEvent:  make(map[string]time.Time),
 	}
+	d.dispatchWake = make(chan struct{}, 1)
+	d.sched = newDeadlineScheduler(d)
+	d.watchdogs = make(map[string]*watchdogState)
 	// Wire the stale-conflict resolver: the daemon layer owns the git worktree,
 	// the service layer clears stale conflicts during reconcile. Set after
 	// construction (like SetRunService) — the resolver is a standalone struct
 	// to avoid a Daemon↔GoalService cycle.
 	goalSvc.SetStaleConflictResolver(&staleConflictResolver{st: st})
+	// Dispatch waking: a run enqueue or a schedule change makes the next
+	// claim pass urgent. The fallback tick only covers a LOST wakeup.
+	bus.Subscribe("run:enqueued", func(context.Context, events.Event) { d.wakeDispatch() })
+	bus.Subscribe("schedule:created", d.onScheduleChanged)
+	bus.Subscribe("schedule:updated", d.onScheduleChanged)
+	bus.Subscribe("schedule:fired", d.onScheduleChanged)
 	bus.Subscribe("agent:created", d.onAgentCreated)
 	// agent:updated carries a full agent row when the platform changes an
 	// agent outside the Update API (e.g. the steward's built-in skills being
@@ -397,7 +427,7 @@ func New(st *store.Store, bus *events.Bus, addr string, protoReg *proto.Registry
 	})
 	// M4-B: an agent's --ask question on an issue-sourced goal is mirrored
 	// onto the issue so the author sees it on the git host (where they live),
-	// not only inside flowloop. The agent's question is relayed verbatim —
+	// not only inside workloop. The agent's question is relayed verbatim —
 	// the same as a developer commenting "I need X to proceed" on an issue.
 	// Non-issue goals no-op (Closer.resolveIssueTarget returns false). The
 	// notify subscription (Feishu card) runs independently for platform users.
@@ -442,6 +472,15 @@ func (d *Daemon) SetBlueprintService(svc *service.BlueprintService) {
 }
 
 // Run starts the dispatch loop. Blocks until ctx is cancelled.
+// firstN caps a sample slice for one-line logging: the counts are complete,
+// the sample is only there to make the log actionable.
+func firstN(xs []string, n int) []string {
+	if len(xs) <= n {
+		return xs
+	}
+	return xs[:n]
+}
+
 func (d *Daemon) Run(ctx context.Context) error {
 	d.ctx = ctx
 	d.recoverWorkers(ctx)
@@ -459,6 +498,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 		if len(rec) > 0 {
 			logging.Warnf("daemon: startup recovery reclaimed %d run(s) left 'running' (was only a count before — no ids)", len(rec))
 		}
+	}
+	// D1 invariant (RSI-SCOPE-2026-12): rows written before the project-level
+	// acceptance mode became authoritative may disagree with it. P0 does not
+	// rewrite them — a human decides which side is wrong — but naming them
+	// once here beats letting the drift stay invisible.
+	if drift, err := service.AuditAcceptanceDrift(ctx, d.st); err != nil {
+		logging.Errorf("daemon: audit acceptance drift: %v", err)
+	} else if !drift.Empty() {
+		logging.Warnf("daemon: acceptance drift — %d goal(s), %d schedule(s) disagree with their project; %d hootl goal(s) pin a gate workflow (pre-D1 rows, left untouched): goals=%v schedules=%v hootl_gates=%v",
+			len(drift.Goals), len(drift.Schedules), len(drift.HootlGates),
+			firstN(drift.Goals, 5), firstN(drift.Schedules, 5), firstN(drift.HootlGates, 5))
 	}
 	// P0-1 (决策 6-11): terminal runs whose reconcile never happened (a crash
 	// between the terminal UPDATE and the reconcile transaction) replay their
@@ -494,13 +544,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// sub-goal verifying forever. Sweep once at startup, then on a 2-minute
 	// cadence: one re-dispatch, then a human park, plus the stale alarm.
 	d.sweepVerifyingSubGoals(ctx)
-	go d.runVerifySweeper(ctx)
 	// Blueprint gate timeouts (Phase B-3, §4.2): a held gate whose clock ran
 	// past its declared timeout auto-resolves with the timeout action. Sweep
 	// once at startup (a restart must not extend a gate's deadline), then on a
 	// 1-minute cadence.
 	d.sweepBlueprintGates(ctx)
-	go d.runGateSweeper(ctx)
 	// Option B recovery (Event≠Truth on the review window): the ready
 	// trigger, the fallback timers and the fired flags are all in-memory — a
 	// crash between a window's park and its ready publish leaves the human's
@@ -530,55 +578,80 @@ func (d *Daemon) Run(ctx context.Context) error {
 	} else if n > 0 {
 		logging.Infof("daemon: re-delivering %d goal(s) whose approve never delivered", n)
 	}
-	deliverTick := time.NewTicker(deliverRecoveryInterval)
-	dispatchTick := time.NewTicker(dispatchTickInterval)
-	scheduleTick := time.NewTicker(scheduleTickInterval)
-	staleTick := time.NewTicker(scheduleStaleSweepInterval)
-	cleanupTick := time.NewTicker(worktreeCleanupInterval)
-	digestTick := time.NewTicker(digestTickInterval)
-	issueTick := time.NewTicker(issuePollInterval)
-	runawayTick := time.NewTicker(runawayScanInterval)
+	// One timer for the whole daemon (scheduler.go). The heap is a CACHE of
+	// the DB's clocks: schedule.next_run_at and each running gate's
+	// held_since+timeout_after are re-read here, so a restart re-arms exactly
+	// the deadlines the rows still demand. The periodic sweeps are the
+	// safety-net half — every handler is idempotent and writes through to DB.
+	d.seedDeadlines(ctx)
 	d.runLogTailer(ctx)
-	defer dispatchTick.Stop()
-	defer scheduleTick.Stop()
-	defer staleTick.Stop()
-	defer cleanupTick.Stop()
-	defer digestTick.Stop()
-	defer issueTick.Stop()
-	defer runawayTick.Stop()
-	defer deliverTick.Stop()
+	go d.runIssuePoller(ctx)
+	go d.runDispatchLoop(ctx)
+	go d.sched.run(ctx)
+	<-ctx.Done()
+	logging.Infof("daemon: shutting down")
+	d.sched.stop()
+	d.stopAll()
+	return ctx.Err()
+}
+
+// wakeDispatch asks the dispatch loop to re-claim now. Non-blocking: the
+// channel holds one pending wakeup, and a wakeup while claiming only means
+// the next pass runs immediately, which is what we want anyway.
+func (d *Daemon) wakeDispatch() {
+	select {
+	case d.dispatchWake <- struct{}{}:
+	default:
+	}
+}
+
+// runDispatchLoop claims queued runs event-first: every run:enqueued and
+// every freed worker slot resets the wait, and dispatchFallbackInterval is
+// only the safety net for a wakeup lost to a crash or a closed bus (the bus
+// is in-process, so "lost" means a publish and a subscribe that raced a
+// shutdown — the DB row is still there and the next pass finds it).
+func (d *Daemon) runDispatchLoop(ctx context.Context) {
+	tick := time.NewTicker(dispatchFallbackInterval)
+	defer tick.Stop()
+	for {
+		d.dispatchOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-d.dispatchWake:
+		}
+	}
+}
+
+// runIssuePoller keeps issue polling OFF the scheduler goroutine: Poll makes
+// sequential HTTP calls (30s client timeout each), and the old code ran it
+// inside the shared select loop, where one slow forge stalled every dispatch
+// for as long as its timeout.
+func (d *Daemon) runIssuePoller(ctx context.Context) {
+	tick := time.NewTicker(issuePollInterval)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			logging.Infof("daemon: shutting down")
-			d.stopAll()
-			return ctx.Err()
-		case <-dispatchTick.C:
-			d.dispatchOnce(ctx)
-		case <-scheduleTick.C:
-			d.dispatchSchedules(ctx)
-		case <-staleTick.C:
-			d.expireStaleScheduledRuns(ctx)
-		case <-cleanupTick.C:
-			d.cleanupWorktrees(ctx)
-		case <-digestTick.C:
-			d.dispatchDigest(ctx)
-		case <-issueTick.C:
+			return
+		case <-tick.C:
 			d.dispatchIssues(ctx)
-		case <-runawayTick.C:
-			d.reapRunawayRuns(ctx)
-		case <-deliverTick.C:
-			// BUG-1 self-heal: a deliver that died (or whose close hit
-			// SQLITE_BUSY and was dropped) strands the goal in review. Replay
-			// only approves older than deliverRecoveryMinAge so an in-flight
-			// deliver is never raced.
-			if n, err := d.recoverPendingDelivers(ctx, deliverRecoveryMinAge); err != nil {
-				logging.Errorf("daemon: periodic recover pending delivers: %v", err)
-			} else if n > 0 {
-				logging.Infof("daemon: re-delivering %d stale goal(s) whose approve never delivered", n)
-			}
 		}
 	}
+}
+
+// triggerDigest starts the digest check in the background and coalesces
+// overlapping ticks: a slow IM send must neither block the scheduler nor
+// stack sends.
+func (d *Daemon) triggerDigest(ctx context.Context) {
+	if !d.digestInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer d.digestInFlight.Store(false)
+		d.dispatchDigest(ctx)
+	}()
 }
 
 // expireStaleScheduledRuns closes schedule fires that never dispatched
@@ -1173,7 +1246,7 @@ func (d *Daemon) StopRun(goalID, runID string) error {
 // owner's persistent workdir + the feed are its real memory. Returns nil for
 // review/terminal/human goals (EnqueueOwnerRun's no-op contract).
 func (d *Daemon) ContinueGoal(goalID string) (*service.Run, error) {
-	const wakeNote = "You were paused by the user. Pick up your worktree state where you left it — pull the comment feed with `flowloop goal comments` if you need to recheck the latest coordination, then continue. Do NOT start over."
+	const wakeNote = "You were paused by the user. Pick up your worktree state where you left it — pull the comment feed with `workloop goal comments` if you need to recheck the latest coordination, then continue. Do NOT start over."
 	return d.goalSvc.EnqueueOwnerRun(d.ctx, goalID, wakeNote)
 }
 
@@ -1219,10 +1292,13 @@ func (d *Daemon) ensureWorker(agentID string, maxConcurrent int) *agentRunner {
 		daemonCtx: d.ctx,
 		maxConc:   maxConcurrent,
 		run:       d.runTask,
+		onFree:    d.wakeDispatch,
 	}
 	w.ctx, w.cancel = context.WithCancel(d.ctx)
 	d.workers[agentID] = w
 	go w.loop()
+	// A new agent may make a previously unclaimable queue claimable.
+	d.wakeDispatch()
 	return w
 }
 
@@ -1237,7 +1313,12 @@ func (w *agentRunner) loop() {
 			}
 			w.sem <- struct{}{}
 			go func(q *service.ClaimedRow) {
-				defer func() { <-w.sem }()
+				defer func() {
+					<-w.sem
+					if w.onFree != nil {
+						w.onFree()
+					}
+				}()
 				defer func() {
 					if r := recover(); r != nil {
 						logging.Infof("daemon: panic in runTask for run %s: %v", q.RunID, r)
@@ -1415,7 +1496,7 @@ func (d *Daemon) dispatchOnce(ctx context.Context) {
 // would collide on index.lock.
 
 // runsRoot is where run worktrees and the domain bare repos live
-// ($FLOWLOOP_HOME/runs).
+// ($WORKLOOP_HOME/runs).
 func runsRoot() string {
 	return paths.Runs()
 }
@@ -1619,12 +1700,12 @@ func (d *Daemon) ensureSharedRepo(ctx context.Context, domainID, gitURL, gitCred
 // URLs are returned as-is.
 // sanitizeURL strips embedded credentials before a URL is logged — clone
 // URLs carry the platform token, and it must never reach the log file.
-// Delegates to gitutil (shared with the flowloop CLI — Phase 3).
+// Delegates to gitutil (shared with the workloop CLI — Phase 3).
 func sanitizeURL(raw string) string { return gitutil.SanitizeURL(raw) }
 
 // gitCloneURL embeds the domain's credentials into an HTTPS clone URL
 // (github token-as-username / gitcode oauth2:). Delegates to gitutil
-// (shared with the flowloop CLI — Phase 3).
+// (shared with the workloop CLI — Phase 3).
 func gitCloneURL(gitURL, credentials string) string { return gitutil.CloneURL(gitURL, credentials) }
 
 // ensureRunWorktreeFor allocates the run's worktree (决策 6-2): owner runs
@@ -2059,7 +2140,7 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 	agentEnv, _ := d.loadAgentEnv(ctx, q.AgentID)
 
 	// M4-B: source-ref goals (issue | pull request) carry the source identity
-	// so the agent can reply via `flowloop-cli issue comment` (the platform
+	// so the agent can reply via `workloop-cli issue comment` (the platform
 	// owns the token and routes by the source kind); the LIVE remote comments
 	// are fetched at run start and injected into the prompt — the source
 	// stays the source of truth, nothing is stored. A PR's dialogue lives on
@@ -2084,7 +2165,7 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 	var issueSection string
 	if srcRepo != "" {
 		// The run's goal tracks a PUBLIC issue/PR on the git host. Anything
-		// the agent posts there with `flowloop issue comment` is read by
+		// the agent posts there with `workloop issue comment` is read by
 		// humans outside the platform — the contract rides EVERY run that
 		// can touch the source, not the user-written persona (which is
 		// easy to leave unconfigured).
@@ -2092,13 +2173,13 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 			issueSection = "## Source pull request (public)\n" +
 				"This goal tracks a PUBLIC pull request (" + srcRepo + "!" + srcNumber + ") on the git host. " +
 				"The PR's source/target branches are in the goal description — fetch the source branch in the worktree to review the actual diff. " +
-				"Comments you post there with `flowloop issue comment` are read by people outside the platform — " +
+				"Comments you post there with `workloop issue comment` are read by people outside the platform — " +
 				"write professionally and completely (review findings / status / blockers / conclusions), " +
 				"never mention platform-internal ids or process details.\n"
 		} else {
 			issueSection = "## Source issue (public)\n" +
 				"This goal tracks a PUBLIC issue (" + srcRepo + "#" + srcNumber + ") on the git host. " +
-				"Comments you post there with `flowloop issue comment` are read by people outside the platform — " +
+				"Comments you post there with `workloop issue comment` are read by people outside the platform — " +
 				"write professionally and completely (current status / plan / blockers / conclusions), " +
 				"never mention platform-internal ids or process details.\n"
 		}
@@ -2125,10 +2206,10 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 			dispatchEnv[k] = v
 		}
 		if srcRepo != "" {
-			dispatchEnv["FLOWLOOP_ISSUE_REPO"] = srcRepo
-			dispatchEnv["FLOWLOOP_ISSUE_NUMBER"] = srcNumber
+			dispatchEnv["WORKLOOP_ISSUE_REPO"] = srcRepo
+			dispatchEnv["WORKLOOP_ISSUE_NUMBER"] = srcNumber
 			if srcKind == issue.RefPull {
-				dispatchEnv["FLOWLOOP_SOURCE_KIND"] = "pull"
+				dispatchEnv["WORKLOOP_SOURCE_KIND"] = "pull"
 			}
 		}
 		// Dispatch-time plan backstop: a pinned goal whose ledger is empty must
@@ -2189,12 +2270,12 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 			artifactFiles = []string{"team.json"}
 			if d.teamImportSvc != nil {
 				if impGitURL, impCreds, impBranch, ok := d.teamImportSvc.GitConfigForGoal(ctx, q.GoalID); ok {
-					dispatchEnv["FLOWLOOP_GIT_URL"] = impGitURL
+					dispatchEnv["WORKLOOP_GIT_URL"] = impGitURL
 					if impCreds != "" {
-						dispatchEnv["FLOWLOOP_GIT_CREDENTIALS"] = impCreds
+						dispatchEnv["WORKLOOP_GIT_CREDENTIALS"] = impCreds
 					}
 					if impBranch != "" {
-						dispatchEnv["FLOWLOOP_DEFAULT_BRANCH"] = impBranch
+						dispatchEnv["WORKLOOP_DEFAULT_BRANCH"] = impBranch
 					}
 				} else {
 					logging.Warnf("daemon: import run %s has no team_import git config — agent clone will fail", q.RunID)
@@ -2222,7 +2303,7 @@ func (d *Daemon) runTask(ctx context.Context, q *service.ClaimedRow) {
 	// The unified execution model (CLI 分支): every run dispatches to its
 	// machine over the /connect link. Legacy transports have no executor
 	// anymore — fail with a pointer instead of pretending to run.
-	d.failRun(ctx, q, "this runtime has no machine — run `flowloop connect` and point the agent at a machine-owned runtime")
+	d.failRun(ctx, q, "this runtime has no machine — run `workloop connect` and point the agent at a machine-owned runtime")
 }
 
 // runProcessorTask executes a platform-internal processor run. The only
@@ -2318,6 +2399,20 @@ func nowStr() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 // (the run stream panel) showed every update, duplicating tool calls.
 func (d *Daemon) persistEvent(ctx context.Context, runID string, ev proto.Event) proto.Event {
 	switch ev.Type {
+	case proto.EventUsage:
+		// usage_update is a run ATTRIBUTE, not a transcript row: stamp the
+		// latest cumulative snapshot onto the run. cost_usd is the session
+		// total reported by the agent (not a delta), so overwrite — summing
+		// would multiply-count. Best-effort: an unknown run must not kill
+		// the event loop.
+		if runID != "" {
+			if _, err := d.st.DB().ExecContext(ctx,
+				`UPDATE run SET context_used=?, context_size=?, cost_usd=?, cost_currency=? WHERE id=?`,
+				ev.ContextUsed, ev.ContextSize, ev.CostUSD, ev.Currency, runID); err != nil {
+				logging.Infof("daemon: persist usage for run %s: %v", runID, err)
+			}
+		}
+		return proto.Event{}
 	case proto.EventMessage, proto.EventThought:
 		role := "assistant"
 		if ev.Type == proto.EventThought {
@@ -2914,6 +3009,19 @@ func (d *Daemon) fireSchedule(ctx context.Context, r scheduleDueRow) {
 	if wf.BudgetUSD <= 0 {
 		wf.BudgetUSD = 2
 	}
+	// D1 invariant: a fired goal's category is DERIVED from its project, not
+	// from the saved schedule (the schedule may predate a level change). A
+	// hootl project must not carry a gate-bearing pin (V7) — a fired goal must
+	// never park on a human gate nobody is watching for.
+	{
+		var rawLevel string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(acceptance_level,'') FROM domain WHERE id=?`, r.DomainID).Scan(&rawLevel); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			logging.Infof("daemon: schedule %s load domain acceptance level: %v", r.ScheduleID, err)
+			return
+		}
+		r.Category = service.EffectiveAcceptanceLevel(rawLevel)
+	}
 	if wf.BlueprintVersionID != "" {
 		var status string
 		switch err := tx.QueryRowContext(ctx,
@@ -2926,6 +3034,24 @@ func (d *Daemon) fireSchedule(ctx context.Context, r scheduleDueRow) {
 			return
 		case status != "published":
 			logging.Infof("daemon: schedule %s pinned workflow version %s is %s — firing without a workflow", r.ScheduleID, wf.BlueprintVersionID, status)
+			wf.BlueprintVersionID = ""
+		}
+	}
+	if wf.BlueprintVersionID != "" && r.Category == service.AcceptanceHOOTL {
+		var content string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT content FROM blueprint_version WHERE id=?`, wf.BlueprintVersionID).Scan(&content); err != nil {
+			logging.Infof("daemon: schedule %s load pinned workflow content: %v", r.ScheduleID, err)
+			return
+		}
+		var spec service.SpecGraph
+		if err := json.Unmarshal([]byte(content), &spec); err != nil {
+			// Cannot prove the spec gate-free → fail closed (same policy as
+			// the blueprint picker): fire without the workflow.
+			logging.Warnf("daemon: schedule %s: pinned workflow %s is not valid JSON (%v) — firing without a workflow", r.ScheduleID, wf.BlueprintVersionID, err)
+			wf.BlueprintVersionID = ""
+		} else if problems := service.ValidateAgainstAcceptance(&spec, r.Category); len(problems) > 0 {
+			logging.Warnf("daemon: schedule %s: hootl project but pinned workflow has gates (%v) — firing without a workflow", r.ScheduleID, problems)
 			wf.BlueprintVersionID = ""
 		}
 	}
@@ -3234,7 +3360,7 @@ func (d *Daemon) assemblePrompt(ctx context.Context, q *service.ClaimedRow, in p
 		// the reject memory above: the owner's own previous round, continued.
 		//
 		// The comment id is injected as the anchor (comment <id>) so the owner
-		// can re-pull the full thread with `flowloop goal comments --after
+		// can re-pull the full thread with `workloop goal comments --after
 		// <id>` if it needs more context than the snippet. No truncation — an
 		// --ask question is short, and a report snippet that lost its tail
 		// with no way to fetch the full text was worse than a slightly longer
@@ -3246,7 +3372,7 @@ func (d *Daemon) assemblePrompt(ctx context.Context, q *service.ClaimedRow, in p
 			  WHERE c.id=? AND c.parent_id != '' AND p.author_type='agent'`,
 			in.triggerCommentID).Scan(&parentID, &parentContent); err == nil {
 			if s := strings.TrimSpace(parentContent); s != "" {
-				extras.WriteString(fmt.Sprintf("\nYour previous comment (comment %s — the user is replying to this; pull `flowloop goal comments --after %s` for the full thread if needed):\n> %s\n",
+				extras.WriteString(fmt.Sprintf("\nYour previous comment (comment %s — the user is replying to this; pull `workloop goal comments --after %s` for the full thread if needed):\n> %s\n",
 					parentID, parentID, s))
 			}
 		}
@@ -3272,7 +3398,7 @@ func (d *Daemon) assemblePrompt(ctx context.Context, q *service.ClaimedRow, in p
 	// SQL stays untouched; the text now names the positive close-out path.
 	if in.runRole == "owner" || in.runRole == "consult" {
 		if n, err := d.agentTriggeredRunCount(ctx, q.GoalID); err == nil && n > service.MaxMentionHints {
-			extras.WriteString(fmt.Sprintf("\n⚠️ Collaboration warning: agents have handed this task back and forth %d times. Do NOT hand it off again — finish the remaining work yourself. If the work is substantially done, submit the goal for review (flowloop goal submit-review) and end your turn; otherwise end your turn and leave it for a human.\n", n))
+			extras.WriteString(fmt.Sprintf("\n⚠️ Collaboration warning: agents have handed this task back and forth %d times. Do NOT hand it off again — finish the remaining work yourself. If the work is substantially done, submit the goal for review (workloop goal submit-review) and end your turn; otherwise end your turn and leave it for a human.\n", n))
 		}
 	}
 	if in.runRole == "owner" {

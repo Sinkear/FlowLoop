@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/link"
+	"github.com/Sinkear/workloop/internal/link"
 )
 
 func TestResolveModel(t *testing.T) {

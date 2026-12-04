@@ -46,7 +46,7 @@ type WorkflowNode struct {
 // created|depends_on|seq|verified_by|consult|integrated. source:
 // explicit (declared or structural by construction) | inferred (time-order
 // heuristic). handle: spec edges only — the source port the branch choice
-// is encoded on (task done|failed, gate approve|reject|timeout, …). The
+// is encoded on (task/spawn done broadcast, gate approve|reject|timeout, …). The
 // canvas renders it so a conditional edge reads as conditional, not as an
 // unconditional arrow (G4, 2026-11-28).
 type WorkflowEdge struct {

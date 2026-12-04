@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 func TestCreateSnapshotAndFiles(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("FLOWLOOP_HOME", home)
-	dbPath := filepath.Join(home, "flowloop.db")
+	t.Setenv("WORKLOOP_HOME", home)
+	dbPath := filepath.Join(home, "workloop.db")
 	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)

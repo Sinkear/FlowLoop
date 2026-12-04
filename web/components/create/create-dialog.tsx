@@ -21,6 +21,8 @@ export type CreateOptions = {
   squadId?: string;
   projectId?: string;
   blueprintVersionId?: string;
+  /** Loop 入口：表单必须先确认该小队+工作流已有冻结评测集。 */
+  loop?: boolean;
   templateKey?: string;
 };
 
@@ -74,6 +76,7 @@ export function CreateDialogProvider({ children }: { children: ReactNode }) {
             projectId: dialog.options.projectId,
             squadId: dialog.options.squadId,
             blueprintVersionId: dialog.options.blueprintVersionId,
+            loop: dialog.options.loop,
           }}
           onClose={() => setDialog(null)}
         />

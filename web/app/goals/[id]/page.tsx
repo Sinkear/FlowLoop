@@ -199,7 +199,7 @@ function GoalDetailPageInner() {
     if (!goal?.handoff_note) return;
     const note = parseHandoffNote(goal.handoff_note);
     if (note.kind !== "reopen") return;
-    const key = `flowloop-reopen-toast:${id}:${goal.handoff_note}`;
+    const key = `workloop-reopen-toast:${id}:${goal.handoff_note}`;
     try {
       if (sessionStorage.getItem(key)) return;
     } catch {
@@ -242,14 +242,15 @@ function GoalDetailPageInner() {
       : "-";
   const domain = domains?.find((d) => d.id === goal.domain_id);
   const projectName = domain?.name || (goal.domain_id ? "未知项目" : "—");
-  // 验收级别的生效来源（任务级覆盖 > 项目默认 > 平台默认），详情 tab 里展示。
+  // 验收级别是项目级不变量（RSI-SCOPE-2026-12 D1）：任务只继承，没有
+  // 任务级覆盖。“与项目不一致”只可能出现在 P0 之前写入的历史行上。
   const acceptanceSource = !domain
     ? "平台默认"
-    : domain.acceptance_level === goal.category
-      ? "与项目一致"
-      : domain.acceptance_level
-        ? "任务级覆盖"
-        : "项目未设置 → 平台默认";
+    : !domain.acceptance_level
+      ? "项目未设置 → 平台默认 HITL"
+      : domain.acceptance_level === goal.category
+        ? "与项目一致"
+        : "历史数据：与项目当前级别不一致（以项目为准）";
 
   const deviations = alignment?.deviations ?? [];
   const hasPlanWarning =

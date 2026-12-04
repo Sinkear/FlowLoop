@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
+	"github.com/Sinkear/workloop/internal/events"
 )
 
 func newPracticeImportForTest(c *templateTestCluster) *PracticeImportService {
@@ -22,7 +22,7 @@ func practiceJSON(t *testing.T, body string) json.RawMessage {
 }
 
 const practiceSquadJSON = `{
-  "api_version": "flowloop/v1",
+  "api_version": "workloop/v1",
   "kind": "squad",
   "metadata": {"name": "调研小队", "description": "收集资料", "version": "1.0.0"},
   "spec": {
@@ -41,7 +41,7 @@ const practiceSquadJSON = `{
 }`
 
 const practiceProjectJSON = `{
-  "api_version": "flowloop/v1",
+  "api_version": "workloop/v1",
   "kind": "project",
   "metadata": {"name": "数据平台", "description": "测试项目", "version": "1.0.0"},
   "spec": {
@@ -197,7 +197,7 @@ func TestPracticeImportWorkflowRequiresOwnerAndRewritesAssignees(t *testing.T) {
 		t.Fatalf("seed squad: %v", err)
 	}
 	pkg := practiceJSON(t, `{
-      "api_version": "flowloop/v1",
+      "api_version": "workloop/v1",
       "kind": "workflow",
       "metadata": {"name": "发布流程", "description": "测试工作流"},
       "spec": {
@@ -207,7 +207,7 @@ func TestPracticeImportWorkflowRequiresOwnerAndRewritesAssignees(t *testing.T) {
           "nodes": [
             {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "agent:wf-lead", "brief": "拆解发布"}},
             {"id": "review", "type": "task", "title": "复核", "task": {"assignee": "squad:owner", "brief": "复核结果"}},
-            {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+            {"id": "done", "type": "end", "title": "完成"}
           ],
           "edges": [
             {"source": "plan", "source_handle": "done", "target": "review"},
@@ -267,12 +267,12 @@ func TestPracticeImportWorkflowRejectsCrossSquadAndMissingOwner(t *testing.T) {
 		t.Fatalf("seed squad: %v", err)
 	}
 	crossPackage := practiceJSON(t, `{
-      "api_version": "flowloop/v1", "kind": "workflow",
+      "api_version": "workloop/v1", "kind": "workflow",
       "metadata": {"name": "跨队流程"},
       "spec": {"graph": {"name": "跨队流程",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "squad:其他小队", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}
@@ -286,12 +286,12 @@ func TestPracticeImportWorkflowRejectsCrossSquadAndMissingOwner(t *testing.T) {
 	}
 
 	noOwnerPkg := practiceJSON(t, `{
-      "api_version": "flowloop/v1", "kind": "workflow",
+      "api_version": "workloop/v1", "kind": "workflow",
       "metadata": {"name": "无归属流程"},
       "spec": {"graph": {"name": "无归属流程",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "capability:developer", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}
@@ -319,11 +319,11 @@ func TestPracticeImportValidatesPackage(t *testing.T) {
 		want string
 	}{
 		{"invalid json", `{`, "JSON"},
-		{"unknown field", `{"api_version":"flowloop/v1","kind":"squad","metadata":{"name":"x"},"spec":{"agents":[]},"extra":true}`, "JSON"},
-		{"bad kind", `{"api_version":"flowloop/v1","kind":"agent","metadata":{"name":"x"},"spec":{}}`, "不支持"},
-		{"missing metadata name", `{"api_version":"flowloop/v1","kind":"squad","metadata":{},"spec":{}}`, "metadata.name"},
-		{"repo create rejected", `{"api_version":"flowloop/v1","kind":"project","metadata":{"name":"x"},"spec":{"domain":{"type":"repo"},"repo":{"create":true}}}`, "不会代建仓库"},
-		{"empty agents", `{"api_version":"flowloop/v1","kind":"squad","metadata":{"name":"x"},"spec":{"agents":[],"squad":{"name":"x","leader":"y"}}}`, "agents"},
+		{"unknown field", `{"api_version":"workloop/v1","kind":"squad","metadata":{"name":"x"},"spec":{"agents":[]},"extra":true}`, "JSON"},
+		{"bad kind", `{"api_version":"workloop/v1","kind":"agent","metadata":{"name":"x"},"spec":{}}`, "不支持"},
+		{"missing metadata name", `{"api_version":"workloop/v1","kind":"squad","metadata":{},"spec":{}}`, "metadata.name"},
+		{"repo create rejected", `{"api_version":"workloop/v1","kind":"project","metadata":{"name":"x"},"spec":{"domain":{"type":"repo"},"repo":{"create":true}}}`, "不会代建仓库"},
+		{"empty agents", `{"api_version":"workloop/v1","kind":"squad","metadata":{"name":"x"},"spec":{"agents":[],"squad":{"name":"x","leader":"y"}}}`, "agents"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -348,7 +348,7 @@ func TestPracticeImportRequiresGitURLForRepoProject(t *testing.T) {
 	svc := newPracticeImportForTest(c)
 	ctx := context.Background()
 	pkg := practiceJSON(t, `{
-      "api_version": "flowloop/v1", "kind": "project",
+      "api_version": "workloop/v1", "kind": "project",
       "metadata": {"name": "仓库项目"},
       "spec": {"domain": {"type": "repo", "git_url": ""}}
     }`)
@@ -377,12 +377,12 @@ func TestPracticeImportMissingAgentFailsClearly(t *testing.T) {
 		t.Fatalf("seed squad: %v", err)
 	}
 	pkg := practiceJSON(t, `{
-      "api_version": "flowloop/v1", "kind": "workflow",
+      "api_version": "workloop/v1", "kind": "workflow",
       "metadata": {"name": "缺 Agent"},
       "spec": {"graph": {"name": "缺 Agent",
         "nodes": [
           {"id": "plan", "type": "task", "title": "计划", "task": {"assignee": "agent:missing-dev", "brief": "x"}},
-          {"id": "done", "type": "end", "title": "完成", "end": {"outcome": "success"}}
+          {"id": "done", "type": "end", "title": "完成"}
         ],
         "edges": [{"source": "plan", "source_handle": "done", "target": "done"}]
       }}
@@ -412,5 +412,129 @@ func TestDecodeStrictJSONRejectsTrailingContent(t *testing.T) {
 	}
 	if err := decodeStrictJSON([]byte(`{"a":1} trailing`), &out); err == nil {
 		t.Fatalf("trailing garbage should be rejected")
+	}
+}
+
+// ── workflow-template apply (registry kind + apply path) ──
+
+const wfTemplateYAML = `api_version: workloop/v1
+kind: workflow-template
+metadata:
+  id: wf-demo
+  name: 演示工作流
+  description: 两节点示例
+  version: 1.0.0
+spec:
+  squad: 工作流小队
+  graph:
+    name: 演示工作流
+    nodes:
+      - id: plan
+        type: task
+        title: 计划
+        task:
+          assignee: agent:wf-lead
+          brief: 拆解任务
+      - id: done
+        type: end
+        title: 完成
+    edges:
+      - source: plan
+        source_handle: done
+        target: done
+`
+
+func seedWorkflowSquad(t *testing.T, c *templateTestCluster) (*Agent, *Squad) {
+	t.Helper()
+	ctx := context.Background()
+	lead, err := c.agentSvc.Create(ctx, Agent{Name: "wf-lead", RuntimeID: "rt-1"})
+	if err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	owner, err := c.squadSvc.Create(ctx, Squad{Name: "工作流小队", LeaderID: lead.ID})
+	if err != nil {
+		t.Fatalf("seed squad: %v", err)
+	}
+	return lead, owner
+}
+
+func TestApplyWorkflowTemplatePublishesAndRewritesAssignees(t *testing.T) {
+	c := newTemplateCluster(t)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-demo", wfTemplateYAML)
+	lead, owner := seedWorkflowSquad(t, c)
+	svc := newPracticeImportForTest(c)
+	ctx := context.Background()
+
+	res, err := svc.ApplyWorkflowTemplate(ctx, "wf-demo", ApplyWorkflowOverrides{})
+	if err != nil {
+		t.Fatalf("apply workflow: %v", err)
+	}
+	if res.Blueprint == nil || res.Version == nil {
+		t.Fatalf("missing blueprint/version: %+v", res)
+	}
+	if !res.Published || res.Version.Status != "published" {
+		t.Fatalf("expected an auto-published v1, got published=%v version=%+v warnings=%v",
+			res.Published, res.Version, res.Warnings)
+	}
+	bp, versions, err := svc.blueprints.Get(ctx, res.Blueprint.ID)
+	if err != nil {
+		t.Fatalf("get blueprint: %v", err)
+	}
+	if bp.SquadID != owner.ID {
+		t.Fatalf("workflow must belong to the template squad %q, got %q", owner.ID, bp.SquadID)
+	}
+	if len(versions) != 1 || versions[0].Status != "published" {
+		t.Fatalf("expected one published version, got %+v", versions)
+	}
+	if !strings.Contains(versions[0].Content, "agent:"+lead.ID) {
+		t.Fatalf("assignee name was not rewritten to the squad member id: %s", versions[0].Content)
+	}
+	if !strings.Contains(versions[0].Content, `"name":"演示工作流"`) &&
+		!strings.Contains(versions[0].Content, `"name": "演示工作流"`) {
+		t.Fatalf("graph name not carried: %s", versions[0].Content)
+	}
+}
+
+func TestApplyWorkflowTemplateDraftOnlyAndUnknownMember(t *testing.T) {
+	c := newTemplateCluster(t)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-demo", wfTemplateYAML)
+	seedWorkflowSquad(t, c)
+	svc := newPracticeImportForTest(c)
+	ctx := context.Background()
+
+	no := false
+	res, err := svc.ApplyWorkflowTemplate(ctx, "wf-demo", ApplyWorkflowOverrides{Publish: &no})
+	if err != nil {
+		t.Fatalf("apply workflow draft: %v", err)
+	}
+	if res.Published || res.Version.Status != "draft" {
+		t.Fatalf("publish=false must stop at draft, got %+v", res)
+	}
+
+	bad := strings.Replace(wfTemplateYAML, "agent:wf-lead", "agent:ghost", 1)
+	c.putTemplate(t, TemplateKindWorkflow, "wf-bad", bad)
+	_, err = svc.ApplyWorkflowTemplate(ctx, "wf-bad", ApplyWorkflowOverrides{})
+	if err == nil || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("expected missing-member error naming ghost, got %v", err)
+	}
+}
+
+func TestParseTemplateFilesAcceptsWorkflowKind(t *testing.T) {
+	files := map[string]string{
+		"registry.yaml": `templates:
+  - id: wf-demo
+    kind: workflow-template
+    path: workflows/wf-demo.yaml
+    name: 演示工作流
+    version: 1.0.0
+`,
+		"workflows/wf-demo.yaml": wfTemplateYAML,
+	}
+	cache, err := parseTemplateFiles(files)
+	if err != nil {
+		t.Fatalf("parse registry: %v", err)
+	}
+	if len(cache.Errors) != 0 || len(cache.Templates) != 1 {
+		t.Fatalf("workflow-template must be accepted, errors=%v templates=%d", cache.Errors, len(cache.Templates))
 	}
 }

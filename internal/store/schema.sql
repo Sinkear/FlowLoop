@@ -1,4 +1,4 @@
--- flowloop schema. Run once at startup (CREATE TABLE IF NOT EXISTS).
+-- workloop schema. Run once at startup (CREATE TABLE IF NOT EXISTS).
 -- Single-user, single-file SQLite (WAL mode).
 -- foreign_keys + journal_mode are set per-connection via the DSN in store.go
 -- (they are per-connection pragmas, so setting them here only affects the one
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS webhook_delivery (
 CREATE INDEX IF NOT EXISTS idx_webhook_delivery_domain ON webhook_delivery(domain_id, received_at);
 CREATE INDEX IF NOT EXISTS idx_webhook_delivery_repo ON webhook_delivery(repo, received_at);
 
--- machine: one remote machine running `flowloop connect` — the execution
+-- machine: one remote machine running `workloop connect` — the execution
 -- host registered to the platform (CLI 分支 Phase 1). The probed agent
 -- CLIs ride probed_clis (JSON); they become runtime rows once remote
 -- execution lands (Phase 2). status flips offline via the server's stale
@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS machine (
 -- A runtime is the launch spec of one probed agent CLI on one registered
 -- machine (CLI 分支): id + machine + how the machine spawns it (args =
 -- acp_spawn) + env. The local-transport concepts
--- (transport/provider/executable/endpoint/flowloop_url) are RETIRED — the
+-- (transport/provider/executable/endpoint/workloop_url) are RETIRED — the
 -- daemon never opens a transport; every run dispatches over the machine's
 -- /connect link. The wire protocol is the MACHINE's implementation detail
 -- (always ACP today; a future a2a backend would live in the machine's
@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS agent (
 -- skill: a platform-managed skill package (SKILL.md + resources) — the
 -- skills library agents get their skills from. Files live on disk under
 -- the skills root (<runsRoot>/skills/<id>/); the machine receives them
--- via config.push and installs them under flowloop-<name>/ (CLI 分支
+-- via config.push and installs them under workloop-<name>/ (CLI 分支
 -- Phase 4).
 CREATE TABLE IF NOT EXISTS skill (
     id          TEXT PRIMARY KEY,
@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS goal (
     content_capture  TEXT NOT NULL DEFAULT 'redacted', -- RSI: none | redacted | full
     budget_usd       REAL NOT NULL DEFAULT 2,      -- RSI: analysis budget ceiling (displayed/enforced later)
     sample_rate      REAL NOT NULL DEFAULT 1,      -- RSI: 0..1 trace sampling rate
+    iteration_focus  TEXT NOT NULL DEFAULT '',     -- current Loop round direction: balanced|token|tool|speed|pass_rate|quality
     blueprint_version_id TEXT NOT NULL DEFAULT ''  -- Blueprint Phase A: pinned spec version ('' = infer mode, unchanged semantics)
 );
 
@@ -400,6 +401,15 @@ CREATE TABLE IF NOT EXISTS run (
     queued_at          TEXT NOT NULL,
     started_at         TEXT NOT NULL DEFAULT '',
     finished_at        TEXT NOT NULL DEFAULT '',
+    -- Latest cumulative ACP usage_update snapshot for this run: context fill
+    -- (used/size) and the agent-reported session spend. 0 means the runtime
+    -- never reported usage for this run (not "zero cost"). cost_usd is the
+    -- session total, so per-goal aggregation must MAX per session, not SUM
+    -- across turns.
+    context_used       INTEGER NOT NULL DEFAULT 0,
+    context_size       INTEGER NOT NULL DEFAULT 0,
+    cost_usd           REAL NOT NULL DEFAULT 0,
+    cost_currency      TEXT NOT NULL DEFAULT '',
     -- P0-1 (决策 6-11): stamped INSIDE the reconcile transaction when the
     -- run's terminal outcome was reconciled. '' = terminal-but-unreconciled
     -- (daemon crash between the terminal UPDATE and the reconcile tx) — the
@@ -580,7 +590,7 @@ CREATE INDEX IF NOT EXISTS idx_gate_decision_goal ON gate_decision(goal_id, deci
 --   [@Name](mention://human/<uuid>)   → renders a link, no run
 --   [@all](mention://all/all)         → suppress auto-trigger, notify humans
 -- Mentions are parsed only from persisted comment bodies, never from agent
--- stdout (the agent drives triggers by calling flowloop-cli).
+-- stdout (the agent drives triggers by calling workloop-cli).
 CREATE TABLE IF NOT EXISTS comment (
     id          TEXT PRIMARY KEY,
     goal_id     TEXT NOT NULL REFERENCES goal(id),
@@ -977,3 +987,131 @@ CREATE TABLE IF NOT EXISTS env_change (
 );
 CREATE INDEX IF NOT EXISTS idx_env_change_goal ON env_change(goal_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_env_change_env ON env_change(env_id, started_at);
+
+-- ---------------------------------------------------------------------------
+-- Eval suites (RSI-SCOPE-2026-12 P1 §3.1)
+--
+-- A suite IS a version: once frozen its case set cannot change (content_hash
+-- covers cases + points, same shape as blueprint_version). Changing a frozen
+-- suite means opening version+1 as a NEW row, so historical eval_run scores
+-- keep pointing at the exact case set that produced them — that is the only
+-- reason "cross-version scores are not comparable" can be enforced rather
+-- than remembered.
+--
+-- source: conversation (generated by reading a workflow, then confirmed by
+-- the user) | history (reverse-generated from goals that once passed).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS eval_suite (
+    id            TEXT PRIMARY KEY,
+    domain_id     TEXT NOT NULL REFERENCES domain(id),
+    -- Owning squad (Phase E follow-up): a suite follows the squad that owns
+    -- the pinned workflow. Empty is reserved for legacy global workflows.
+    squad_id      TEXT NOT NULL DEFAULT '',
+    blueprint_id  TEXT NOT NULL DEFAULT '',      -- '' = suite is not tied to one workflow
+    blueprint_version_id TEXT NOT NULL DEFAULT '', -- the version this suite is built and measured against
+    version       INTEGER NOT NULL DEFAULT 1,
+    source        TEXT NOT NULL DEFAULT 'conversation', -- conversation|history
+    status        TEXT NOT NULL DEFAULT 'draft',        -- draft|frozen|retired
+    case_count    INTEGER NOT NULL DEFAULT 0,
+    content_hash  TEXT NOT NULL DEFAULT '',      -- '' until frozen; frozen suites are immutable
+    created_at    TEXT NOT NULL,
+    frozen_at     TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_eval_suite_version ON eval_suite(domain_id, blueprint_id, version);
+CREATE INDEX IF NOT EXISTS idx_eval_suite_domain ON eval_suite(domain_id, created_at);
+
+-- eval_case: one probe. Attachments and tags are opaque JSON (the runner owns
+-- their meaning). smoke=1 marks the fast-elimination subset; holdout=1 marks
+-- cases excluded from selection (fresh eyes for P2's holdout gate).
+-- status: draft (editable) | validated (passed two-sided check) | rejected
+-- (two-sided check failed — kept, not deleted, so the reason stays visible).
+CREATE TABLE IF NOT EXISTS eval_case (
+    id                TEXT PRIMARY KEY,
+    suite_id          TEXT NOT NULL REFERENCES eval_suite(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    prompt            TEXT NOT NULL,
+    attachments_json  TEXT NOT NULL DEFAULT '[]',
+    domain_tags_json  TEXT NOT NULL DEFAULT '[]',
+    smoke             INTEGER NOT NULL DEFAULT 0,
+    holdout           INTEGER NOT NULL DEFAULT 0,
+    status            TEXT NOT NULL DEFAULT 'draft',   -- draft|validated|rejected
+    validation_json   TEXT NOT NULL DEFAULT '{}',      -- {reference:{pass,evidence},degraded:{...},reason}
+    created_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_eval_case_suite ON eval_case(suite_id, created_at);
+
+-- eval_point: one checkable claim per case. kind drives admission (mandatory
+-- functional points gate everything else); check_kind says who CAN decide it
+-- (rule = deterministic, judge = agent reading evidence, both = rule first).
+-- evidence_hint is required: a point with no locatable evidence is not a
+-- rubric, it is an opinion.
+CREATE TABLE IF NOT EXISTS eval_point (
+    id            TEXT PRIMARY KEY,
+    case_id       TEXT NOT NULL REFERENCES eval_case(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL,                  -- functional|constraint|efficiency
+    text          TEXT NOT NULL,
+    mandatory     INTEGER NOT NULL DEFAULT 0,
+    check_kind    TEXT NOT NULL DEFAULT 'rule',   -- rule|judge|both
+    check_ref     TEXT NOT NULL DEFAULT '',       -- rule command / judge prompt id
+    evidence_hint TEXT NOT NULL DEFAULT ''        -- where to look (file:line, log key, run id)
+);
+CREATE INDEX IF NOT EXISTS idx_eval_point_case ON eval_point(case_id);
+
+-- eval_run: one execution of one case against one blueprint version. phase
+-- distinguishes the cheap elimination subset (smoke) from the full paired
+-- pass; a smoke failure never produces a phase='full' row (design A8).
+CREATE TABLE IF NOT EXISTS eval_run (
+    id                   TEXT PRIMARY KEY,
+    suite_id             TEXT NOT NULL REFERENCES eval_suite(id),
+    case_id              TEXT NOT NULL REFERENCES eval_case(id),
+    blueprint_version_id TEXT NOT NULL,
+    phase                TEXT NOT NULL,           -- smoke|full
+    repeat_idx           INTEGER NOT NULL DEFAULT 0,
+    seed                 TEXT NOT NULL DEFAULT '',
+    status               TEXT NOT NULL,           -- pass|fail|error
+    cost_ms              INTEGER NOT NULL DEFAULT 0,
+    cost_usd             REAL NOT NULL DEFAULT 0,
+    result_json          TEXT NOT NULL DEFAULT '{}',
+    judge_json           TEXT NOT NULL DEFAULT '{}',
+    created_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_eval_run_suite ON eval_run(suite_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_eval_run_version ON eval_run(blueprint_version_id);
+
+-- One training round: a candidate workflow version measured against a frozen
+-- suite. patch_status is the state machine, not a comment: the loop may not
+-- skip smoke, and a rejected patch never produces phase=full rows.
+CREATE TABLE IF NOT EXISTS eval_round (
+    id                    TEXT PRIMARY KEY,
+    suite_id              TEXT NOT NULL REFERENCES eval_suite(id),
+    suite_version         INTEGER NOT NULL DEFAULT 0,
+    round_no              INTEGER NOT NULL DEFAULT 1,
+    baseline_version_id   TEXT NOT NULL DEFAULT '',
+    candidate_version_id  TEXT NOT NULL DEFAULT '',
+    patch_status          TEXT NOT NULL DEFAULT 'none', -- none|smoke|full|admitted|rejected
+    smoke_cases           INTEGER NOT NULL DEFAULT 0,
+    smoke_passed          INTEGER NOT NULL DEFAULT 0,
+    pairs_wins            INTEGER NOT NULL DEFAULT 0,
+    pairs_losses          INTEGER NOT NULL DEFAULT 0,
+    p_value               REAL NOT NULL DEFAULT 1,
+    verdict_json          TEXT NOT NULL DEFAULT '{}',
+    created_at            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_eval_round_suite ON eval_round(suite_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_eval_round_no ON eval_round(suite_id, round_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_eval_run_point ON eval_run(suite_id, case_id, blueprint_version_id, phase, repeat_idx);
+
+-- eval_constraint: a project-level hard rule. CONSTRAINT is a SQLite reserved
+-- word, hence the eval_ prefix; shape matches RSI-SCOPE-2026-12 §3.1. enforced=0 means the rule exists but
+-- nothing computes it — training is refused rather than silently accepting
+-- unchecked constraints (design D8/A9).
+CREATE TABLE IF NOT EXISTS eval_constraint (
+    id         TEXT PRIMARY KEY,
+    domain_id  TEXT NOT NULL REFERENCES domain(id),
+    text       TEXT NOT NULL,
+    check_ref  TEXT NOT NULL DEFAULT '',
+    enforced   INTEGER NOT NULL DEFAULT 0,
+    source     TEXT NOT NULL DEFAULT 'user',      -- user|system
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_eval_constraint_domain ON eval_constraint(domain_id);

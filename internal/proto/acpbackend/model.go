@@ -5,7 +5,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/acp"
+	"github.com/Sinkear/workloop/internal/acp"
 )
 
 // modelConfigID is the config-option id agents use for the model selector.

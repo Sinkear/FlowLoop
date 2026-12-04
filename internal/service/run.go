@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Run is one execution of a goal by one agent (the execution plane). It has
@@ -85,6 +86,12 @@ type Run struct {
 	StartedAt        string `json:"started_at"`
 	FinishedAt       string `json:"finished_at"`
 	CreatedAt        string `json:"created_at"`
+	// Usage is the latest cumulative ACP usage_update snapshot (0 = the
+	// runtime never reported usage for this run).
+	ContextUsed  int     `json:"context_used"`
+	ContextSize  int     `json:"context_size"`
+	CostUSD      float64 `json:"cost_usd"`
+	CostCurrency string  `json:"cost_currency"`
 }
 
 type RunService struct {
@@ -667,6 +674,11 @@ func (s *RunService) Claim(ctx context.Context, readyAgents []string) (*ClaimedR
 	if len(readyAgents) == 0 {
 		return nil, nil
 	}
+	// Read the cap BEFORE opening the transaction: the store is a single-connection
+	// sqlite handle, so a nested query inside an open tx deadlocks on itself
+	// (sqlite waits for the connection the tx is holding).
+	cap := s.trainingRunCap(ctx)
+
 	tx, err := s.st.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -693,6 +705,19 @@ func (s *RunService) Claim(ctx context.Context, readyAgents []string) (*ClaimedR
 		     AND (g.id IS NULL                              -- processor runs have no goal
 		          OR g.status = 'active'
 		          OR (g.status = 'review' AND r.role = 'review'))
+		     -- Training isolation: probe goals (source_ref='rsi:training') are
+		     -- second-class citizens. They are claimable only while fewer than
+		     -- the configured cap are running, and only when no older
+		     -- production run is waiting. Without this a training round can
+		     -- occupy the only slot an agent has and stall the board.
+		     AND (g.id IS NULL OR (g.source_ref NOT LIKE 'rsi:training:%' AND g.source_ref NOT LIKE 'rsi:judge:%')
+		          OR (
+		            (SELECT COUNT(*) FROM run tr JOIN goal tg ON tg.id = tr.goal_id
+		              WHERE tr.status = 'running' AND (tg.source_ref LIKE 'rsi:training:%' OR tg.source_ref LIKE 'rsi:judge:%')) < ?
+		            AND NOT EXISTS (
+		              SELECT 1 FROM run pr JOIN goal pg ON pg.id = pr.goal_id
+		              WHERE pr.status = 'queued' AND (pg.source_ref NOT LIKE 'rsi:training:%' AND pg.source_ref NOT LIKE 'rsi:judge:%')
+		                AND pr.queued_at < r.queued_at)))
 		     AND NOT EXISTS (
 		       SELECT 1 FROM run r2
 		       WHERE r2.status='running'
@@ -710,10 +735,11 @@ func (s *RunService) Claim(ctx context.Context, readyAgents []string) (*ClaimedR
 		            WHERE r2.status='running' AND r2.id != r.id
 		              AND r2.goal_id = r.goal_id AND r2.agent_id = r.agent_id
 		              AND r2.role IN ('owner', 'subgoal', 'consult')))
-		   ORDER BY r.queued_at
+		   -- Production first, then FIFO. Training runs never jump the queue.
+		   ORDER BY CASE WHEN (g.source_ref LIKE 'rsi:training:%' OR g.source_ref LIKE 'rsi:judge:%') THEN 1 ELSE 0 END, r.queued_at
 		   LIMIT 1
 		 )
-		 RETURNING id, goal_id, agent_id, attempt, token`, append([]any{now(), now()}, args...)...).
+		 RETURNING id, goal_id, agent_id, attempt, token`, append(append([]any{now(), now()}, args...), cap)...).
 		Scan(&r.RunID, &r.GoalID, &r.AgentID, &r.Attempt, &r.Token)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -733,6 +759,23 @@ func (s *RunService) Claim(ctx context.Context, readyAgents []string) (*ClaimedR
 		"attempt": r.Attempt, "started_at": now(),
 	}})
 	return &r, nil
+}
+
+// trainingRunCap reads rsi.max_training_runs: how many probe runs may execute
+// at once (default 1; 0 disables claiming training runs entirely). Out-of-range
+// values fall back to the default rather than disabling training silently.
+func (s *RunService) trainingRunCap(ctx context.Context) int {
+	const designDefault = 1
+	var raw string
+	if err := s.st.DB().QueryRowContext(ctx,
+		`SELECT value FROM app_settings WHERE key='rsi.max_training_runs'`).Scan(&raw); err != nil {
+		return designDefault
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < 0 || n > 5 {
+		return designDefault
+	}
+	return n
 }
 
 // ClaimBlock is one queued run that the claim query refused, with the
@@ -779,6 +822,15 @@ func (s *RunService) ClaimFriction(ctx context.Context, readyAgents []string) (i
 	               SELECT 1 FROM run r2 WHERE r2.status='running'
 	                 AND r2.role='owner' AND r.role='owner' AND r2.goal_id != '' AND r2.goal_id = r.goal_id)
 	            THEN 'another owner run is in flight on this goal'
+	          WHEN r.goal_id != '' AND (g.source_ref LIKE 'rsi:training:%' OR g.source_ref LIKE 'rsi:judge:%') AND
+	               (SELECT COUNT(*) FROM run tr JOIN goal tg ON tg.id = tr.goal_id
+	                 WHERE tr.status='running' AND (tg.source_ref LIKE 'rsi:training:%' OR tg.source_ref LIKE 'rsi:judge:%')) >= ?
+	            THEN 'training concurrency cap reached (rsi.max_training_runs=' || ? || ')'
+	          WHEN r.goal_id != '' AND (g.source_ref LIKE 'rsi:training:%' OR g.source_ref LIKE 'rsi:judge:%') AND EXISTS (
+	                 SELECT 1 FROM run pr JOIN goal pg ON pg.id = pr.goal_id
+	                 WHERE pr.status='queued' AND (pg.source_ref NOT LIKE 'rsi:training:%' AND pg.source_ref NOT LIKE 'rsi:judge:%')
+	                   AND pr.queued_at < r.queued_at)
+	            THEN 'training yields to an older production run (probes are second-class)'
 	          WHEN r.sub_goal_id != '' AND EXISTS (
 	               SELECT 1 FROM run r2 WHERE r2.status='running' AND r2.sub_goal_id = r.sub_goal_id)
 	            THEN 'another run is in flight on this sub-goal'
@@ -795,7 +847,8 @@ func (s *RunService) ClaimFriction(ctx context.Context, readyAgents []string) (i
 	      LEFT JOIN goal g ON g.id = r.goal_id
 	      WHERE r.status='queued' AND r.agent_id IN (` + placeholders + `)
 	      ORDER BY r.queued_at LIMIT 20`
-	rows, err := s.st.DB().QueryContext(ctx, q, append([]any{now()}, args...)...)
+	cap := s.trainingRunCap(ctx)
+	rows, err := s.st.DB().QueryContext(ctx, q, append([]any{now(), cap, cap}, args...)...)
 	if err != nil {
 		return total, oldest, nil, err
 	}
@@ -1151,7 +1204,7 @@ func (s *RunService) ReconcilePendingTerminal(ctx context.Context) (int, error) 
 
 func (s *RunService) List(ctx context.Context, goalID string) ([]Run, error) {
 	rows, err := s.st.DB().QueryContext(ctx,
-		`SELECT id,goal_id,agent_id,run_kind,run_type,domain_id,prompt,session_id,workdir,status,role,attempt,result_summary,cancel_reason,trigger_comment_id,is_leader_run,squad_id,queued_at,started_at,finished_at,created_at
+		`SELECT id,goal_id,agent_id,run_kind,run_type,domain_id,prompt,session_id,workdir,status,role,attempt,result_summary,cancel_reason,trigger_comment_id,is_leader_run,squad_id,queued_at,started_at,finished_at,created_at,context_used,context_size,cost_usd,cost_currency
 		 FROM run WHERE goal_id=? ORDER BY queued_at`, goalID)
 	if err != nil {
 		return nil, err
@@ -1161,7 +1214,7 @@ func (s *RunService) List(ctx context.Context, goalID string) ([]Run, error) {
 	for rows.Next() {
 		var r Run
 		var leaderFlag int
-		if err := rows.Scan(&r.ID, &r.GoalID, &r.AgentID, &r.RunKind, &r.RunType, &r.DomainID, &r.Prompt, &r.SessionID, &r.Workdir, &r.Status, &r.Role, &r.Attempt, &r.ResultSummary, &r.CancelReason, &r.TriggerCommentID, &leaderFlag, &r.SquadID, &r.QueuedAt, &r.StartedAt, &r.FinishedAt, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.GoalID, &r.AgentID, &r.RunKind, &r.RunType, &r.DomainID, &r.Prompt, &r.SessionID, &r.Workdir, &r.Status, &r.Role, &r.Attempt, &r.ResultSummary, &r.CancelReason, &r.TriggerCommentID, &leaderFlag, &r.SquadID, &r.QueuedAt, &r.StartedAt, &r.FinishedAt, &r.CreatedAt, &r.ContextUsed, &r.ContextSize, &r.CostUSD, &r.CostCurrency); err != nil {
 			return nil, err
 		}
 		r.IsLeaderRun = leaderFlag != 0

@@ -1,7 +1,7 @@
 "use client";
 
 // 一行接入命令。脚本由 daemon 现生成（GET /bootstrap.sh）：它会把同目录的
-// flowloop CLI 下到 ~/.flowloop/bin，然后后台常驻 connect —— 新机器不再需要
+// workloop CLI 下到 ~/.workloop/bin，然后后台常驻 connect —— 新机器不再需要
 // 「先装 CLI、再记地址、再手动跑起来」这三步。Web 侧只需给出这条 curl。
 
 import { useEffect, useState } from "react";

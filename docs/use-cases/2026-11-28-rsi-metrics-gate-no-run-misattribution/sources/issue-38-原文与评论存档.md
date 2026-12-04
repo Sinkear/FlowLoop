@@ -1,6 +1,6 @@
 # issue #38 原文与评论存档
 
-- 来源：https://github.com/Sinkear/FlowLoop/issues/38 （GitHub REST API `repos/Sinkear/FlowLoop/issues/38` 与 `/comments`，2026-11-28 16:38 +08:00 抓取）
+- 来源：https://github.com/Sinkear/WorkLoop/issues/38 （GitHub REST API `repos/Sinkear/WorkLoop/issues/38` 与 `/comments`，2026-11-28 16:38 +08:00 抓取）
 - 作者：Sinkear（OWNER）；issue open，created 2026-11-28T08:15:40Z；评论 created 2026-11-28T08:29:09Z
 - 本文件为只读存档，正文与评论未做任何改动；分析见同目录 [../README.md](../README.md)。
 

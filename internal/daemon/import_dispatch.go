@@ -12,8 +12,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 // isImportGoal reports whether the goal was created by the team-import flow.
@@ -34,7 +34,7 @@ func (d *Daemon) isImportGoal(ctx context.Context, goalID string) bool {
 }
 
 // importGoalIDForRun resolves a finished run's goal and returns it when it is
-// a team-import goal ('' = not import / no goal). Used by finishMachineRun's
+// a team-import goal (” = not import / no goal). Used by finishMachineRun's
 // worker branch to detect import runs that need team.json ingestion.
 func (d *Daemon) importGoalIDForRun(ctx context.Context, runID string) string {
 	var goalID, createdByType, createdByID string

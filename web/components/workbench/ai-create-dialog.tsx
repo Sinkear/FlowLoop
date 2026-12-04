@@ -27,6 +27,7 @@ export type AiCreateContext = {
   projectId?: string;
   squadId?: string;
   blueprintVersionId?: string;
+  loop?: boolean;
 };
 
 export function AiCreateDialog({
@@ -44,7 +45,9 @@ export function AiCreateDialog({
   const steward = useStewardState();
   const [kind, setKind] = useState<CreateKind>(initialKind);
   // 带项目/版本上下文时先给表单：这两个外键不该让管家猜。
-  const [manual, setManual] = useState(Boolean(context?.projectId || context?.blueprintVersionId));
+  const [manual, setManual] = useState(
+    Boolean(context?.projectId || context?.blueprintVersionId || context?.loop),
+  );
   const [squadId, setSquadId] = useState(context?.squadId ?? "");
   const [squadPickerOpen, setSquadPickerOpen] = useState(false);
   const [text, setText] = useState("");
@@ -94,7 +97,13 @@ export function AiCreateDialog({
 
   return (
     <Dialog
-      title={manual ? `手动新建${meta.label}` : `新建${meta.label}`}
+      title={
+        context?.loop
+          ? "新建 Loop 任务"
+          : manual
+            ? `手动新建${meta.label}`
+            : `新建${meta.label}`
+      }
       size="wide"
       onClose={close}
       footer={
@@ -115,23 +124,28 @@ export function AiCreateDialog({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-2/40 px-3 py-2">
             <span className="text-[11px] text-ink-3">
-              {context?.projectId || context?.blueprintVersionId
-                ? "这条要挂在确定的项目 / 版本上，所以先用手动表单填。"
-                : "逐项填字段建；建好同样直接进详情页。"}
+              {context?.loop
+                ? "Loop 任务要先确认小队、工作流和冻结评测集，所以先用手动表单填。"
+                : context?.projectId || context?.blueprintVersionId
+                  ? "这条要挂在确定的项目 / 版本上，所以先用手动表单填。"
+                  : "逐项填字段建；建好同样直接进详情页。"}
             </span>
-            <button
-              type="button"
-              onClick={() => setManual(false)}
-              className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent/10"
-            >
-              改用对话创建
-            </button>
+            {context?.loop ? null : (
+              <button
+                type="button"
+                onClick={() => setManual(false)}
+                className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent/10"
+              >
+                改用对话创建
+              </button>
+            )}
           </div>
           <CreateManualForm
             kind={kind}
             projectId={context?.projectId}
             blueprintVersionId={context?.blueprintVersionId}
             squadId={context?.squadId}
+            loopMode={context?.loop}
             onClose={() => setManual(false)}
             onDone={(dest) => {
               onClose();

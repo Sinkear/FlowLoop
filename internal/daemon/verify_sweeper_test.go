@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // The verify-integrity sweeper (contract 7.3, findings §W6): a verify run can
@@ -16,7 +16,7 @@ import (
 // should heal it can be lost in a crash between the terminal UPDATE and the
 // reconcile transaction. The daemon's 2-minute sweep is the durable safety
 // net — one re-dispatch, then a human park. These tests drive the daemon
-// entry points (sweepVerifyingSubGoals / runVerifySweeper), not the service.
+// entry points (sweepVerifyingSubGoals), not the service.
 
 // verifySweeperFixture is a daemon wired to an in-memory store plus one
 // active goal whose sub-goal is stuck verifying with a completed, verdict-less
@@ -249,21 +249,22 @@ func TestVerifySweepInterval(t *testing.T) {
 	}
 }
 
-// TestVerifySweeperStopsOnCancel: the sweeper goroutine must exit with the
-// daemon context (Run defers no wait, so a leaked ticker would outlive it).
-func TestVerifySweeperStopsOnCancel(t *testing.T) {
-	d := &Daemon{}
+// TestSchedulerStopsOnCancel: the daemon's single timer must exit with the
+// daemon context (Run defers no wait, so a leaked timer would outlive it).
+func TestSchedulerStopsOnCancel(t *testing.T) {
+	d := &Daemon{sched: nil}
+	d.sched = newDeadlineScheduler(d)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		d.runVerifySweeper(ctx)
+		d.sched.run(ctx)
 		close(done)
 	}()
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("runVerifySweeper did not stop on context cancellation")
+		t.Fatal("deadline scheduler did not stop on context cancellation")
 	}
 }
 

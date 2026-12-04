@@ -3,7 +3,7 @@
 - 日期：2026-11-28
 - 蓝本：自动升级流水线（051dbbd8f71ef729a1050ae9aa78a099）；11-26 三任务全部 pinned v1（16ebee24dd5c3e64f1328d5225c038c5）
 - 承接：`2026-11-26-auto-upgrade-proposal-closure`（issue #31，P1–P7 已修）。本 case 为新问题集，不在 P1–P7 内。
-- 证据来源：`sources/2026-11-28-沙箱数据库取证报告.md`（沙箱 DB 只读取证原文；DB=/root/job-envs/sandboxes/ouroflow-1795367359/.flowloop/flowloop.db，本机不可达）
+- 证据来源：`sources/2026-11-28-沙箱数据库取证报告.md`（沙箱 DB 只读取证原文；DB=/root/job-envs/sandboxes/ouroflow-1795367359/.workloop/workloop.db，本机不可达）
 - 证据链方法：本仓库源码逐行核实（编译/门控/校验三层）→ 沙箱 DB 只读取证（run/verdict/评论/gate_decision 时间戳）→ 引擎身份核对（沙箱 daemon 源码 HEAD=ac85f63 ≡ 本仓库 4ceb9c8）
 
 ## 结论（TL;DR）
@@ -16,6 +16,8 @@
 一句话总结：**spec（画了条件分支）、引擎（不执行分支）、画布（不渲染分支）三方两两割裂。** 真条件语义只存在于 gate 端口 / router / condition（编译期 goal 求值）三种机制上；task 的 done/failed 是装饰品；「FAIL 回退修复」实际由 agent 评论软协议承载（G3），引擎零背书。
 
 **2026-11-28 修复进度**：S1（账目/门禁三 bug：RetrySubGoal 镜像翻转、gate 复活 re-hold、决策收紧到 held）+ S2（画布渲染 handle）已落地，回归 6 测全绿，详见文末「执行记录」；S0 沙箱侧处理、S3–S5 后续迭代。
+
+**2026-12-03 决策变更（方案 A）**：不再把 task 升级成决策节点。task / spawn 收敛为<b>唯一出口 <code>done</code></b>，同端口多条出边＝<b>广播依赖</b>；<code>failed</code> 端口删除。失败是工作项的生命周期（返工 / 升级 owner / 级联），不进图。S4（task 条件边真语义化）与 S5（failed 回环边）随之取消；S3（skip/resume 人工原语）仍独立待评估。
 
 ## 问题清单（G1–G6）
 
@@ -122,8 +124,8 @@
 | S1 | **账目缺陷核查+修复**：G5 gate 预录机制查清（ResolveBlueprintGate 时机/gate_decision 写入路径）；G6 revive 镜像闭环（markBlueprintNodeTx 补进复活后 verified 路径）；R1 打包站 cancel_reason 补取证 | `internal/service/subgoal.go`、`blueprint.go` + gate UI 决策路径 | ✅ 已实施（本轮，见「执行记录」）：Bug A RetrySubGoal 镜像翻转；Bug B 两条复活路径 gate re-hold 不 enqueue；Bug C ResolveBlueprintGate 收紧到 held；G6-R1 裁定 HEAD 已堵（P6）无需修 |
 | S2 | **画布边语义渲染**（G4）：WorkflowEdge 加 handle 字段（Go+TS 两端）；specGraphToWorkflow 保留 handle；EdgeLine 渲染端口标签（复用 spec 编辑器 HANDLE_LABELS）+ 条件支样式（failed/reject 虚线等）；与 spec 编辑器同源 | `internal/service/blueprint.go:1420-1422`、`internal/service/workflow.go:49-54`、`web/lib/types.ts:984-989`、`web/components/training/workflow-graph.tsx:353-393` | ✅ 已实施（本轮，见「执行记录」）：Go WorkflowEdge.Handle → TS handle? → EDGE_HANDLE_META 标签按端口语义着色（done/approve=ok、failed/reject=err、timeout=warn） |
 | S3 | **C 级：skip/resume 人工原语**——R3 事故里「无需重跑已 PASS 站」无原语可表达，只能全链重跑 | 引擎 + UI | 待实施（后续迭代） |
-| S4 | **A 级：task 条件边真语义化**（先出设计文档）：最小改法 = verdict passed 时在剪掉「仅经 failed 边可达且无其他活前驱」的后代（复用 pruneDeadBranchesTx 机制，skip reason=upstream-passed）；**前置设计决策**：rejected/machine-fail 的引擎语义是「同节点返工」（quality_iteration 无上限 / execution_attempt≤3）而图语义是「走 failed 边」，两套并存冲突必须先裁定，否则双重修复；gate 决策收紧到全依赖 settled | 设计文档 + compile/wakeDependentsTx/prune | 待实施（后续迭代；gate held 收紧部分本轮已随 Bug C 落地） |
-| S5 | **B 级：受限回环边**：新边类型 loop（validateSpec 豁免环检测、仅 failed handle、轮次上限计数、break 出边到 end_stop）；完成后 prompt/图/引擎统一翻 2 轮口径，出 v4 | validateSpec + compile + loop 语义 | 待实施（后续迭代） |
+| S4 | **A 级：task 条件边真语义化**（先出设计文档）：最小改法 = verdict passed 时在剪掉「仅经 failed 边可达且无其他活前驱」的后代（复用 pruneDeadBranchesTx 机制，skip reason=upstream-passed）；**前置设计决策**：rejected/machine-fail 的引擎语义是「同节点返工」（quality_iteration 无上限 / execution_attempt≤3）而图语义是「走 failed 边」，两套并存冲突必须先裁定，否则双重修复；gate 决策收紧到全依赖 settled | 设计文档 + compile/wakeDependentsTx/prune | 已被方案 A 取代（2026-12-03，不再实施） |
+| S5 | **B 级：受限回环边**：新边类型 loop（validateSpec 豁免环检测、仅 failed handle、轮次上限计数、break 出边到 end_stop）；完成后 prompt/图/引擎统一翻 2 轮口径，出 v4 | validateSpec + compile + loop 语义 | 已被方案 A 取代（failed 端口删除，回环边不再有挂载点） |
 
 实施顺序：S0+S1 立即 → S2 画布（可与 S0 并行，纯视图链路）→ S3 → S4 → S5。
 

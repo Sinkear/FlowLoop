@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Phase A HTTP smoke: blueprint CRUD + spec-graph endpoints over the wire —
@@ -77,7 +77,7 @@ func TestBlueprintHTTPRoutes(t *testing.T) {
 	  "description": "http smoke",
 	  "nodes": [
 	    {"id": "n1", "type": "task", "title": "first", "task": {"assignee": "agent:` + agentID + `", "brief": "do first"}},
-	    {"id": "n9", "type": "end", "title": "done", "end": {"outcome": "success"}}
+	    {"id": "n9", "type": "end", "title": "done"}
 	  ],
 	  "edges": [
 	    {"source": "n1", "source_handle": "done", "target": "n9"}

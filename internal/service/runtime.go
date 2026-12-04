@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sinkear/flowloop/internal/link"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/link"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // Runtime is the launch spec of one probed agent CLI on one registered
@@ -24,7 +24,7 @@ type Runtime struct {
 	Args []string          `json:"args"`
 	Env  map[string]string `json:"env"`
 	// MachineID is the registered machine that executes this runtime's
-	// runs (transport='flowloop'; '' = local/legacy transports).
+	// runs (transport='workloop'; '' = local/legacy transports).
 	MachineID string `json:"machine_id,omitempty"`
 	// Status: active | absent | inactive — absent = the machine's latest
 	// probe no longer sees this CLI (uninstalled); the claim gate rejects

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/gitutil"
-	"github.com/Sinkear/flowloop/internal/logging"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/gitutil"
+	"github.com/Sinkear/workloop/internal/logging"
+	"github.com/Sinkear/workloop/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -27,6 +27,9 @@ import (
 const (
 	templateRepoKey  = "platform.template_repo"
 	templateCacheKey = "platform.template_cache"
+	// templateAppliedKey keeps the "which entity did this template produce"
+	// bookkeeping behind the practice list's “已加入” badge.
+	templateAppliedKey = "platform.template_applied"
 	// There is deliberately NO built-in remote repository (m01058 #4): the
 	// practice library must not fail or hit the network when the deployer has
 	// not configured a source. An empty config means "no source configured" —
@@ -52,10 +55,20 @@ type TemplateMeta struct {
 	Icon        string   `yaml:"icon"        json:"icon,omitempty"`
 }
 
+// TemplateApplication records the entity one template produced. It is what the
+// practice card's “已加入” badge reads, so the state survives renames of the
+// copy (a name-match fallback covers applies made before the record existed).
+type TemplateApplication struct {
+	EntityID  string `json:"entity_id"`
+	Name      string `json:"name"`
+	AppliedAt string `json:"applied_at,omitempty"`
+}
+
 // TemplateSummary is the list-item shape (metadata only, no spec).
 type TemplateSummary struct {
 	TemplateMeta
-	Path string `json:"path"`
+	Path    string               `json:"path"`
+	Applied *TemplateApplication `json:"applied,omitempty"`
 }
 
 // TemplateDetail is the get-one shape: metadata + raw YAML + decoded spec.
@@ -110,9 +123,10 @@ var templateIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
 
 // Template kinds.
 const (
-	TemplateKindSquad   = "squad-template"
-	TemplateKindProject = "project-template"
-	TemplateKindAgent   = "agent-template"
+	TemplateKindSquad    = "squad-template"
+	TemplateKindProject  = "project-template"
+	TemplateKindAgent    = "agent-template"
+	TemplateKindWorkflow = "workflow-template"
 )
 
 // TemplateService owns the template source lifecycle: fetching the GitCode
@@ -159,6 +173,106 @@ func (s *TemplateService) SetRepoConfig(ctx context.Context, cfg TemplateRepoCon
 	}
 	raw, _ := json.Marshal(cfg)
 	return s.settings.Set(ctx, templateRepoKey, string(raw))
+}
+
+// ── applied bookkeeping (“已加入”) ──
+
+// appliedRecordKey namespaces the applied record by template kind + id.
+func appliedRecordKey(kind, id string) string { return kind + "/" + id }
+
+func (s *TemplateService) appliedRecords(ctx context.Context) map[string]TemplateApplication {
+	out := map[string]TemplateApplication{}
+	raw, err := s.settings.Get(ctx, templateAppliedKey)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return out
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return map[string]TemplateApplication{}
+	}
+	return out
+}
+
+// MarkApplied records the entity a template produced (squad/agent/domain/
+// blueprint) so the practice list can badge it as joined. Best-effort: the
+// caller never fails an otherwise successful apply because bookkeeping died.
+func (s *TemplateService) MarkApplied(ctx context.Context, kind, templateID, entityID, name string) error {
+	if strings.TrimSpace(kind) == "" || strings.TrimSpace(templateID) == "" || strings.TrimSpace(entityID) == "" {
+		return nil
+	}
+	records := s.appliedRecords(ctx)
+	records[appliedRecordKey(kind, templateID)] = TemplateApplication{
+		EntityID:  entityID,
+		Name:      name,
+		AppliedAt: now(),
+	}
+	raw, err := json.Marshal(records)
+	if err != nil {
+		return err
+	}
+	return s.settings.Set(ctx, templateAppliedKey, string(raw))
+}
+
+// deriveApplied is the fallback for applies that predate platform.
+// template_applied: match the entity the default apply would have created.
+// A renamed copy only resolves through the record above.
+func (s *TemplateService) deriveApplied(ctx context.Context, c *templateCache, sum TemplateSummary) *TemplateApplication {
+	var specYAML, name string
+	for _, t := range c.Templates {
+		if t.ID == sum.ID && t.Kind == sum.Kind {
+			specYAML = t.SpecYAML
+			break
+		}
+	}
+	switch sum.Kind {
+	case TemplateKindSquad:
+		var doc struct {
+			Spec struct {
+				Squad struct {
+					Name string `yaml:"name"`
+				} `yaml:"squad"`
+			} `yaml:"spec"`
+		}
+		_ = yaml.Unmarshal([]byte(specYAML), &doc)
+		name = strings.TrimSpace(doc.Spec.Squad.Name)
+		if name == "" {
+			name = sum.Name
+		}
+		var id string
+		if err := s.st.DB().QueryRowContext(ctx, `SELECT id FROM squad WHERE name=?`, name).Scan(&id); err == nil {
+			return &TemplateApplication{EntityID: id, Name: name}
+		}
+	case TemplateKindAgent:
+		var doc struct {
+			Spec struct {
+				Agent struct {
+					Name string `yaml:"name"`
+				} `yaml:"agent"`
+			} `yaml:"spec"`
+		}
+		_ = yaml.Unmarshal([]byte(specYAML), &doc)
+		name = strings.TrimSpace(doc.Spec.Agent.Name)
+		if name == "" {
+			name = sum.Name
+		}
+		var id string
+		if err := s.st.DB().QueryRowContext(ctx, `SELECT id FROM agent WHERE name=?`, name).Scan(&id); err == nil {
+			return &TemplateApplication{EntityID: id, Name: name}
+		}
+	case TemplateKindProject:
+		name = sum.Name
+		var id string
+		if err := s.st.DB().QueryRowContext(ctx, `SELECT id FROM domain WHERE name=?`, name).Scan(&id); err == nil {
+			return &TemplateApplication{EntityID: id, Name: name}
+		}
+	case TemplateKindWorkflow:
+		var id, bpName string
+		if err := s.st.DB().QueryRowContext(ctx,
+			`SELECT id,name FROM blueprint WHERE created_by_type='template' AND created_by_id=? LIMIT 1`, sum.ID).
+			Scan(&id, &bpName); err == nil {
+			return &TemplateApplication{EntityID: id, Name: bpName}
+		}
+	}
+	return nil
 }
 
 // Refresh re-fetches the template repository: shallow-clone to a temp dir,
@@ -217,7 +331,7 @@ var fetchTemplateFiles = fetchTemplateFilesFromGit
 // for registry.yaml and every template/skill file it references. A token,
 // when given, is embedded via gitCloneURL and never logged.
 func fetchTemplateFilesFromGit(ctx context.Context, cfg TemplateRepoConfig, token string) (map[string]string, error) {
-	dir, err := os.MkdirTemp("", "flowloop-templates-*")
+	dir, err := os.MkdirTemp("", "workloop-templates-*")
 	if err != nil {
 		return nil, fmt.Errorf("mkdir temp: %w", err)
 	}
@@ -313,8 +427,8 @@ func parseTemplateFiles(files map[string]string) (*templateCache, error) {
 		}
 		switch {
 		case meta.APIVersion == "":
-			meta.APIVersion = "flowloop/v1"
-		case meta.APIVersion != "flowloop/v1":
+			meta.APIVersion = "workloop/v1"
+		case meta.APIVersion != "workloop/v1":
 			cache.Errors = append(cache.Errors, fmt.Sprintf("template %s: unsupported api_version %q", entry.Path, meta.APIVersion))
 			continue
 		}
@@ -345,8 +459,8 @@ func parseTemplateFiles(files map[string]string) (*templateCache, error) {
 		if len(meta.Tags) == 0 {
 			meta.Tags = entry.Tags
 		}
-		if meta.Kind != TemplateKindSquad && meta.Kind != TemplateKindProject && meta.Kind != TemplateKindAgent {
-			cache.Errors = append(cache.Errors, fmt.Sprintf("template %s: kind must be squad-template, project-template or agent-template, got %q", entry.Path, meta.Kind))
+		if meta.Kind != TemplateKindSquad && meta.Kind != TemplateKindProject && meta.Kind != TemplateKindAgent && meta.Kind != TemplateKindWorkflow {
+			cache.Errors = append(cache.Errors, fmt.Sprintf("template %s: kind must be squad-template, project-template, agent-template or workflow-template, got %q", entry.Path, meta.Kind))
 			continue
 		}
 		cache.Templates = append(cache.Templates, cachedTemplate{TemplateMeta: meta, Path: entry.Path, SpecYAML: content})
@@ -397,6 +511,14 @@ func (s *TemplateService) List(ctx context.Context, kind string) ([]TemplateSumm
 			continue
 		}
 		out = append(out, TemplateSummary{TemplateMeta: t.TemplateMeta, Path: t.Path})
+	}
+	records := s.appliedRecords(ctx)
+	for i := range out {
+		if a, ok := records[appliedRecordKey(out[i].Kind, out[i].ID)]; ok {
+			out[i].Applied = &a
+			continue
+		}
+		out[i].Applied = s.deriveApplied(ctx, c, out[i])
 	}
 	return out, nil
 }
@@ -501,7 +623,9 @@ func normalizeKindFilter(kind string) string {
 		return TemplateKindProject
 	case "agent":
 		return TemplateKindAgent
-	case TemplateKindSquad, TemplateKindProject, TemplateKindAgent:
+	case "workflow":
+		return TemplateKindWorkflow
+	case TemplateKindSquad, TemplateKindProject, TemplateKindAgent, TemplateKindWorkflow:
 		return strings.TrimSpace(kind)
 	default:
 		return ""
@@ -523,7 +647,7 @@ const refreshTimeout = 2 * time.Minute
 var practiceCapabilityRe = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 
 const (
-	practiceAPIVersion   = "flowloop/v1"
+	practiceAPIVersion   = "workloop/v1"
 	practiceKindSquad    = "squad"
 	practiceKindProject  = "project"
 	practiceKindWorkflow = "workflow"
@@ -1600,4 +1724,245 @@ func countFailedItems(items []ApplyItem) int {
 		}
 	}
 	return n
+}
+
+// ── workflow template apply (workflow-template kind) ──
+
+// ApplyWorkflowOverrides are the workflow apply dialog's fields. SquadID
+// overrides the template's spec.squad (a squad NAME); empty = resolve it.
+type ApplyWorkflowOverrides struct {
+	SquadID     string `json:"squad_id,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Publish defaults to true: applying a practice workflow is the human's
+	// approval to create it; a failed publish still leaves the draft and is
+	// reported as a warning instead of losing the work.
+	Publish *bool `json:"publish,omitempty"`
+}
+
+// ApplyWorkflowResult is the apply response: the created (or draft) workflow.
+type ApplyWorkflowResult struct {
+	Blueprint *Blueprint        `json:"blueprint,omitempty"`
+	Version   *BlueprintVersion `json:"version,omitempty"`
+	Published bool              `json:"published"`
+	Items     []ApplyItem       `json:"items"`
+	Warnings  []string          `json:"warnings,omitempty"`
+}
+
+// ApplyWorkflowTemplate turns a workflow-template into a squad-owned blueprint.
+// It resolves the owner squad, rewrites every agent:<name> placeholder to the
+// owning squad's real agent id, validates the graph, creates draft v1 and (by
+// default) publishes it. Assignees outside the owning squad are refused: a
+// workflow can only dispatch to its own squad (D1).
+func (s *PracticeImportService) ApplyWorkflowTemplate(ctx context.Context, templateID string, ov ApplyWorkflowOverrides) (*ApplyWorkflowResult, error) {
+	if s.blueprints == nil {
+		return nil, errors.New("工作流服务未配置，暂时不能应用工作流模板")
+	}
+	if s.apply.templates == nil {
+		return nil, errors.New("模板服务未配置")
+	}
+	raw, err := s.apply.templates.LoadRaw(ctx, TemplateKindWorkflow, templateID)
+	if err != nil {
+		return nil, err
+	}
+	meta, specAny, err := parseTemplate(raw)
+	if err != nil {
+		return nil, NewCodedErrorDetail(CodeTemplateInvalid, err.Error(), map[string]any{"id": templateID})
+	}
+	wf, ok := specAny.(*workflowSpec)
+	if !ok {
+		return nil, NewCodedErrorDetail(CodeTemplateInvalid, "模板不是 workflow-template", map[string]any{"id": templateID})
+	}
+
+	owner, err := s.workflowOwner(ctx, wf.Squad, ov.SquadID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.squadAgentIDs(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	graph := wf.Graph
+	if strings.TrimSpace(graph.Name) == "" {
+		graph.Name = strings.TrimSpace(ov.Name)
+	}
+	if strings.TrimSpace(graph.Name) == "" {
+		graph.Name = meta.Name
+	}
+	for i := range graph.Nodes {
+		n := &graph.Nodes[i]
+		var assignee *string
+		switch n.Type {
+		case "task":
+			if n.Task != nil {
+				assignee = &n.Task.Assignee
+			}
+		case "spawn":
+			if n.Spawn != nil {
+				assignee = &n.Spawn.Assignee
+			}
+		}
+		if assignee == nil || strings.TrimSpace(*assignee) == "" {
+			continue
+		}
+		rewritten, rerr := rewriteWorkflowAssignee(*assignee, owner, ids)
+		if rerr != nil {
+			label := strings.TrimSpace(n.Title)
+			if label == "" {
+				label = n.ID
+			}
+			return nil, NewValidationError(fmt.Sprintf("节点「%s」：%v", label, rerr))
+		}
+		*assignee = rewritten
+	}
+	if problems := ValidateSpec(&graph); len(problems) > 0 {
+		return nil, NewValidationError("工作流定义有误：" + strings.Join(problems, "；"))
+	}
+	content, err := json.Marshal(&graph)
+	if err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(ov.Name)
+	if name == "" {
+		name = meta.Name
+	}
+	desc := strings.TrimSpace(ov.Description)
+	if desc == "" {
+		desc = meta.Description
+	}
+	bp, err := s.blueprints.CreateForSquad(ctx, owner.ID, name, desc, string(content), "template", templateID)
+	if err != nil {
+		return nil, err
+	}
+	out := &ApplyWorkflowResult{
+		Blueprint: bp,
+		Items:     []ApplyItem{{Kind: "workflow", Name: bp.Name, ID: bp.ID, Action: "created"}},
+	}
+	v, err := s.firstVersion(ctx, bp.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Version = v
+	if v != nil {
+		out.Items = append(out.Items, ApplyItem{Kind: "workflow_version", Name: bp.Name, ID: v.ID, Action: "draft"})
+	}
+
+	publish := true
+	if ov.Publish != nil {
+		publish = *ov.Publish
+	}
+	if publish && v != nil {
+		if pub, perr := s.blueprints.Publish(ctx, v.ID, "由模板 "+templateID+" 应用生成"); perr != nil {
+			out.Warnings = append(out.Warnings,
+				"已创建工作流草稿，但自动发布失败："+perr.Error()+"；请在工作流页检查后手动发布。")
+		} else {
+			out.Version = pub
+			out.Published = true
+			out.Items = append(out.Items, ApplyItem{Kind: "workflow_version", Name: bp.Name, ID: pub.ID, Action: "published"})
+		}
+	}
+	if !out.Published {
+		out.Warnings = append(out.Warnings, "工作流已落成草稿 v1；发布后才能绑定任务执行。")
+	}
+	s.apply.MarkApplied(ctx, TemplateKindWorkflow, templateID, bp.ID, bp.Name)
+	return out, nil
+}
+
+// workflowOwner resolves the apply's owning squad: the explicit override wins,
+// otherwise the template's spec.squad is matched by name (and finally id, so
+// a template may carry either form).
+func (s *PracticeImportService) workflowOwner(ctx context.Context, specSquad, override string) (*Squad, error) {
+	if id := strings.TrimSpace(override); id != "" {
+		sq, err := s.apply.squadSvc.Get(ctx, id)
+		if err != nil {
+			return nil, NewValidationError("归属小队不存在：" + id)
+		}
+		return sq, nil
+	}
+	ref := strings.TrimSpace(specSquad)
+	if ref == "" {
+		return nil, NewValidationError("工作流模板没有 spec.squad，应用时请选择一支归属小队")
+	}
+	if sq, err := s.apply.squadByName(ctx, ref); err != nil {
+		return nil, err
+	} else if sq != nil {
+		return sq, nil
+	}
+	if sq, err := s.apply.squadSvc.Get(ctx, ref); err == nil {
+		return sq, nil
+	}
+	return nil, NewValidationError(fmt.Sprintf("归属小队「%s」不存在：请先应用对应的小队模板，再应用这个工作流", ref))
+}
+
+// squadAgentIDs maps both agent names and ids of a squad's roster (leader +
+// agent members) to the real id. The graph's placeholders are names, so a
+// same-named agent in another squad can never be picked by mistake.
+func (s *PracticeImportService) squadAgentIDs(ctx context.Context, sq *Squad) (map[string]string, error) {
+	rows, err := s.apply.st.DB().QueryContext(ctx,
+		`SELECT id, name FROM agent
+		  WHERE id = ?
+		     OR id IN (SELECT member_id FROM squad_member WHERE squad_id = ? AND member_type = 'agent')`,
+		sq.LeaderID, sq.ID)
+	if err != nil {
+		return nil, fmt.Errorf("列出小队成员：%w", err)
+	}
+	defer rows.Close()
+	ids := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		ids[name] = id
+		ids[id] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+// rewriteWorkflowAssignee resolves one portable assignee against the owning
+// squad. agent:<name|id> must be on that squad; squad:owner points at it;
+// capability:<role> is left for compile-time resolution.
+func rewriteWorkflowAssignee(assignee string, owner *Squad, ids map[string]string) (string, error) {
+	parts := strings.SplitN(strings.TrimSpace(assignee), ":", 2)
+	if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
+		return "", fmt.Errorf("指派格式应为 agent:<成员名>、squad:owner 或 capability:<角色>（收到 %q）", assignee)
+	}
+	prefix, ref := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	switch prefix {
+	case "capability":
+		if !practiceCapabilityRe.MatchString(ref) {
+			return "", fmt.Errorf("capability 名称 %q 只能包含小写字母、数字、下划线、点和连字符", ref)
+		}
+		return "capability:" + ref, nil
+	case "agent":
+		if id, ok := ids[ref]; ok {
+			return "agent:" + id, nil
+		}
+		return "", fmt.Errorf("归属小队「%s」里没有名为 %q 的 Agent：先应用小队模板，或改用本队成员", owner.Name, ref)
+	case "squad":
+		if ref == "owner" || ref == owner.ID || ref == owner.Name {
+			return "squad:" + owner.ID, nil
+		}
+		return "", fmt.Errorf("不能跨队分配：工作流归属「%s」，节点却指派给「%s」", owner.Name, ref)
+	default:
+		return "", fmt.Errorf("不支持的前缀 %q：只支持 agent:<名称>、squad:owner 或 capability:<角色>", prefix)
+	}
+}
+
+// firstVersion returns the newest version row for a blueprint (” when the
+// blueprint has none — CreateForSquad always writes v1).
+func (s *PracticeImportService) firstVersion(ctx context.Context, blueprintID string) (*BlueprintVersion, error) {
+	versions, err := s.blueprints.ListVersions(ctx, blueprintID)
+	if err != nil {
+		return nil, err
+	}
+	if len(versions) == 0 {
+		return nil, nil
+	}
+	v := versions[0]
+	return &v, nil
 }

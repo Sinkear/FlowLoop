@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 func insertTestSquad(t *testing.T, st *store.Store, leader, defaultWorkflow string) string {
@@ -69,7 +69,7 @@ func TestWorkflowOwnershipAndDefaultPin(t *testing.T) {
 	// 1) squad B task with no pin resolves B's default latest published.
 	g1, err := gs.Create(ctx, Goal{
 		Title: "default pin", AssigneeType: "squad", AssigneeID: sqB,
-		Status: "backlog", DomainID: dom, Category: "hootl",
+		Status: "backlog", DomainID: dom, 
 	})
 	if err != nil {
 		t.Fatalf("create default goal: %v", err)
@@ -84,7 +84,7 @@ func TestWorkflowOwnershipAndDefaultPin(t *testing.T) {
 	// 2) explicit pin by another squad is refused before any run starts.
 	if _, err := gs.Create(ctx, Goal{
 		Title: "wrong owner", AssigneeType: "squad", AssigneeID: sqB,
-		Status: "backlog", DomainID: dom, Category: "hootl", BlueprintVersionID: v.ID,
+		Status: "backlog", DomainID: dom, BlueprintVersionID: v.ID,
 	}); err == nil || !strings.Contains(err.Error(), "different squad") {
 		t.Fatalf("cross-squad pin must be refused, got %v", err)
 	}
@@ -92,7 +92,7 @@ func TestWorkflowOwnershipAndDefaultPin(t *testing.T) {
 	// 3) opt-out skips the default and stays auto-decompose.
 	g3, err := gs.Create(ctx, Goal{
 		Title: "auto", AssigneeType: "squad", AssigneeID: sqB,
-		Status: "backlog", DomainID: dom, Category: "hootl", SkipDefaultWorkflow: true,
+		Status: "backlog", DomainID: dom, SkipDefaultWorkflow: true,
 	})
 	if err != nil {
 		t.Fatalf("create opt-out goal: %v", err)
@@ -107,7 +107,7 @@ func TestWorkflowOwnershipAndDefaultPin(t *testing.T) {
 	// 4) a single agent cannot pin a squad-owned workflow.
 	if _, err := gs.Create(ctx, Goal{
 		Title: "agent pin", AssigneeType: "agent", AssigneeID: leaderA,
-		Status: "backlog", DomainID: dom, Category: "hootl", BlueprintVersionID: vB.ID,
+		Status: "backlog", DomainID: dom, BlueprintVersionID: vB.ID,
 	}); err == nil || !strings.Contains(err.Error(), "different squad") {
 		t.Fatalf("agent pin must be refused, got %v", err)
 	}

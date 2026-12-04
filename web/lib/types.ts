@@ -12,7 +12,7 @@ export interface ProbeCLI {
 // Skill is a platform-managed skill package (CLI 分支 Phase 4).
 export interface Skill {
   id: string;
-  name: string; // 机器身份（目录名 / agent.skills 里存的 id），如 flowloop-chat-create
+  name: string; // 机器身份（目录名 / agent.skills 里存的 id），如 workloop-chat-create
   title?: string; // 中文展示名（SKILL.md frontmatter 的 title），可能为空
   description: string;
   created_at: string;
@@ -148,7 +148,7 @@ export function hookEventLabel(event: string): string {
   return HOOK_EVENTS.find((e) => e.value === event)?.label ?? event;
 }
 
-// Machine is a remote host registered via `flowloop connect`.
+// Machine is a remote host registered via `workloop connect`.
 export interface Machine {
   id: string;
   name: string;
@@ -257,6 +257,7 @@ export interface Goal {
   attention: string; // v2 OwnerAttention：'' | integration | wrapup | recovery | user_action
   review_phase: string; // 审查窗口派生阶段：'' | awaiting_review | reviewing | awaiting_approval（决策 6-19 延伸）
   execution_mode?: ExecutionMode; // 缺省/旧数据视为 infer（后端 DDL 默认 infer）
+  iteration_focus?: string; // 当前 Loop 轮次方向：balanced|token|tool|speed|pass_rate|quality
   content_capture?: string; // none|redacted|full（train 模式）
   budget_usd?: number; // 分析预算（train 模式默认 2）
   sample_rate?: number; // 采样率 0..1（train 模式默认 1）
@@ -407,6 +408,11 @@ export interface Run {
   started_at: string;
   finished_at: string;
   created_at: string;
+  // Latest cumulative ACP usage snapshot (0 = runtime never reported usage).
+  context_used: number;
+  context_size: number;
+  cost_usd: number;
+  cost_currency: string;
 }
 
 export interface Comment {
@@ -597,8 +603,8 @@ export interface TeamImportResponse {
 
 // TemplateMeta is the common front matter of every template.
 export interface TemplateMeta {
-  api_version: string; // "flowloop/v1"
-  kind: string; // "squad-template" | "project-template"
+  api_version: string; // "workloop/v1"
+  kind: string; // "squad-template" | "project-template" | "agent-template" | "workflow-template"
   id: string;
   name: string;
   description: string;
@@ -608,8 +614,22 @@ export interface TemplateMeta {
 }
 
 // TemplateSummary is the list-item shape (metadata only, no spec).
+export interface TemplateApplication {
+  entity_id: string;
+  name: string;
+  applied_at?: string;
+}
+
 export interface TemplateSummary extends TemplateMeta {
   path: string;
+  /** Set by the backend when this template's copy already exists (“已加入”). */
+  applied?: TemplateApplication;
+}
+
+/** TemplateRepoConfig: the configured practice-library source. */
+export interface TemplateRepoConfig {
+  git_url: string;
+  branch: string;
 }
 
 // TemplateDetail is the get-one shape: metadata + raw YAML + decoded spec.
@@ -670,6 +690,31 @@ export interface SquadTemplateSpec {
   strategy?: string; // "create" | "upsert" (default upsert)
   agents: TplAgent[];
   squad: TplSquad;
+}
+
+// workflow-template spec: owning squad (by name, may be absent) + the
+// blueprint graph (same shape as blueprint version content).
+export interface TplWorkflowNode {
+  id: string;
+  type: string; // task | condition | end (Phase A)
+  title?: string;
+  task?: { assignee?: string; brief?: string; verify?: Record<string, unknown> };
+}
+
+export interface TplWorkflowEdge {
+  source: string;
+  source_handle?: string;
+  target: string;
+}
+
+export interface TplWorkflowSpec {
+  squad?: string;
+  graph: {
+    name?: string;
+    description?: string;
+    nodes: TplWorkflowNode[];
+    edges: TplWorkflowEdge[];
+  };
 }
 
 // project-template spec.
@@ -744,6 +789,24 @@ export interface ApplyProjectResult {
   goals?: Goal[];
   schedules?: Schedule[];
   items: ApplyItem[];
+}
+
+// ApplyWorkflowOverrides: the workflow dialog's fields. squad_id is the owning
+// squad the applied copy belongs to (D1: a workflow can only assign work to
+// its owning squad); omitted = resolve spec.squad by name.
+export interface ApplyWorkflowOverrides {
+  squad_id?: string;
+  name?: string;
+  description?: string;
+  publish?: boolean; // default true
+}
+
+export interface ApplyWorkflowResult {
+  blueprint?: Blueprint;
+  version?: BlueprintVersion;
+  published: boolean;
+  items: ApplyItem[];
+  warnings?: string[];
 }
 
 // TemplateFetchResult reports one refresh.
@@ -1284,4 +1347,185 @@ export interface ChatConversationMeta {
 
 export interface ChatConversation extends ChatConversationMeta {
   messages: unknown[];
+}
+
+// ── Phase E 评测集（RSI-SCOPE-2026-12.md §3.2）：一个 suite 就是一个版本，
+// 冻结后不可改；case 的评分点三类、每点必须有可定位证据。执行相关的端点
+// 在 daemon 未配置 executor/judge 时返回 409（前端按 code 展示原因）。
+export type EvalPointKind = "functional" | "constraint" | "efficiency";
+export type EvalPoint = {
+  id?: string;
+  case_id?: string;
+  kind: EvalPointKind;
+  text: string;
+  mandatory: boolean;
+  check_kind: "rule" | "judge" | "both";
+  check_ref: string;
+  evidence_hint: string;
+};
+export type EvalCase = {
+  id: string;
+  suite_id: string;
+  title: string;
+  prompt: string;
+  attachments: string[];
+  domain_tags: string[];
+  smoke: boolean;
+  holdout: boolean;
+  status: "draft" | "validated" | "rejected";
+  validation_json: string;
+  created_at: string;
+  points: EvalPoint[];
+};
+export type EvalSuite = {
+  id: string;
+  domain_id: string;
+  squad_id: string;
+  blueprint_id: string;
+  blueprint_version_id: string;
+  version: number;
+  source: "conversation" | "history";
+  status: "draft" | "frozen" | "retired";
+  case_count: number;
+  content_hash: string;
+  created_at: string;
+  frozen_at: string;
+};
+
+export type EvalTrainingRole = {
+  configured: boolean;
+  reason: string;
+  budget_usd: number;
+  timeout_seconds?: number;
+  assignee_type: string;
+  assignee_id: string;
+  assignee_name: string;
+};
+
+export type EvalTrainingStatus = {
+  executor: EvalTrainingRole;
+  judge: EvalTrainingRole;
+  proposer: EvalTrainingRole;
+};
+
+export type EvalTrainingConfigInput = {
+  executor_agent_id: string;
+  judge_agent_id: string;
+  proposer_agent_id: string;
+};
+export type StagedPatch = {
+  role: "main" | "backup";
+  ops: unknown[];
+  expected_effect: string;
+  retest_plan: string;
+  version_id: string;
+  rejected_reason?: string;
+};
+
+export type EvalCaseAuthorResult = {
+  summary: string;
+  cases: EvalCase[];
+};
+
+export type EvalRun = {
+  id: string;
+  suite_id: string;
+  case_id: string;
+  blueprint_version_id: string;
+  phase: "smoke" | "full";
+  repeat_idx: number;
+  seed: string;
+  status: "pass" | "fail" | "error";
+  cost_ms: number;
+  cost_usd: number;
+  result_json: string;
+  judge_json: string;
+  created_at: string;
+};
+
+
+// ── Loop 工作台：训练生命周期 + 成本归因 ─────────────────────────────
+// 训练页的一行 = 一轮训练任务：评测集 → 发起任务 → 发现 → 采纳 → 下一轮。
+// 执行进度独立汇总到消息中心的训练进度看板；后端 /training/lifecycle
+// 一次返回这些 join 结果与执行计数，前端只做展示。
+export interface LoopSuite {
+  id: string;
+  squad_id: string;
+  blueprint_id: string;
+  version: number;
+  status: "draft" | "frozen" | "retired";
+  case_count: number;
+  blueprint_version_id: string;
+  frozen_at: string;
+}
+
+export interface LoopEvalRound {
+  round_no: number;
+  patch_status: "none" | "smoke" | "full" | "admitted" | "rejected";
+  smoke_cases: number;
+  smoke_passed: number;
+  pairs_wins: number;
+  pairs_losses: number;
+  p_value: number;
+  created_at: string;
+}
+
+export interface LoopProposal {
+  id: string;
+  title: string;
+  status: "pending" | "approved" | "rejected";
+  applied_version_id: string;
+  decided_at: string;
+  created_at: string;
+}
+
+export interface LoopGoalRef {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export interface TrainingLoop {
+  goal_id: string;
+  goal_title: string;
+  goal_status: string;
+  domain_id: string;
+  squad_id: string;
+  execution_mode: string;
+  iteration_focus: string;
+  blueprint_id: string;
+  blueprint_name: string;
+  blueprint_version: number;
+  workflow_version_id: string;
+  round_no: number;
+  session: RsiSession | null;
+  suite: LoopSuite | null;
+  eval_round: LoopEvalRound | null;
+  proposal: LoopProposal | null;
+  next_goal: LoopGoalRef | null;
+  sub_goal_total: number;
+  sub_goal_done: number;
+  active_runs: number;
+  created_at: string;
+}
+
+// 成本页一行 = 一个任务（goal）的用量归因。cost_usd 是各 session 最新累计
+// 成本之和；context_used/size 取填充率最高的那个 session；0/0 且
+// has_usage=false 表示运行时从未上报（不是免费）。
+export interface TaskUsage {
+  goal_id: string;
+  goal_title: string;
+  status: string;
+  execution_mode: string;
+  domain_id: string;
+  run_count: number;
+  sessions: number;
+  cost_usd: number;
+  cost_currency: string;
+  context_used: number;
+  context_size: number;
+  context_pct: number;
+  duration_ms: number;
+  has_usage: boolean;
+  created_at: string;
 }

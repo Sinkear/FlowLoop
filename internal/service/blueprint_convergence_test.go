@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // noisyShapeGoal: a done infer goal whose WORK SKELETON matches
@@ -27,7 +27,7 @@ func noisyShapeGoal(t *testing.T, gs *GoalService, rs *RunService, st *store.Sto
 	squadID := workflowSquadForDomain(t, st, domainID, worker)
 	g, err := gs.Create(context.Background(), Goal{
 		Title: "tn", AssigneeType: "squad", AssigneeID: squadID,
-		Status: "active", DomainID: domainID, Category: "hootl",
+		Status: "active", DomainID: domainID, 
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func noisyShapeGoal(t *testing.T, gs *GoalService, rs *RunService, st *store.Sto
 // signatures differ. This is the mechanism §14.1 relies on.
 func TestSkeletonSignatureIgnoresSupportLoops(t *testing.T) {
 	gs, rs, _, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 
 	plainID := runInferGoalToEnd(t, gs, rs, st, dom)
 	plainWF, err := rsi.BuildGoalWorkflow(context.Background(), plainID)
@@ -124,7 +124,7 @@ func TestSkeletonSignatureIgnoresSupportLoops(t *testing.T) {
 // fourth near-miss run).
 func TestNearMissSkeletonTripleDraftsApproximate(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 
 	// 1st shape: plain single-sub_goal run.
 	runInferGoalToEnd(t, gs, rs, st, dom)
@@ -180,7 +180,7 @@ func TestNearMissSkeletonTripleDraftsApproximate(t *testing.T) {
 // (visibility is never capped).
 func TestAutoRoundsCapZeroDisablesEmergentDraft(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	if _, err := st.DB().ExecContext(context.Background(),
 		`INSERT INTO app_settings (key,value,updated_at) VALUES ('rsi.max_auto_rounds','0',?)`, now()); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestAutoRoundsCapZeroDisablesEmergentDraft(t *testing.T) {
 // triple drafts, the NEXT streak is capped (drafted counter already 1).
 func TestAutoRoundsCapReachedAfterFirstDraft(t *testing.T) {
 	gs, rs, bs, rsi, st := propCluster(t)
-	dom := seedDomain(t, st)
+	dom := seedHootlDomain(t, st)
 	if _, err := st.DB().ExecContext(context.Background(),
 		`INSERT INTO app_settings (key,value,updated_at) VALUES ('rsi.max_auto_rounds','1',?)`, now()); err != nil {
 		t.Fatal(err)

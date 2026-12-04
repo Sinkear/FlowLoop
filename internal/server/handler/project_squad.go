@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/Sinkear/flowloop/internal/service"
+	"github.com/Sinkear/workloop/internal/service"
 )
 
 func (h *Handlers) listProjectSquads(w http.ResponseWriter, r *http.Request) {
@@ -13,6 +13,15 @@ func (h *Handlers) listProjectSquads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.ProjectSquad.List(r.Context(), r.PathValue("id"))
+	writeJSON(w, out, err)
+}
+
+func (h *Handlers) listSquadProjects(w http.ResponseWriter, r *http.Request) {
+	if h.ProjectSquad == nil {
+		writeErr(w, http.StatusServiceUnavailable, service.NewValidationError("project squad service not configured"))
+		return
+	}
+	out, err := h.ProjectSquad.ListBySquad(r.Context(), r.PathValue("id"))
 	writeJSON(w, out, err)
 }
 

@@ -10,7 +10,7 @@
 // 正常流转被误判成已读。账本落在 localStorage，刷新/重开浏览器不丢；
 // 上限 800 条 FIFO 淘汰，最早的旧记录不值得留恋。
 
-const STORAGE_KEY = "flowloop-attention-seen-v1";
+const STORAGE_KEY = "workloop-attention-seen-v1";
 const MAX_SEEN = 800;
 
 let cache: string[] | null = null;

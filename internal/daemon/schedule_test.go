@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/service"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // TestFireScheduleGoalInsert locks the fireSchedule goal INSERT: the fired
@@ -36,7 +36,7 @@ func TestFireScheduleGoalInsert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent: %v", err)
 	}
-	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git"})
+	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git", AcceptanceLevel: service.AcceptanceHOOTL})
 	if err != nil {
 		t.Fatalf("domain: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestFireScheduleAtomicBirth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent: %v", err)
 	}
-	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git"})
+	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git", AcceptanceLevel: service.AcceptanceHOOTL})
 	if err != nil {
 		t.Fatalf("domain: %v", err)
 	}
@@ -199,7 +199,8 @@ func TestScheduleMissedOccurrencesSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent: %v", err)
 	}
-	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git"})
+	// D1: the unattended mode lives on the PROJECT — the schedule inherits it.
+	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git", AcceptanceLevel: service.AcceptanceHOOTL})
 	if err != nil {
 		t.Fatalf("domain: %v", err)
 	}
@@ -351,7 +352,7 @@ func TestFiredGoalInheritsScheduleCategory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent: %v", err)
 	}
-	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git"})
+	domain, err := service.NewDomainService(st, bus).Create(ctx, service.Domain{Name: "d", GitURL: "https://example.com/d.git", AcceptanceLevel: service.AcceptanceHOOTL})
 	if err != nil {
 		t.Fatalf("domain: %v", err)
 	}
@@ -359,7 +360,6 @@ func TestFiredGoalInheritsScheduleCategory(t *testing.T) {
 		Name: "s", TitleTemplate: "t", Description: "d",
 		AssigneeType: "agent", AssigneeID: agent.ID, DomainID: domain.ID,
 		CronExpression: "*/1 * * * *", Timezone: "UTC",
-		Category: "hootl",
 	})
 	if err != nil {
 		t.Fatalf("schedule: %v", err)

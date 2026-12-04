@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Sinkear/flowloop/internal/events"
-	"github.com/Sinkear/flowloop/internal/store"
+	"github.com/Sinkear/workloop/internal/events"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 // AgentPinService manages the sidebar-pin preference for agents. Pin state is
-// per-agent only — flowloop is a single-user local platform (no user/tenant
+// per-agent only — workloop is a single-user local platform (no user/tenant
 // dimension), so there is no user_id column.
 //
 // The model is "row existence = pinned": pin = INSERT OR IGNORE, unpin =
