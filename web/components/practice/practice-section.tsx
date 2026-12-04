@@ -13,13 +13,15 @@
 // 与其把小队包硬塞进工作流栏造成误解，这里用导入入口顶上。
 
 import { useState } from "react";
-import { Boxes, FolderGit2, Package, RefreshCw, Users, Workflow } from "lucide-react";
+import { Boxes, FolderGit2, Package, RefreshCw, Settings2, Users, Workflow } from "lucide-react";
 import { Button, Empty, SectionCard } from "@/components/ui";
 import { PracticePackageCard } from "@/components/practice/practice-package-card";
 import { PracticeImportDialog } from "@/components/practice/practice-import-dialog";
 import { ProjectTemplateDialog } from "@/components/project-template-dialog";
 import { SquadTemplateDialog } from "@/components/squad-template-dialog";
-import { useRefreshTemplates, useTemplates } from "@/lib/queries";
+import { WorkflowTemplateDialog } from "@/components/practice/workflow-template-dialog";
+import { PracticeSourceDialog } from "@/components/practice/practice-source-dialog";
+import { useRefreshTemplates, useTemplateRepo, useTemplates } from "@/lib/queries";
 import type { PracticeImportKind } from "@/components/practice/practice-import";
 
 export type PracticeTarget = "project" | "squad" | "workflow";
@@ -46,9 +48,9 @@ const COPY: Record<
   },
   workflow: {
     title: "工作流实践",
-    desc: "工作流实践以 JSON 包导入：选一支归属小队，先落成草稿，发布后才能派给任务。",
+    desc: "套用一条工作流实践：选归属小队，把成员名占位换成真实 Agent，默认发布 v1，副本排在上面的工作流列表里。",
     empty:
-      "工作流实践只能从实践包导入（模板仓目前不提供工作流类型）。导入时选一支小队作为归属，导入后出现在该小队的工作流里。",
+      "还没有可用的工作流实践。先配置实践源并刷新，或把实践包 JSON 导入进来。",
     noun: "工作流",
     importKind: "workflow",
   },
@@ -69,8 +71,11 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
     target === "workflow" ? t.kind === "workflow-template" : t.kind === `${target}-template`
   );
   const refresh = useRefreshTemplates();
+  const repo = useTemplateRepo();
   const [applying, setApplying] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const sourceUnset = !repo.isLoading && !repo.data?.git_url;
 
   const Icon = ICON[target];
 
@@ -88,6 +93,15 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
       }
       action={
         <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() => setSourceOpen(true)}
+            title="配置实践库源（模板仓库）"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            实践源
+          </Button>
           <Button
             variant="ghost"
             className="h-7 gap-1 px-2 text-xs"
@@ -119,7 +133,15 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
       ) : list.length === 0 ? (
         <Empty icon={<Icon className="h-5 w-5" />}>
           <span className="block max-w-[560px]">{copy.empty}</span>
-          <Button variant="outline" className="mt-3 h-7 gap-1 px-2 text-xs" onClick={() => setImporting(true)}>
+          <Button
+            variant="outline"
+            className="mt-3 h-7 gap-1 px-2 text-xs"
+            onClick={() => (sourceUnset ? setSourceOpen(true) : refresh.mutate(undefined))}
+          >
+            {sourceUnset ? <Settings2 className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {sourceUnset ? "配置实践源" : "刷新列表"}
+          </Button>
+          <Button variant="ghost" className="mt-3 ml-2 h-7 gap-1 px-2 text-xs" onClick={() => setImporting(true)}>
             <Package className="h-3.5 w-3.5" />
             导入实践包
           </Button>
@@ -130,10 +152,8 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
             <PracticePackageCard
               key={tpl.id}
               template={tpl}
-              ctaLabel={target === "workflow" ? "用 JSON 包导入" : `加入到${copy.noun}列表`}
-              // 工作流没有后端 apply 端点（kind 只有 squad/project/agent），
-              // 卡片点开只能走实践包 JSON 导入，不能静默无反应。
-              onApply={() => (target === "workflow" ? setImporting(true) : setApplying(tpl.id))}
+              ctaLabel={`加入到${copy.noun}列表`}
+              onApply={() => setApplying(tpl.id)}
             />
           ))}
         </div>
@@ -144,6 +164,12 @@ export function PracticeSection({ target, className }: { target: PracticeTarget;
       )}
       {applying && target === "squad" && (
         <SquadTemplateDialog initialId={applying} onClose={() => setApplying(null)} />
+      )}
+      {applying && target === "workflow" && (
+        <WorkflowTemplateDialog initialId={applying} onClose={() => setApplying(null)} />
+      )}
+      {sourceOpen && (
+        <PracticeSourceDialog initial={repo.data} onClose={() => setSourceOpen(false)} />
       )}
       {importing && (
         <PracticeImportDialog

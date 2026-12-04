@@ -327,6 +327,32 @@ func stripRetiredProjectFields(node *yaml.Node) {
 	}
 }
 
+// workflowSpec is a workflow-template's spec: the owning squad (by name, or
+// empty when the apply dialog picks one) and the blueprint graph.
+type workflowSpec struct {
+	Squad string    `json:"squad"`
+	Graph SpecGraph `json:"graph"`
+}
+
+// decodeSpecViaJSON decodes a YAML spec node into out by converting it through
+// generic YAML → JSON. Used for specs whose Go structs are JSON-tagged (the
+// blueprint graph); every other kind keeps the strict YAML decoder.
+func decodeSpecViaJSON(node yaml.Node, out any) error {
+	buf, err := yaml.Marshal(&node)
+	if err != nil {
+		return err
+	}
+	var generic any
+	if err := yaml.Unmarshal(buf, &generic); err != nil {
+		return err
+	}
+	b, err := json.Marshal(generic)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
 // parseTemplate decodes and validates a template YAML document into its meta
 // + decoded spec (strict fields per kind).
 func parseTemplate(raw string) (TemplateMeta, any, error) {
@@ -379,6 +405,17 @@ func parseTemplate(raw string) (TemplateMeta, any, error) {
 			return TemplateMeta{}, nil, fmt.Errorf("spec 校验失败：%v", err)
 		}
 		out = ag
+	case TemplateKindWorkflow:
+		// The workflow spec carries the blueprint graph, whose structs are
+		// JSON-tagged (source_handle, …). Decode via a YAML→JSON hop so the
+		// graph lands in the same SpecGraph the publish path validates;
+		// strict unknown-field rejection is left to ValidateSpec, which is
+		// the authority for graph shape.
+		wf := &workflowSpec{}
+		if err := decodeSpecViaJSON(spec.Spec, wf); err != nil {
+			return TemplateMeta{}, nil, fmt.Errorf("spec 校验失败：%v", err)
+		}
+		out = wf
 	default:
 		return TemplateMeta{}, nil, fmt.Errorf("模板 kind %q 不受支持", spec.Kind)
 	}
@@ -695,6 +732,12 @@ func (s *TemplateApplyService) applySquadSpec(ctx context.Context, spec *squadSp
 	return res, nil
 }
 
+// MarkApplied delegates the “已加入” bookkeeping to the template service; the
+// apply path calls it after the entity exists and ignores its error.
+func (s *TemplateApplyService) MarkApplied(ctx context.Context, kind, templateID, entityID, name string) {
+	_ = s.templates.MarkApplied(ctx, kind, templateID, entityID, name)
+}
+
 // ApplySquad applies a squad template: agents (+embedded skills) → squad →
 // members, then auto-creates a same-named scratch domain (the goal default
 // project — agent/squad goals require a domain) and surfaces the template's
@@ -730,6 +773,9 @@ func (s *TemplateApplyService) ApplySquad(ctx context.Context, templateID string
 			res.Domain = dom
 			res.Items = append(res.Items, ApplyItem{Kind: "domain", Name: dom.Name, ID: dom.ID, Action: "created"})
 		}
+	}
+	if res.Squad != nil {
+		s.MarkApplied(ctx, TemplateKindSquad, templateID, res.Squad.ID, res.Squad.Name)
 	}
 	res.SuggestedGoal = spec.SuggestedGoal
 	return res, err
@@ -837,6 +883,7 @@ func (s *TemplateApplyService) ApplyAgent(ctx context.Context, templateID string
 		res.Domain = dom
 		res.Items = append(res.Items, ApplyItem{Kind: "domain", Name: dom.Name, ID: dom.ID, Action: "created"})
 	}
+	s.MarkApplied(ctx, TemplateKindAgent, templateID, out.ID, out.Name)
 	res.SuggestedGoal = spec.SuggestedGoal
 	domainID := "-"
 	if res.Domain != nil {
@@ -1092,6 +1139,9 @@ func (s *TemplateApplyService) ApplyProject(ctx context.Context, templateID stri
 		}
 		res.Items = append(res.Items, ApplyItem{Kind: "schedule", Name: sc.Name, ID: sch.ID, Action: "created"})
 		res.Schedules = append(res.Schedules, sch)
+	}
+	if createdDomain != nil {
+		s.MarkApplied(ctx, TemplateKindProject, templateID, createdDomain.ID, createdDomain.Name)
 	}
 	logging.Infof("template-apply: project template %s applied as domain %s (%d item(s))", templateID, createdDomain.ID, len(res.Items))
 	return res, nil

@@ -1446,3 +1446,41 @@ func TestEnsureScratchDomainCollisionSafe(t *testing.T) {
 		t.Fatalf("distinct name should create a distinct domain")
 	}
 }
+
+// ── “已加入” bookkeeping ──
+
+func TestMarkAppliedAnnotatesList(t *testing.T) {
+	c := newTemplateCluster(t)
+	ctx := context.Background()
+	if err := c.templates.SetRepoConfig(ctx, TemplateRepoConfig{
+		GitURL: "https://example.com/templates.git", Branch: "main",
+	}); err != nil {
+		t.Fatalf("set repo config: %v", err)
+	}
+	c.putTemplate(t, TemplateKindSquad, "xhs-creator-squad", `api_version: workloop/v1
+kind: squad-template
+metadata:
+  id: xhs-creator-squad
+spec:
+  squad:
+    name: xhs-creator-squad
+`)
+	if err := c.templates.MarkApplied(ctx, TemplateKindSquad, "xhs-creator-squad", "sq-1", "重命名后的小队"); err != nil {
+		t.Fatalf("mark applied: %v", err)
+	}
+	list, err := c.templates.List(ctx, "squad")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 || list[0].Applied == nil {
+		t.Fatalf("expected one annotated template, got %+v", list)
+	}
+	if list[0].Applied.EntityID != "sq-1" || list[0].Applied.Name != "重命名后的小队" {
+		t.Fatalf("applied record not honoured: %+v", list[0].Applied)
+	}
+	// Repo config round-trips through the settings key.
+	cfg, err := c.templates.RepoConfig(ctx)
+	if err != nil || cfg.GitURL != "https://example.com/templates.git" || cfg.Branch != "main" {
+		t.Fatalf("repo config round-trip: %+v, %v", cfg, err)
+	}
+}

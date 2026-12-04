@@ -276,10 +276,13 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	// Templates: the GitCode YAML template library + its apply paths.
 	mux.HandleFunc("GET /templates", h.listTemplates)
 	mux.HandleFunc("GET /templates/{kind}/{id}", h.getTemplate)
+	mux.HandleFunc("GET /templates/repo", h.getTemplateRepo)
+	mux.HandleFunc("PUT /templates/repo", h.putTemplateRepo)
 	mux.HandleFunc("POST /templates/refresh", h.refreshTemplates)
 	mux.HandleFunc("POST /templates/squads/{id}/apply", h.applySquadTemplate)
 	mux.HandleFunc("POST /templates/projects/{id}/apply", h.applyProjectTemplate)
 	mux.HandleFunc("POST /templates/agents/{id}/apply", h.applyAgentTemplate)
+	mux.HandleFunc("POST /templates/workflows/{id}/apply", h.applyWorkflowTemplate)
 	mux.HandleFunc("POST /templates/import/preview", h.previewTemplateImport)
 	mux.HandleFunc("POST /templates/import", h.importTemplate)
 	mux.HandleFunc("POST /intake", h.sendIntake)

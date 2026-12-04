@@ -119,6 +119,9 @@ import {
   refreshTemplates,
   applySquadTemplate,
   applyProjectTemplate,
+  applyWorkflowTemplate,
+  getTemplateRepo,
+  setTemplateRepo,
   listRsiSessions,
   getRsiSession,
   getRsiOverview,
@@ -161,6 +164,7 @@ import type {
   WSEvent,
   ApplySquadOverrides,
   ApplyProjectOverrides,
+  ApplyWorkflowOverrides,
   RsiDetail,
   RsiRound,
   RsiSession,
@@ -231,6 +235,7 @@ export const qk = {
   blueprint: (id: string) => ["blueprints", id] as const,
   blueprintGraph: (versionId: string) => ["blueprints", "graph", versionId] as const,
   templates: ["templates"] as const,
+  templateRepo: ["template-repo"] as const,
   templatesByType: (type: string) => ["templates", { type }] as const,
   template: (kind: string, id: string) => ["templates", kind, id] as const,
 };
@@ -350,6 +355,7 @@ export function useInstallSkillFromRepo() {
     }) => installSkillFromRepo(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.skills });
+      qc.invalidateQueries({ queryKey: qk.templates });
     },
   });
 }
@@ -1157,6 +1163,23 @@ export function useRefreshTemplates() {
     },
   });
 }
+// The configured practice-library source. Kept separate from the template
+// list so the “configure source” empty state can render before any fetch.
+export function useTemplateRepo() {
+  return useQuery({ queryKey: qk.templateRepo, queryFn: getTemplateRepo });
+}
+
+export function useSetTemplateRepo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: setTemplateRepo,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.templateRepo });
+      qc.invalidateQueries({ queryKey: qk.templates });
+    },
+  });
+}
+
 // Apply a squad template: agents (+embedded skills) → squad → members.
 // On success invalidate agents/squads (the apply created platform rows).
 export function useApplySquadTemplate() {
@@ -1184,6 +1207,22 @@ export function useApplyProjectTemplate() {
       qc.invalidateQueries({ queryKey: qk.squads });
       qc.invalidateQueries({ queryKey: qk.goals });
       qc.invalidateQueries({ queryKey: qk.schedules });
+      qc.invalidateQueries({ queryKey: qk.templates });
+    },
+  });
+}
+
+// Apply a workflow template: creates a squad-owned blueprint and publishes v1.
+// Invalidate the workflow/blueprint lists so the copy appears immediately.
+export function useApplyWorkflowTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ApplyWorkflowOverrides }) =>
+      applyWorkflowTemplate(id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.blueprints });
+      qc.invalidateQueries({ queryKey: qk.squads });
+      qc.invalidateQueries({ queryKey: qk.templates });
     },
   });
 }

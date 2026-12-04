@@ -1,4 +1,4 @@
-import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary, TrainingLoop, TaskUsage } from "./types";
+import type { Runtime, Agent, Goal, Run, Comment, Squad, SquadMember, SquadRole, SquadRoleView, Schedule, Domain, TimelineItem, TeamImportResponse, TemplateSummary, TemplateDetail, ApplySquadOverrides, ApplySquadResult, ApplyProjectOverrides, ApplyProjectResult, ApplyWorkflowOverrides, ApplyWorkflowResult, TemplateRepoConfig, TemplateFetchResult, WebhookStatus, WebhookRegisterResult, Connection, ConnectionWebhookStatus, ProjectSquad, ExecutionMode, RsiSession, RsiDetail, RsiOverview, RsiRound, RsiFindingStatus, WorkflowGraph, WorkflowGoalSummary, TrainingLoop, TaskUsage } from "./types";
 
 // 默认走同源 /backend/*（Next rewrites 转发到本机 daemon 47813）——反代出
 // 去时浏览器无需直连 daemon。本地直连场景可显式设置 NEXT_PUBLIC_API_URL。
@@ -494,10 +494,21 @@ export const refreshTemplates = (token?: string) =>
     method: "POST",
     body: JSON.stringify(token ? { token } : {}),
   });
+
+// The practice-library source ({git_url, branch}); empty git_url means the
+// deployer has not configured one yet (the UI shows the configure form).
+export const getTemplateRepo = () => api<TemplateRepoConfig>(`/templates/repo`);
+export const setTemplateRepo = (body: TemplateRepoConfig) =>
+  api<TemplateRepoConfig>(`/templates/repo`, { method: "PUT", body: JSON.stringify(body) });
 export const applySquadTemplate = (id: string, body: ApplySquadOverrides) =>
   api<ApplySquadResult>(`/templates/squads/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
 export const applyProjectTemplate = (id: string, body: ApplyProjectOverrides) =>
   api<ApplyProjectResult>(`/templates/projects/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
+// Apply a workflow template: resolve the owning squad, rewrite member
+// placeholders to real agent ids, create a squad-owned blueprint and (by
+// default) publish v1.
+export const applyWorkflowTemplate = (id: string, body: ApplyWorkflowOverrides) =>
+  api<ApplyWorkflowResult>(`/templates/workflows/${id}/apply`, { method: "POST", body: JSON.stringify(body) });
 
 // ── RSI 训练分析（docs/research/rsi-summary.md §5.5） ──
 // 列表是裸数组；详情是一个聚合对象；overview 只吃 days。PATCH/POST 返回 {ok:true}，

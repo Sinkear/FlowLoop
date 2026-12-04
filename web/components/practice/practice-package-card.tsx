@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Boxes, ChevronDown, Loader2, ShieldCheck, Users } from "lucide-react";
+import { Boxes, Check, ChevronDown, Loader2, ShieldCheck, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useTemplate } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,14 @@ const SOURCE_LABEL = "官方来源";
 // 不做任何推断（例如不猜仓库地址、不猜验证状态）。
 function summarizeSpec(kind: string, spec: Record<string, unknown>): string[] {
   const parts: string[] = [];
+  if (kind === "workflow-template") {
+    const g = (spec as { graph?: { nodes?: unknown[]; edges?: unknown[] } }).graph;
+    const nodes = g?.nodes ?? [];
+    const edges = g?.edges ?? [];
+    if (nodes.length) parts.push(`${nodes.length} 个节点`);
+    if (edges.length) parts.push(`${edges.length} 条边`);
+    return parts;
+  }
   if (kind === "squad-template") {
     const s = spec as unknown as SquadTemplateSpec;
     if (s.agents?.length) parts.push(`${s.agents.length} 个 Agent`);
@@ -52,11 +60,14 @@ export function PracticePackageCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isSquad = template.kind === "squad-template";
-  const Icon = isSquad ? Users : Boxes;
+  const isWorkflow = template.kind === "workflow-template";
+  const applied = template.applied;
+  const detailKind = isWorkflow ? "workflow" : isSquad ? "squad" : "project";
+  const Icon = isWorkflow ? Workflow : isSquad ? Users : Boxes;
 
   // 内容摘要按需拉取：一次列表只拿元数据，展开哪张卡才读哪张卡的 spec，
   // 避免进页面就打 N 个详情请求。
-  const detail = useTemplate(isSquad ? "squad" : "project", template.id, expanded);
+  const detail = useTemplate(detailKind, template.id, expanded);
   const parts = useMemo(
     () => (detail.data ? summarizeSpec(template.kind, detail.data.spec) : []),
     [detail.data, template.kind]
@@ -68,10 +79,14 @@ export function PracticePackageCard({
     <article
       role="button"
       tabIndex={0}
-      onClick={onApply}
+      onClick={() => {
+        if (applied) return;
+        onApply();
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
+          if (applied) return;
           onApply();
         }
       }}
@@ -98,21 +113,34 @@ export function PracticePackageCard({
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
-            isSquad ? "bg-purple-500/10 text-purple-300" : "bg-blue-500/10 text-blue-300"
+            isWorkflow
+              ? "bg-amber-500/10 text-amber-300"
+              : isSquad
+                ? "bg-purple-500/10 text-purple-300"
+                : "bg-blue-500/10 text-blue-300"
           )}
         >
           <span
             className={cn(
               "h-1.5 w-1.5 rounded-full",
-              isSquad ? "bg-purple-400" : "bg-blue-400"
+              isWorkflow ? "bg-amber-400" : isSquad ? "bg-purple-400" : "bg-blue-400"
             )}
           />
-          {isSquad ? "小队包" : "项目包"}
+          {isWorkflow ? "工作流包" : isSquad ? "小队包" : "项目包"}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
           <ShieldCheck className="h-3 w-3" />
           官方起步包
         </span>
+        {applied && (
+          <span
+            title={`已加入：${applied.name}`}
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-200"
+          >
+            <Check className="h-3 w-3" />
+            已加入
+          </span>
+        )}
         {template.tags?.slice(0, 3).map((tag) => (
           <span
             key={tag}
@@ -137,7 +165,7 @@ export function PracticePackageCard({
         <div className="flex min-w-0 gap-1.5">
           <dt className="shrink-0 text-ink-3">产物</dt>
           <dd className="truncate text-ink-2">
-            {isSquad ? "小队与 Agent" : "项目与小队"}
+            {isWorkflow ? "工作流版本" : isSquad ? "小队与 Agent" : "项目与小队"}
           </dd>
         </div>
       </dl>
@@ -188,7 +216,9 @@ export function PracticePackageCard({
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3">
-        <span className="text-[11px] text-ink-3">应用后是你自己的副本</span>
+        <span className="text-[11px] text-ink-3">
+          {applied ? `已加入：${applied.name}` : "应用后是你自己的副本"}
+        </span>
         <Button
           variant="outline"
           className="h-7 shrink-0 px-2.5 text-xs"
@@ -196,9 +226,10 @@ export function PracticePackageCard({
             e.stopPropagation();
             onApply();
           }}
-          title="打开应用弹窗；弹窗里可预览将创建的内容"
+          title={applied ? "已在对应列表里存在副本" : "打开应用弹窗；弹窗里可预览将创建的内容"}
+          disabled={!!applied}
         >
-          {ctaLabel}
+          {applied ? "已加入" : ctaLabel}
         </Button>
       </div>
     </article>
