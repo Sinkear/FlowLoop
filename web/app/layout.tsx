@@ -20,7 +20,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "flowloop",
+  title: "WorkLoop",
   description: "Task-driven multi-runtime agent management",
 };
 
