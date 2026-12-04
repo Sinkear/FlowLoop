@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -460,6 +461,205 @@ func TestSkillSyncPull(t *testing.T) {
 	}
 	if git.pushes != 0 {
 		t.Fatalf("pull must not push, pushes=%d", git.pushes)
+	}
+}
+
+// TestSkillSyncPullRebuildsFrontmatterIndex pins the #52 regression: a pull
+// used to replace only the files, leaving the DB title/description at their
+// pre-pull values. The row's display index must follow the pulled SKILL.md.
+func TestSkillSyncPullRebuildsFrontmatterIndex(t *testing.T) {
+	ctx := context.Background()
+	svc, sk, git, _ := remoteTestHarness(t, map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ntitle: 旧标题\ndescription: 旧描述\n---\nold\n",
+	})
+	if sk.Title != "旧标题" || sk.Description != "旧描述" {
+		t.Fatalf("seed row = title %q description %q", sk.Title, sk.Description)
+	}
+	mustSetSource(t, svc, sk.ID, SkillSourceInput{RepoURL: "https://github.com/acme/skills", Token: "tok"})
+
+	git.files = map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ntitle: 新标题\ndescription: 新描述\n---\nnew\n",
+	}
+	if _, err := svc.Sync(ctx, sk.ID, "pull"); err != nil {
+		t.Fatalf("Sync pull: %v", err)
+	}
+
+	got, err := svc.Get(ctx, sk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "新标题" || got.Description != "新描述" {
+		t.Fatalf("index after pull = title %q description %q, want 新标题/新描述", got.Title, got.Description)
+	}
+	// name is the machine identity and is intentionally NOT re-derived.
+	if got.Name != "sync-skill" {
+		t.Fatalf("skill name after pull = %q, want sync-skill", got.Name)
+	}
+	if got.Source.LastSyncAction != "pulled" || got.Source.LastRemoteSHA != "remote-sha-1" || got.Source.LastSyncDigest == "" {
+		t.Fatalf("last_* after pull = %+v", got.Source)
+	}
+}
+
+// TestSkillSyncPullAllowsEmptyTitle: title is optional; an empty frontmatter
+// title must stay empty in the DB (the UI falls back to name) while the
+// description still refreshes from the same pull.
+func TestSkillSyncPullAllowsEmptyTitle(t *testing.T) {
+	ctx := context.Background()
+	svc, sk, git, _ := remoteTestHarness(t, map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ntitle: 旧标题\ndescription: 旧描述\n---\nold\n",
+	})
+	mustSetSource(t, svc, sk.ID, SkillSourceInput{RepoURL: "https://github.com/acme/skills", Token: "tok"})
+
+	git.files = map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ndescription: 新描述\n---\nnew\n",
+	}
+	if _, err := svc.Sync(ctx, sk.ID, "pull"); err != nil {
+		t.Fatalf("Sync pull: %v", err)
+	}
+
+	got, err := svc.Get(ctx, sk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "" || got.Description != "新描述" {
+		t.Fatalf("index after pull = title %q description %q, want empty/新描述", got.Title, got.Description)
+	}
+	if got.Name != "sync-skill" {
+		t.Fatalf("skill name after pull = %q, want sync-skill", got.Name)
+	}
+}
+
+// TestSkillSyncPullRejectsInvalidRemoteSkill: validation happens BEFORE the
+// local directory is wiped, so an invalid remote leaves files and the DB row
+// exactly as they were.
+func TestSkillSyncPullRejectsInvalidRemoteSkill(t *testing.T) {
+	cases := []struct {
+		name    string
+		files   map[string]string
+		wantMsg string
+	}{
+		{
+			name:    "missing SKILL.md",
+			files:   map[string]string{"notes.md": "not a skill\n"},
+			wantMsg: "缺少 SKILL.md",
+		},
+		{
+			name:    "missing name",
+			files:   map[string]string{"SKILL.md": "---\ntitle: 新标题\ndescription: 新描述\n---\nnew\n"},
+			wantMsg: "缺少 name",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			svc, sk, git, _ := remoteTestHarness(t, map[string]string{
+				"SKILL.md": "---\nname: sync-skill\ntitle: 旧标题\ndescription: 旧描述\n---\nold\n",
+				"keep.txt": "keep\n",
+			})
+			mustSetSource(t, svc, sk.ID, SkillSourceInput{RepoURL: "https://github.com/acme/skills", Token: "tok"})
+
+			beforeFiles, err := svc.Files(ctx, sk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeSkill, err := svc.Get(ctx, sk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			git.files = tc.files
+
+			if _, err := svc.Sync(ctx, sk.ID, "pull"); !errors.Is(err, ErrValidation) {
+				t.Fatalf("pull error = %v, want ErrValidation", err)
+			} else if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("pull error = %v, want it to mention %q", err, tc.wantMsg)
+			}
+
+			afterFiles, err := svc.Files(ctx, sk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(afterFiles, beforeFiles) {
+				t.Fatalf("invalid pull changed local files:\nbefore=%v\nafter=%v", beforeFiles, afterFiles)
+			}
+			afterSkill, err := svc.Get(ctx, sk.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterSkill.Title != beforeSkill.Title ||
+				afterSkill.Description != beforeSkill.Description ||
+				!reflect.DeepEqual(afterSkill.Source, beforeSkill.Source) {
+				t.Fatalf("invalid pull changed DB row: before=%+v after=%+v", beforeSkill, afterSkill)
+			}
+		})
+	}
+}
+
+// TestSkillSyncPullRollsBackIndexWhenUpdateFails forces the row UPDATE to
+// fail with a SQLite trigger and proves the transaction leaves BOTH the
+// display index and last_* at their old values. A retry after removing the
+// trigger must succeed, which also proves the failure path left no state
+// that blocks a later pull.
+func TestSkillSyncPullRollsBackIndexWhenUpdateFails(t *testing.T) {
+	ctx := context.Background()
+	svc, sk, git, _ := remoteTestHarness(t, map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ntitle: 旧标题\ndescription: 旧描述\n---\nold\n",
+	})
+	mustSetSource(t, svc, sk.ID, SkillSourceInput{RepoURL: "https://github.com/acme/skills", Token: "tok"})
+	if err := svc.markSynced(ctx, sk.ID, "pr", "old-sha", "old-digest"); err != nil {
+		t.Fatal(err)
+	}
+	beforeSkill, err := svc.Get(ctx, sk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const trigger = `CREATE TRIGGER fail_skill_pull BEFORE UPDATE ON skill
+		WHEN NEW.last_sync_action='pulled'
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated pull index failure');
+		END`
+	if _, err := svc.st.DB().ExecContext(ctx, trigger); err != nil {
+		t.Fatalf("create failure trigger: %v", err)
+	}
+	defer func() {
+		_, _ = svc.st.DB().ExecContext(context.Background(), `DROP TRIGGER IF EXISTS fail_skill_pull`)
+	}()
+
+	git.files = map[string]string{
+		"SKILL.md": "---\nname: sync-skill\ntitle: 新标题\ndescription: 新描述\n---\nnew\n",
+	}
+	if _, err := svc.Sync(ctx, sk.ID, "pull"); err == nil {
+		t.Fatal("pull with failing index UPDATE must return an error")
+	} else if !strings.Contains(err.Error(), "simulated pull index failure") {
+		t.Fatalf("pull error = %v, want the trigger failure", err)
+	}
+
+	afterFailure, err := svc.Get(ctx, sk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterFailure.Title != "旧标题" || afterFailure.Description != "旧描述" {
+		t.Fatalf("failed pull partially updated the index: %+v", afterFailure)
+	}
+	if afterFailure.Source.LastSyncAction != beforeSkill.Source.LastSyncAction ||
+		afterFailure.Source.LastRemoteSHA != beforeSkill.Source.LastRemoteSHA ||
+		afterFailure.Source.LastSyncDigest != beforeSkill.Source.LastSyncDigest ||
+		afterFailure.Source.LastSyncedAt != beforeSkill.Source.LastSyncedAt {
+		t.Fatalf("failed pull partially updated last_*: before=%+v after=%+v", beforeSkill.Source, afterFailure.Source)
+	}
+
+	if _, err := svc.st.DB().ExecContext(ctx, `DROP TRIGGER IF EXISTS fail_skill_pull`); err != nil {
+		t.Fatalf("drop failure trigger: %v", err)
+	}
+	if _, err := svc.Sync(ctx, sk.ID, "pull"); err != nil {
+		t.Fatalf("retry pull after trigger cleanup: %v", err)
+	}
+	got, err := svc.Get(ctx, sk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "新标题" || got.Description != "新描述" || got.Source.LastSyncAction != "pulled" {
+		t.Fatalf("retry pull index = %+v", got)
 	}
 }
 
