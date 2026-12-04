@@ -79,7 +79,7 @@ export function PendingApprovalsToast() {
           </div>
           <div className="mt-2 flex items-center gap-3">
             <Link
-              href="/"
+              href="/dashboard"
               onClick={() => setOpen(false)}
               className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-dim"
             >
