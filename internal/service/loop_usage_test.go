@@ -60,6 +60,14 @@ func seedLoopFixture(t *testing.T) (*RSIService, *RunService) {
 	          queued_at,started_at,finished_at,created_at)
 	          VALUES('r2','g1','a1','done','sess-b',40000,128000,0.31,'USD',?,?,?,?)`,
 		ts(7*24*time.Hour+3*time.Hour), ts(7*24*time.Hour+2*time.Hour+30*time.Minute), ts(7*24*time.Hour+2*time.Hour), ts(7*24*time.Hour))
+	mustExec(`INSERT INTO sub_goal(id,goal_id,title,assignee_id,status,created_at)
+	          VALUES('sg1','g2','节点一','a1','verified',?)`, ts(23*time.Hour))
+	mustExec(`INSERT INTO sub_goal(id,goal_id,title,assignee_id,status,created_at)
+	          VALUES('sg2','g2','节点二','a1','verified',?)`, ts(22*time.Hour))
+	mustExec(`INSERT INTO sub_goal(id,goal_id,title,assignee_id,status,created_at)
+	          VALUES('sg3','g2','节点三','a1','running',?)`, ts(21*time.Hour))
+	mustExec(`INSERT INTO run(id,goal_id,agent_id,status,session_id,queued_at,created_at)
+	          VALUES('r3','g2','a1','running','sess-c',?,?)`, ts(21*time.Hour), ts(21*time.Hour))
 
 	return NewRSIService(st, events.NewBus()), NewRunService(st, events.NewBus())
 }
@@ -98,6 +106,12 @@ func TestLifecycleTwoRounds(t *testing.T) {
 	}
 	if second.BlueprintName != "发布工作流" || second.BlueprintVersion != 2 {
 		t.Fatalf("blueprint attribution: %q v%d", second.BlueprintName, second.BlueprintVersion)
+	}
+	if second.SubGoalTotal != 3 || second.SubGoalDone != 2 {
+		t.Fatalf("sub-goal progress: %d/%d, want 2/3", second.SubGoalDone, second.SubGoalTotal)
+	}
+	if second.ActiveRuns != 1 {
+		t.Fatalf("active runs = %d, want 1", second.ActiveRuns)
 	}
 }
 

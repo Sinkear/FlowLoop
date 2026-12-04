@@ -10,8 +10,9 @@ import (
 // TrainingLoop is one row of the Loop 工作台 training lifecycle: a training
 // task joined with the evaluation suite it trains against, the latest
 // evaluation round, the workflow proposal awaiting adoption, and the next
-// round spawned from it. The web page renders the six stages directly from
-// these fields instead of recomputing joins in the browser.
+// round spawned from it. The training page renders the five stages (execution
+// progress moved to the message-center board) directly from these fields
+// instead of recomputing joins in the browser.
 type TrainingLoop struct {
 	GoalID            string `json:"goal_id"`
 	GoalTitle         string `json:"goal_title"`
@@ -32,7 +33,14 @@ type TrainingLoop struct {
 	EvalRound *LoopEvalRound `json:"eval_round"`
 	Proposal  *LoopProposal  `json:"proposal"`
 	NextGoal  *LoopGoalRef   `json:"next_goal"`
-	CreatedAt string         `json:"created_at"`
+	// Execution counters for the message-center training board. A pinned
+	// workflow compiles task nodes into sub_goals, so verified/total is the
+	// progress the human can actually see; ActiveRuns keeps agent-created
+	// work visible before the first sub_goal exists.
+	SubGoalTotal int    `json:"sub_goal_total"`
+	SubGoalDone  int    `json:"sub_goal_done"`
+	ActiveRuns   int    `json:"active_runs"`
+	CreatedAt    string `json:"created_at"`
 }
 
 type LoopSuite struct {
@@ -121,6 +129,62 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	}
 	if len(out) == 0 {
 		return out, nil
+	}
+
+	// Execution counters in one query per table: the dashboard asks for every
+	// running training task, so N+1 lookups would turn a board refresh into a
+	// burst of round-trips.
+	goalIDs := make([]string, len(out))
+	for i := range out {
+		goalIDs[i] = out[i].GoalID
+	}
+	goalIndex := map[string]int{}
+	for i := range out {
+		goalIndex[out[i].GoalID] = i
+	}
+	ph, args := inPlaceholders(goalIDs)
+	countRows, err := s.st.DB().QueryContext(ctx, `SELECT goal_id,
+	       COALESCE(SUM(CASE WHEN status != 'cancelled' THEN 1 ELSE 0 END), 0),
+	       COALESCE(SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END), 0)
+	  FROM sub_goal WHERE goal_id IN (`+ph+`) GROUP BY goal_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query sub-goal progress: %w", err)
+	}
+	for countRows.Next() {
+		var goalID string
+		var total, done int
+		if err := countRows.Scan(&goalID, &total, &done); err != nil {
+			countRows.Close()
+			return nil, err
+		}
+		if i, ok := goalIndex[goalID]; ok {
+			out[i].SubGoalTotal = total
+			out[i].SubGoalDone = done
+		}
+	}
+	countRows.Close()
+	if err := countRows.Err(); err != nil {
+		return nil, err
+	}
+	runRows, err := s.st.DB().QueryContext(ctx, `SELECT goal_id, COUNT(*)
+	  FROM run WHERE goal_id IN (`+ph+`) AND status IN ('queued','running') GROUP BY goal_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query active run count: %w", err)
+	}
+	for runRows.Next() {
+		var goalID string
+		var active int
+		if err := runRows.Scan(&goalID, &active); err != nil {
+			runRows.Close()
+			return nil, err
+		}
+		if i, ok := goalIndex[goalID]; ok {
+			out[i].ActiveRuns = active
+		}
+	}
+	runRows.Close()
+	if err := runRows.Err(); err != nil {
+		return nil, err
 	}
 
 	// Sessions (one per goal) + blueprint names.

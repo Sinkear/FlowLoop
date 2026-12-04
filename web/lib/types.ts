@@ -1388,8 +1388,9 @@ export type EvalRun = {
 
 
 // ── Loop 工作台：训练生命周期 + 成本归因 ─────────────────────────────
-// 训练页的一行 = 一轮训练任务：评测集 → 发起任务 → 进度 → 发现 → 采纳 →
-// 下一轮。后端 /training/lifecycle 一次返回这些 join 结果，前端只做展示。
+// 训练页的一行 = 一轮训练任务：评测集 → 发起任务 → 发现 → 采纳 → 下一轮。
+// 执行进度独立汇总到消息中心的训练进度看板；后端 /training/lifecycle
+// 一次返回这些 join 结果与执行计数，前端只做展示。
 export interface LoopSuite {
   id: string;
   squad_id: string;
@@ -1445,6 +1446,9 @@ export interface TrainingLoop {
   eval_round: LoopEvalRound | null;
   proposal: LoopProposal | null;
   next_goal: LoopGoalRef | null;
+  sub_goal_total: number;
+  sub_goal_done: number;
+  active_runs: number;
   created_at: string;
 }
 

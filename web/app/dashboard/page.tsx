@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
 import {
+  Activity,
   ArrowRight,
   Clock3,
   FolderGit2,
@@ -12,19 +13,105 @@ import {
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
-import { useAgents, useDomains, useGoals, useMachines, usePendingGates, useRsiSessions, useSchedules, useSquads } from "@/lib/queries";
+import {
+  useAgents,
+  useDomains,
+  useGoals,
+  useMachines,
+  usePendingGates,
+  useRsiSessions,
+  useSchedules,
+  useSquads,
+  useTrainingLifecycle,
+} from "@/lib/queries";
 import { useCreateDialog } from "@/components/create/create-dialog";
 import { Badge, Empty, PageBody, PageHeader, SectionCard, StatStrip } from "@/components/ui";
 import { LoopTabs } from "@/components/loop-tabs";
 import { STATUS_LABEL } from "@/components/ui";
-import { relTime } from "@/lib/utils";
+import { iterationFocusLabel } from "@/lib/iteration-focus";
+import { cn, relTime } from "@/lib/utils";
 import {
   attentionKeyOfGate,
   attentionKeyOfGoal,
   isAttentionGoal,
   markAttentionSeen,
 } from "@/lib/attention-seen";
-import type { Goal, PendingGate, RsiSession } from "@/lib/types";
+import type { Goal, PendingGate, RsiSession, TrainingLoop } from "@/lib/types";
+
+type TrainingProgress = {
+  phase: string;
+  percent: number;
+  detail: string;
+  tone: "execution" | "waiting" | "analyzing";
+};
+
+const TRAINING_PROGRESS_TONE: Record<
+  TrainingProgress["tone"],
+  { dot: string; bar: string; text: string }
+> = {
+  execution: { dot: "bg-accent", bar: "bg-accent", text: "text-accent" },
+  waiting: { dot: "bg-amber-400", bar: "bg-amber-400", text: "text-amber-300" },
+  analyzing: { dot: "bg-sky-400", bar: "bg-sky-400", text: "text-sky-300" },
+};
+
+function isRunningTraining(loop: TrainingLoop) {
+  if (loop.session?.status === "analyzing") return true;
+  if (loop.goal_status === "active") return true;
+  // Once a task ends, the session stays waiting for the analysis worker. It is
+  // still part of the live training pipeline; review/backlog sessions are not.
+  return (
+    loop.session?.status === "waiting" &&
+    loop.goal_status !== "review" &&
+    loop.goal_status !== "backlog"
+  );
+}
+
+// The bar is a phase bar, not a fake ETA: execution moves from 14% to 60% as
+// workflow nodes are verified, then jumps to waiting-analysis / analyzing.
+// That keeps the dashboard honest when a workflow has not expanded yet.
+function trainingProgress(loop: TrainingLoop): TrainingProgress {
+  const session = loop.session;
+  if (session?.status === "analyzing") {
+    return {
+      phase: "分析中",
+      percent: 84,
+      detail: session.node_count
+        ? `正在分析 ${session.node_count} 个执行节点，产出卡点与提案`
+        : "正在抽取执行图、卡点与可改流程",
+      tone: "analyzing",
+    };
+  }
+  if (loop.goal_status === "active") {
+    if (loop.sub_goal_total > 0) {
+      const ratio = loop.sub_goal_done / loop.sub_goal_total;
+      const percent = Math.min(62, 14 + Math.round(ratio * 46));
+      const nodes =
+        loop.sub_goal_done === loop.sub_goal_total
+          ? "节点已验收，等待任务收口"
+          : `${loop.sub_goal_done}/${loop.sub_goal_total} 个节点已验收`;
+      const runs = loop.active_runs > 0 ? ` · ${loop.active_runs} 个执行单元在跑` : "";
+      return { phase: "执行中", percent, detail: nodes + runs, tone: "execution" };
+    }
+    return {
+      phase: "执行中",
+      percent: 18,
+      detail:
+        loop.active_runs > 0
+          ? `${loop.active_runs} 个执行单元在跑，等待工作流展开`
+          : "负责人正在拆解任务",
+      tone: "execution",
+    };
+  }
+  if (session?.status === "waiting") {
+    return {
+      phase: "等待分析",
+      percent: 66,
+      detail: "任务已结束，等待迭代分析启动",
+      tone: "waiting",
+    };
+  }
+  return { phase: "执行中", percent: 20, detail: "正在同步训练状态", tone: "execution" };
+}
 
 function until(iso: string): string {
   if (!iso) return "未排期";
@@ -49,10 +136,25 @@ export default function WorkbenchPage() {
   const { data: schedules } = useSchedules();
   const { data: sessions } = useRsiSessions();
   const { data: machines } = useMachines();
+  const trainingLifecycle = useTrainingLifecycle("", 365);
 
   const projects = domains ?? [];
   const allGoals = goals ?? [];
   const allSessions = sessions ?? [];
+  const runningTraining = useMemo(() => {
+    const rank = (loop: TrainingLoop) => {
+      if (loop.goal_status === "active") return 0;
+      if (loop.session?.status === "analyzing") return 1;
+      return 2;
+    };
+    return [...(trainingLifecycle.data?.loops ?? [])]
+      .filter(isRunningTraining)
+      .sort((a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at));
+  }, [trainingLifecycle.data]);
+  const runningTrainingIds = useMemo(
+    () => new Set(runningTraining.map((loop) => loop.goal_id)),
+    [runningTraining],
+  );
 
   const projectName = useMemo(() => new Map(projects.map((d) => [d.id, d.name])), [projects]);
   const ownerName = useMemo(() => {
@@ -87,7 +189,13 @@ export default function WorkbenchPage() {
   useEffect(() => {
     if (attentionKeys.length) markAttentionSeen(attentionKeys);
   }, [attentionKeys]);
-  const active = allGoals.filter((g) => g.status === "active");
+  const activeGoals = allGoals.filter((g) => g.status === "active");
+  const activeTrainingCount = runningTraining.filter((loop) => loop.goal_status === "active").length;
+  const waitingAnalysisCount = runningTraining.length - activeTrainingCount;
+  // Training rounds live in the progress board above; this list is for the
+  // rest of the active work. The fallback keeps training goals visible here
+  // when the lifecycle query has not loaded (or failed).
+  const active = activeGoals.filter((g) => !runningTrainingIds.has(g.id));
   const done = allGoals
     .filter((g) => g.status === "done")
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
@@ -115,7 +223,7 @@ export default function WorkbenchPage() {
     <PageBody className="space-y-5">
       <PageHeader
         title="Loop 工作台"
-        desc="消息中心：先看需要你拍板的事，再看正在跑的活。训练与成本是同一循环的另外两面。"
+        desc="消息中心：训练进度看板先回答「跑到哪了」，再看需要你拍板的事和其余在跑的活。"
       />
       <LoopTabs />
 
@@ -163,9 +271,13 @@ export default function WorkbenchPage() {
           },
           {
             label: "进行中",
-            value: active.length,
-            tone: active.length ? "ok" : "muted",
-            hint: active.length ? "负责人正在推进" : "现在没有在跑的任务",
+            value: activeGoals.length,
+            tone: activeGoals.length ? "ok" : "muted",
+            hint: activeGoals.length
+              ? `训练轮次 ${activeTrainingCount} 个${
+                  waitingAnalysisCount ? ` · 待分析 ${waitingAnalysisCount}` : ""
+                } · 普通任务 ${active.length} 个`
+              : "现在没有在跑的任务",
           },
           {
             label: "迭代待看",
@@ -181,6 +293,50 @@ export default function WorkbenchPage() {
           },
         ]}
       />
+
+      <SectionCard
+        title="训练进度"
+        count={runningTraining.length}
+        desc="所有正在执行、等待分析或分析中的 Loop 轮次；进度按工作流节点验收与迭代阶段推进。"
+        action={
+          <Link
+            href="/training"
+            className="shrink-0 whitespace-nowrap text-xs text-ink-3 hover:text-accent"
+          >
+            打开 Loop →
+          </Link>
+        }
+        bodyClassName="p-0"
+      >
+        {trainingLifecycle.isLoading && !runningTraining.length ? (
+          <div className="grid gap-3 p-4 md:grid-cols-2">
+            {[0, 1].map((index) => (
+              <div
+                key={index}
+                className="h-24 animate-pulse rounded-lg border border-line bg-surface-2/40"
+              />
+            ))}
+          </div>
+        ) : trainingLifecycle.isError && !runningTraining.length ? (
+          <div className="px-4 py-5 text-xs text-err">
+            训练进度暂时不可用：{String(trainingLifecycle.error)}
+          </div>
+        ) : runningTraining.length === 0 ? (
+          <Empty icon={<Activity className="h-5 w-5" />}>
+            现在没有在跑的训练轮次。发起一轮训练后，执行、等待分析和分析中的进度会固定显示在这里。
+          </Empty>
+        ) : (
+          <div className="divide-y divide-line">
+            {runningTraining.map((loop) => (
+              <TrainingProgressRow
+                key={loop.goal_id}
+                loop={loop}
+                project={projectName.get(loop.domain_id)}
+              />
+            ))}
+          </div>
+        )}
+      </SectionCard>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
@@ -227,14 +383,14 @@ export default function WorkbenchPage() {
           </SectionCard>
 
           <SectionCard
-            title="进行中"
+            title="普通任务进行中"
             count={active.length}
-            desc="负责人已经接活、还没到终态的任务。"
+            desc="负责人正在推进、且不属于训练轮次的任务；训练进度在上方单独展开。"
             bodyClassName="p-0"
           >
             {active.length === 0 ? (
               <Empty icon={<ListChecks className="h-5 w-5" />}>
-                现在没有在跑的任务。空档期适合把重复的活配成定时任务。
+                现在没有在跑的普通任务。空档期适合把重复的活配成定时任务。
               </Empty>
             ) : (
               <div className="divide-y divide-line">
@@ -401,6 +557,72 @@ export default function WorkbenchPage() {
         </div>
       </div>
     </PageBody>
+  );
+}
+
+function TrainingProgressRow({
+  loop,
+  project,
+}: {
+  loop: TrainingLoop;
+  project?: string;
+}) {
+  const progress = trainingProgress(loop);
+  const tone = TRAINING_PROGRESS_TONE[progress.tone];
+  const href = loop.session ? `/training/${loop.session.id}` : `/goals/${loop.goal_id}`;
+  return (
+    <Link
+      href={href}
+      className="block px-4 py-3.5 transition-colors hover:bg-surface-2/45"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className={cn("mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full", tone.dot)}
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-sm font-medium text-ink">{loop.goal_title}</span>
+            <span className="shrink-0 font-mono text-[10px] text-ink-3">R{loop.round_no}</span>
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-3">
+            <span>{project || "未归属项目"}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">{loop.blueprint_name || "自动拆解"}</span>
+            {loop.suite ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>评测集 v{loop.suite.version}</span>
+              </>
+            ) : null}
+            {loop.iteration_focus ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>方向 {iterationFocusLabel(loop.iteration_focus)}</span>
+              </>
+            ) : null}
+          </div>
+        </div>
+        <span className={cn("shrink-0 text-xs font-medium", tone.text)}>{progress.phase}</span>
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
+        <div
+          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-3"
+          role="progressbar"
+          aria-label={`${loop.goal_title} 训练进度`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress.percent}
+        >
+          <div
+            className={cn("h-full rounded-full transition-[width] duration-500", tone.bar)}
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
+        <span className="shrink-0 font-mono text-[10px] text-ink-3">{progress.percent}%</span>
+      </div>
+      <p className="mt-1 pl-5 text-[10px] leading-relaxed text-ink-3">{progress.detail}</p>
+    </Link>
   );
 }
 

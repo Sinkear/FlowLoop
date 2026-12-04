@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
 import type { ComponentType } from "react";
 import {
-  Activity,
   ArrowUpRight,
   CheckCircle2,
   ChevronRight,
@@ -18,7 +17,6 @@ import {
 } from "lucide-react";
 import { LoopTabs } from "@/components/loop-tabs";
 import { useCreateDialog } from "@/components/create/create-dialog";
-import { fmtMs, fmtSpeedup } from "@/components/training/format";
 import { iterationFocusHint, iterationFocusLabel } from "@/lib/iteration-focus";
 import {
   Badge,
@@ -162,78 +160,6 @@ function taskStage(loop: TrainingLoop): Stage {
   };
 }
 
-function sessionStage(loop: TrainingLoop): Stage {
-  const session = loop.session;
-  if (!session) {
-    return loop.goal_status === "active"
-      ? {
-          label: "执行进度",
-          value: "执行中",
-          hint: "任务结束后自动进入分析",
-          tone: "accent",
-          icon: Activity,
-          href: `/goals/${loop.goal_id}`,
-        }
-      : {
-          label: "执行进度",
-          value: STATUS_LABEL[loop.goal_status] ?? "未开始",
-          hint: "激活任务后开始采集",
-          tone: "muted",
-          icon: Activity,
-          href: `/goals/${loop.goal_id}`,
-        };
-  }
-  if (session.status === "waiting") {
-    return {
-      label: "执行进度",
-      value: "等待执行",
-      hint: "任务终态后自动分析工作流",
-      icon: Activity,
-      href: `/training/${session.id}`,
-    };
-  }
-  if (session.status === "analyzing") {
-    return {
-      label: "执行进度",
-      value: "分析中",
-      hint: "正在抽取图谱与瓶颈",
-      tone: "accent",
-      icon: Activity,
-      href: `/training/${session.id}`,
-    };
-  }
-  if (session.status === "failed") {
-    return {
-      label: "执行进度",
-      value: "分析失败",
-      hint: session.error || "打开详情重跑",
-      tone: "err",
-      icon: Activity,
-      href: `/training/${session.id}`,
-    };
-  }
-  if (session.status === "skipped") {
-    return {
-      label: "执行进度",
-      value: "已跳过",
-      hint: "未采集到足够轨迹",
-      tone: "muted",
-      icon: Activity,
-      href: `/training/${session.id}`,
-    };
-  }
-  return {
-    label: "执行进度",
-    value: session.node_count ? `${session.node_count} 节点` : "已分析",
-    hint: `${session.critical_path_ms ? fmtMs(session.critical_path_ms) : "—"} 关键路径 · ${
-      session.parallel_speedup > 1 ? fmtSpeedup(session.parallel_speedup) : "无并行"
-    }`,
-    tone: "accent",
-    icon: Activity,
-    href: `/training/${session.id}`,
-  };
-}
-
 function findingsStage(loop: TrainingLoop): Stage {
   const session = loop.session;
   if (!session) {
@@ -367,7 +293,6 @@ function loopStages(loop: TrainingLoop): Stage[] {
   return [
     suiteStage(loop),
     taskStage(loop),
-    sessionStage(loop),
     findingsStage(loop),
     adoptionStage(loop),
     nextStage(loop),
@@ -741,7 +666,7 @@ function WorkflowCard({
         <span className="text-[11px] font-medium text-ink-2">训练全过程</span>
         <span className="font-mono text-[10px] text-ink-3">{group.loops.length} 轮</span>
         <span className="ml-auto hidden text-[10px] tracking-[0.04em] text-ink-3 sm:block">
-          从左到右：评测集 → 发起任务 → 执行 → 发现 → 采纳 → 下一轮
+          从左到右：评测集 → 发起任务 → 发现 → 采纳 → 下一轮
         </span>
       </div>
 
@@ -973,8 +898,8 @@ export default function TrainingPage() {
       )}
 
       <p className="px-1 text-[11px] leading-relaxed text-ink-3">
-        评测集展示该项目下所有版本，不受上方时间窗限制；训练轮次按所选时间窗加载。每一轮沿用同一套六步口径：
-        评测集 → 发起任务 → 执行进度 → 迭代发现 → 采纳 → 下一轮。
+        评测集展示该项目下所有版本，不受上方时间窗限制；训练轮次按所选时间窗加载。每一轮沿用同一套五步口径：
+        评测集 → 发起任务 → 迭代发现 → 采纳 → 下一轮。执行进度统一汇总到消息中心的训练进度看板。
       </p>
     </PageBody>
   );
