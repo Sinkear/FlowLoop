@@ -3,9 +3,22 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Dialog, Field, SectionCard, inputCls } from "@/components/ui";
-import { useAgents, useBlueprints, useCreateGoal, useDomains, useHooks, useSquads } from "@/lib/queries";
+import {
+  useAgents,
+  useBlueprints,
+  useCreateGoal,
+  useDomains,
+  useEvalSuites,
+  useHooks,
+  useSquads,
+} from "@/lib/queries";
 import { bindGoalHook, getBlueprint, listBlueprints, type CreateGoalBody } from "@/lib/api";
 import { HOOK_EVENTS, type ExecutionMode, type Goal, type HookEvent } from "@/lib/types";
+import {
+  ITERATION_FOCUS_OPTIONS,
+  type IterationFocus,
+  iterationFocusHint,
+} from "@/lib/iteration-focus";
 import { OUTPUT_MARKER, appendOutputTemplate } from "@/lib/task-template";
 
 // 新建任务的表单。
@@ -21,6 +34,7 @@ export function NewGoalForm({
   initialProjectId,
   initialSquadId,
   initialBlueprintVersionId,
+  loopMode = false,
 }: {
   agents?: { id: string; name: string }[];
   squads?: { id: string; name: string; default_workflow_id?: string }[];
@@ -32,6 +46,8 @@ export function NewGoalForm({
   initialProjectId?: string;
   initialSquadId?: string;
   initialBlueprintVersionId?: string;
+  /** 从 Loop 工作流卡进入：先校验小队+工作流的冻结评测集，再允许发起训练。 */
+  loopMode?: boolean;
 }) {
   const createGoal = useCreateGoal();
   // 两个入口都能独立工作：页面可以传已取好的列表（省一次渲染抖动），
@@ -50,6 +66,7 @@ export function NewGoalForm({
   const [assigneeId, setAssigneeId] = useState("");
   const [assigneeErr, setAssigneeErr] = useState("");
   const [workflowErr, setWorkflowErr] = useState("");
+  const [iterationFocus, setIterationFocus] = useState<IterationFocus>("balanced");
   // 工作流钉版本：'' = 由小队默认解析，解析不到自动拆解。
   const [blueprintVersionId, setBlueprintVersionId] = useState("");
   // 深链 ?blueprint=<versionId> 解析结果。链接只带版本 id，不带小队归属，
@@ -57,6 +74,7 @@ export function NewGoalForm({
   const [deepWorkflow, setDeepWorkflow] = useState<{
     versionId: string;
     name: string;
+    blueprintId: string;
     squadId: string;
     // 旧全局工作流（squad_id === ""）：没有小队归属但任何小队都可钉，
     // 与「查不到归属」区分开，选小队时不要把它的版本弄丢。
@@ -84,6 +102,13 @@ export function NewGoalForm({
   const scopedSquadId = assigneeType === "squad" && assigneeId ? assigneeId : "__none__";
   const { data: squadBlueprints, isPending: squadWorkflowsPending } = useBlueprints(scopedSquadId, domainId);
   const squadWorkflows = (squadBlueprints ?? []).filter((b) => b.latest_version_id);
+  const loopSquadId = loopMode && assigneeType === "squad" && assigneeId ? assigneeId : "";
+  const {
+    data: squadSuites,
+    isPending: loopSuitesPending,
+    isError: loopSuitesError,
+    error: loopSuitesQueryError,
+  } = useEvalSuites(undefined, loopSquadId || "__none__", loopMode && !!loopSquadId);
 
   const selectedSquad = (squads ?? []).find((s) => s.id === assigneeId);
   const defaultBlueprintId =
@@ -107,6 +132,47 @@ export function NewGoalForm({
     !defaultBlueprint;
   const workflowInEffect =
     !!blueprintVersionId || (!!squadDefaultVersionId && !skipDefault);
+  // The version this Loop round will pin: explicit pick first, then the
+  // squad's default workflow. The eval-suite check must use this exact value,
+  // because the backend resolves the pin before it looks for a suite.
+  const effectiveWorkflowVersionId =
+    blueprintVersionId || (skipDefault ? "" : squadDefaultVersionId);
+  const effectiveBlueprintId = blueprintVersionId
+    ? squadWorkflows.find((b) => b.latest_version_id === blueprintVersionId)?.id ||
+      (deepWorkflow?.versionId === blueprintVersionId ? deepWorkflow.blueprintId : "")
+    : skipDefault
+      ? ""
+      : defaultBlueprint?.id ?? "";
+  const loopSuites = (squadSuites ?? []).filter((s) => !domainId || s.domain_id === domainId);
+  const exactDraftSuite = loopSuites.find(
+    (s) => s.status === "draft" && s.blueprint_version_id === effectiveWorkflowVersionId,
+  );
+  const exactFrozenSuite = loopSuites.find(
+    (s) => s.status === "frozen" && s.blueprint_version_id === effectiveWorkflowVersionId,
+  );
+  const workflowFrozenSuite = loopSuites.find(
+    (s) =>
+      s.status === "frozen" &&
+      !!effectiveBlueprintId &&
+      s.blueprint_id === effectiveBlueprintId,
+  );
+  const workflowDraftSuite = loopSuites.find(
+    (s) =>
+      s.status === "draft" &&
+      !!effectiveBlueprintId &&
+      s.blueprint_id === effectiveBlueprintId,
+  );
+  const loopFrozenSuite = exactFrozenSuite ?? workflowFrozenSuite;
+  const loopDraftSuite = exactDraftSuite ?? workflowDraftSuite;
+  const loopSuiteReady = !loopMode || (!!domainId && !!loopFrozenSuite);
+  const evalGuardHref = (() => {
+    const params = new URLSearchParams();
+    if (domainId) params.set("domain_id", domainId);
+    if (assigneeId) params.set("squad_id", assigneeId);
+    if (loopDraftSuite?.id) params.set("suite", loopDraftSuite.id);
+    else if (!loopFrozenSuite) params.set("new", "1");
+    return `/training/eval${params.toString() ? `?${params.toString()}` : ""}`;
+  })();
 
   // 深链版本不在当前小队已发布列表时，补一个选项，至少让下拉显示清楚。
   const pinnedInList = squadWorkflows.some(
@@ -166,6 +232,7 @@ export function NewGoalForm({
           setDeepWorkflow({
             versionId: v,
             name: owner.name,
+            blueprintId: owner.id,
             squadId: owner.squad_id,
             legacy: owner.squad_id === "",
           });
@@ -174,10 +241,22 @@ export function NewGoalForm({
             setAssigneeId(owner.squad_id);
           }
         } else {
-          setDeepWorkflow({ versionId: v, name: "链接指定的工作流", squadId: "" });
+          setDeepWorkflow({
+            versionId: v,
+            name: "链接指定的工作流",
+            blueprintId: "",
+            squadId: "",
+          });
         }
       } catch {
-        if (!cancelled) setDeepWorkflow({ versionId: v, name: "链接指定的工作流", squadId: "" });
+        if (!cancelled) {
+          setDeepWorkflow({
+            versionId: v,
+            name: "链接指定的工作流",
+            blueprintId: "",
+            squadId: "",
+          });
+        }
       }
     })();
     return () => {
@@ -205,7 +284,12 @@ export function NewGoalForm({
   const effectiveCategory: "hitl" | "hootl" = projectLevel || "hitl";
   // 迭代工作流跟工作流走：自动拆解没有可迭代的图，UI 不展示开关，
   // 提交端也强制 infer，防止「先勾选再切回自动拆解」把 train 带出去。
-  const executionMode: ExecutionMode = workflowInEffect && review ? "train" : "infer";
+  const executionMode: ExecutionMode = loopMode
+    ? "train"
+    : workflowInEffect && review
+      ? "train"
+      : "infer";
+  const iterationEnabled = loopMode ? workflowInEffect : workflowInEffect && review;
 
   const pickAssigneeType = (v: string) => {
     setAssigneeType(v);
@@ -262,11 +346,41 @@ export function NewGoalForm({
       return;
     }
     body.domain_id = domainId;
+    // Loop 的第一道门：小队 + 工作流必须先有一套冻结评测集。前端先拦，
+    // 服务端还会用 require_eval_suite 再校验一次（绕过表单也进不来）。
+    if (loopMode) {
+      if (assigneeType !== "squad" || !assigneeId) {
+        setAssigneeErr("Loop 任务必须由小队执行：先选择工作流所属的小队");
+        return;
+      }
+      if (!effectiveWorkflowVersionId) {
+        setWorkflowErr("Loop 任务必须先选定小队的工作流；自动拆解没有可比较的固定流程");
+        return;
+      }
+      if (loopSuitesPending) {
+        setWorkflowErr("正在检查评测集，请稍候…");
+        return;
+      }
+      if (loopSuitesError) {
+        setWorkflowErr(`评测集状态读取失败：${String(loopSuitesQueryError)}`);
+        return;
+      }
+      if (!loopFrozenSuite) {
+        setWorkflowErr(
+          loopDraftSuite
+            ? `这个工作流的评测集还是草稿（v${loopDraftSuite.version}）——先冻结它，再发起训练`
+            : "这个小队的工作流还没有评测集——先创建并冻结一套判据，再发起训练",
+        );
+        return;
+      }
+      body.blueprint_version_id = effectiveWorkflowVersionId;
+      body.require_eval_suite = true;
+    }
     // 运行模式随 goal 一起落库：infer 只记基础指标，train 才建分析会话。
     body.execution_mode = executionMode;
     // 工作流钉版本：只允许钉当前小队自己的已发布工作流（深链老版本除外，
     // 服务端仍会做最终校验）。UI 不提供其它小队的选项。
-    if (blueprintVersionId) {
+    if (blueprintVersionId && !loopMode) {
       if (assigneeType !== "squad" || !assigneeId) {
         setWorkflowErr("工作流只能钉给所属小队：请选择该工作流所属的小队，或改用自动拆解");
         return;
@@ -289,12 +403,18 @@ export function NewGoalForm({
         return;
       }
       body.blueprint_version_id = blueprintVersionId;
-    } else if (assigneeType === "squad" && assigneeId && (skipDefault || defaultNotOwned)) {
+    } else if (
+      !loopMode &&
+      assigneeType === "squad" &&
+      assigneeId &&
+      (skipDefault || defaultNotOwned)
+    ) {
       // 显式跳过小队默认工作流（或默认值已失效），交给负责人自动拆解。
       body.skip_default_workflow = true;
     }
     if (executionMode === "train") {
       body.content_capture = contentCapture;
+      body.iteration_focus = iterationFocus;
       // 数值字段做一次夹取：空输入/非法值回落到默认，不让 NaN 写进库。
       // 后端约束：<=0 回落 2、>100 报 400，这里先夹到合法区间。
       const budget = Number(budgetUsd);
@@ -389,6 +509,66 @@ export function NewGoalForm({
 
   const fields = (
     <>
+      {loopMode ? (
+        <div
+          className={`rounded-lg border px-3 py-2.5 text-[12px] leading-relaxed ${
+            loopFrozenSuite
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.08em] opacity-70">
+              Loop 前置检查 · 01 评测集
+            </span>
+            {loopFrozenSuite ? (
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px]">
+                已就绪
+              </span>
+            ) : null}
+          </div>
+          {!assigneeId || assigneeType !== "squad" ? (
+            <p className="mt-1">先选择小队：评测集按小队与工作流归属，不能跨小队复用。</p>
+          ) : !domainId ? (
+            <p className="mt-1">先选择执行项目：评测集按「小队 + 工作流 + 项目」匹配，不能跨项目复用。</p>
+          ) : !effectiveWorkflowVersionId ? (
+            <p className="mt-1">
+              {"下一步选工作流。Loop 必须有固定的工作流版本；自动拆解不进入训练。"}
+            </p>
+          ) : loopSuitesPending ? (
+            <p className="mt-1">正在检查这个小队在这个工作流上的评测集…</p>
+          ) : loopSuitesError ? (
+            <p className="mt-1">评测集状态读取失败：{String(loopSuitesQueryError)}</p>
+          ) : loopFrozenSuite ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                已找到冻结评测集 <b>v{loopFrozenSuite.version}</b> ·{" "}
+                {loopFrozenSuite.case_count} 用例 · 基线{" "}
+                {loopFrozenSuite.blueprint_version_id === effectiveWorkflowVersionId
+                  ? "本版本"
+                  : "工作流既有版本"}
+              </span>
+              <Link href={evalGuardHref} className="underline underline-offset-2 hover:text-emerald-100">
+                打开评测集
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                {loopDraftSuite
+                  ? `这个工作流的评测集还是草稿（v${loopDraftSuite.version}）——冻结后才能发起训练。`
+                  : "这个小队的工作流还没有评测集。先创建并冻结一套判据，否则本轮没有同题基线可比。"}
+              </span>
+              <Link
+                href={evalGuardHref}
+                className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-amber-100"
+              >
+                {loopDraftSuite ? "去冻结评测集" : "去创建评测集"}
+              </Link>
+            </div>
+          )}
+        </div>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2">
           <Field label="标题" hint="必填">
@@ -466,8 +646,10 @@ export function NewGoalForm({
             onChange={(e) => pickAssigneeType(e.target.value)}
             className={inputCls}
           >
-            <option value="">无（先放进待办）</option>
-            <option value="agent">智能体</option>
+            <option value="">
+              {loopMode ? "选择类型…" : "无（先放进待办）"}
+            </option>
+            {!loopMode ? <option value="agent">智能体</option> : null}
             <option value="squad">小队</option>
           </select>
         </Field>
@@ -538,7 +720,11 @@ export function NewGoalForm({
             <>
               <Field
                 label="工作流"
-                hint="只列该小队已发布的工作流；不选则按小队默认，没有默认就自动拆解。"
+                hint={
+                  loopMode
+                    ? "Loop 必须绑定本小队一个已发布工作流；有默认工作流时可沿用它。"
+                    : "只列该小队已发布的工作流；不选则按小队默认，没有默认就自动拆解。"
+                }
               >
                 <select
                   value={blueprintVersionId}
@@ -555,7 +741,9 @@ export function NewGoalForm({
                       ? "先选择小队…"
                       : squadDefaultVersionId && !skipDefault
                         ? `小队默认：${defaultBlueprint?.name ?? ""}`
-                        : "自动拆解（不钉工作流）"}
+                        : loopMode
+                          ? "请选择工作流（Loop 不允许自动拆解）"
+                          : "自动拆解（不钉工作流）"}
                   </option>
                   {squadWorkflows.map((b) => (
                     <option key={b.id} value={b.latest_version_id}>
@@ -567,10 +755,12 @@ export function NewGoalForm({
                   )}
                 </select>
               </Field>
-              {defaultBlock}
+              {loopMode ? null : defaultBlock}
               {!squadWorkflowsPending && squadWorkflows.length === 0 && (
                 <p className="text-[11px] text-ink-3">
-                  该小队还没有已发布的工作流，本次按默认/自动拆解执行。
+                  {loopMode
+                    ? "该小队还没有已发布的工作流。Loop 训练必须先发布一个工作流版本。"
+                    : "该小队还没有已发布的工作流，本次按默认/自动拆解执行。"}
                 </p>
               )}
             </>
@@ -585,7 +775,14 @@ export function NewGoalForm({
 
         {/* 迭代工作流跟工作流走：只有钉了工作流（含小队默认在生效）才展示开关；
             自动拆解没有可迭代的图，整个选项不出现。 */}
-        {workflowInEffect && (
+        {workflowInEffect && loopMode ? (
+          <div className="rounded-md border border-accent/25 bg-accent/[0.06] px-3 py-2">
+            <span className="block text-sm text-ink">Loop 固定开启迭代</span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-ink-3">
+              Loop 任务结束后会读这次执行的实际图，找卡点和可改的流程；创建时不能关闭。
+            </span>
+          </div>
+        ) : workflowInEffect ? (
           <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line bg-surface-1 px-3 py-2">
             <input
               type="checkbox"
@@ -603,10 +800,48 @@ export function NewGoalForm({
               </span>
             </span>
           </label>
-        )}
+        ) : null}
       </div>
 
-      {workflowInEffect && review && (
+      {iterationEnabled && (
+        <div className="space-y-2.5 rounded-md border border-line bg-surface-2/40 p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="text-xs font-medium text-ink-2">本轮迭代侧重</div>
+            <span className="text-[10px] leading-relaxed text-ink-3">
+              只改变提案先改哪里；不放宽 mandatory、判读或质量门
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {ITERATION_FOCUS_OPTIONS.map((option) => {
+              const active = iterationFocus === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setIterationFocus(option.value)}
+                  className={`rounded-md border px-2.5 py-2 text-left transition-colors ${
+                    active
+                      ? "border-accent/50 bg-accent/[0.08]"
+                      : "border-line bg-surface-1 hover:border-line-strong"
+                  }`}
+                >
+                  <span className={`block text-[12px] font-medium ${active ? "text-accent" : "text-ink-2"}`}>
+                    {option.label}
+                  </span>
+                  <span className="mt-0.5 block text-[10px] leading-relaxed text-ink-3">
+                    {option.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10px] leading-relaxed text-ink-3">
+            当前：{iterationFocusHint(iterationFocus)}。若本轮以「通过率 / 执行效果」为先，成本与速度只作为不劣化约束。
+          </p>
+        </div>
+      )}
+
+      {iterationEnabled && (
         <div className="space-y-3 rounded-md border border-line bg-surface-2/40 p-3">
           <div className="text-xs font-medium text-ink-2">迭代高级项</div>
           <div className="grid gap-3 md:grid-cols-2">
@@ -716,7 +951,10 @@ export function NewGoalForm({
 
   if (embedded) {
     return (
-      <SectionCard title="任务信息" desc="填完直接创建，不经过对话">
+      <SectionCard
+        title={loopMode ? "Loop 任务信息" : "任务信息"}
+        desc={loopMode ? "先确认评测集，再填任务本身" : "填完直接创建，不经过对话"}
+      >
         <form id="new-goal-form" onSubmit={handleSubmit} className="space-y-4 p-5">
           {fields}
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
@@ -724,7 +962,13 @@ export function NewGoalForm({
               创建后进入任务看板；负责人和工作流都可以再改。
             </p>
             <Button type="submit" disabled={createGoal.isPending}>
-              {createGoal.isPending ? "创建中…" : "创建任务"}
+              {createGoal.isPending
+                ? "创建中…"
+                : loopMode
+                  ? loopSuiteReady
+                    ? "发起训练"
+                    : "先配置评测集"
+                  : "创建任务"}
             </Button>
           </div>
         </form>
@@ -734,7 +978,7 @@ export function NewGoalForm({
 
   return (
     <Dialog
-      title="新建任务"
+      title={loopMode ? "新建 Loop 任务" : "新建任务"}
       onClose={onClose ?? (() => {})}
       footer={
         <>
@@ -742,7 +986,13 @@ export function NewGoalForm({
             取消
           </Button>
           <Button type="submit" form="new-goal-form" disabled={createGoal.isPending}>
-            {createGoal.isPending ? "创建中…" : "创建"}
+            {createGoal.isPending
+              ? "创建中…"
+              : loopMode
+                ? loopSuiteReady
+                  ? "发起训练"
+                  : "先配置评测集"
+                : "创建"}
           </Button>
         </>
       }

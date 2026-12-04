@@ -17,7 +17,9 @@ type TrainingLoop struct {
 	GoalTitle         string `json:"goal_title"`
 	GoalStatus        string `json:"goal_status"`
 	DomainID          string `json:"domain_id"`
+	SquadID           string `json:"squad_id"`
 	ExecutionMode     string `json:"execution_mode"`
+	IterationFocus    string `json:"iteration_focus"`
 	BlueprintID       string `json:"blueprint_id"`
 	BlueprintName     string `json:"blueprint_name"`
 	BlueprintVersion  int    `json:"blueprint_version"`
@@ -36,6 +38,7 @@ type TrainingLoop struct {
 type LoopSuite struct {
 	ID                 string `json:"id"`
 	SquadID            string `json:"squad_id"`
+	BlueprintID        string `json:"blueprint_id"`
 	Version            int    `json:"version"`
 	Status             string `json:"status"`
 	CaseCount          int    `json:"case_count"`
@@ -82,7 +85,9 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	}
 	since := time.Now().UTC().AddDate(0, 0, -days).Format(time.RFC3339)
 
-	q := `SELECT g.id, g.title, g.status, g.domain_id, COALESCE(g.execution_mode,'infer'),
+	q := `SELECT g.id, g.title, g.status, g.domain_id,
+	             CASE WHEN g.assignee_type='squad' THEN g.assignee_id ELSE '' END,
+	             COALESCE(g.execution_mode,'infer'), COALESCE(g.iteration_focus,''),
 	             COALESCE(bv.blueprint_id,''), COALESCE(bv.version,0), COALESCE(g.blueprint_version_id,''), g.created_at
 	        FROM goal g
 	        LEFT JOIN blueprint_version bv ON bv.id = g.blueprint_version_id
@@ -102,7 +107,7 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	index := map[string]int{}
 	for rows.Next() {
 		var t TrainingLoop
-		if err := rows.Scan(&t.GoalID, &t.GoalTitle, &t.GoalStatus, &t.DomainID, &t.ExecutionMode,
+		if err := rows.Scan(&t.GoalID, &t.GoalTitle, &t.GoalStatus, &t.DomainID, &t.SquadID, &t.ExecutionMode, &t.IterationFocus,
 			&t.BlueprintID, &t.BlueprintVersion, &t.WorkflowVersionID, &t.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
@@ -184,23 +189,31 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	}
 
 	// Suites keyed by the workflow version they pin. A suite belongs to the
-	// round that trained against that exact version; pick the newest suite.
+	// squad+workflow that trained against it; the workflow-level fallback adds
+	// older baselines for rounds that already moved to the next version.
 	suiteByVersion := map[string]*LoopSuite{}
-	suiteRows, err := s.st.DB().QueryContext(ctx, `SELECT id, squad_id, version, status, case_count, blueprint_version_id, frozen_at
+	suiteBySquadVersion := map[string]*LoopSuite{}
+	suiteBySquadBlueprint := map[string]*LoopSuite{}
+	suiteRows, err := s.st.DB().QueryContext(ctx, `SELECT id, squad_id, blueprint_id, version, status, case_count, blueprint_version_id, frozen_at
 	    FROM eval_suite ORDER BY version ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("query eval suites: %w", err)
 	}
-	suiteByID := map[string]*LoopSuite{}
 	for suiteRows.Next() {
 		var su LoopSuite
-		if err := suiteRows.Scan(&su.ID, &su.SquadID, &su.Version, &su.Status, &su.CaseCount, &su.BlueprintVersionID, &su.FrozenAt); err != nil {
+		if err := suiteRows.Scan(&su.ID, &su.SquadID, &su.BlueprintID, &su.Version, &su.Status, &su.CaseCount, &su.BlueprintVersionID, &su.FrozenAt); err != nil {
 			suiteRows.Close()
 			return nil, err
 		}
 		cp := su
-		suiteByVersion[su.BlueprintVersionID] = &cp
-		suiteByID[su.ID] = &cp
+		if su.SquadID != "" {
+			suiteBySquadVersion[su.SquadID+"|"+su.BlueprintVersionID] = &cp
+			suiteBySquadBlueprint[su.SquadID+"|"+su.BlueprintID] = &cp
+		} else {
+			// Legacy rows (squad_id='') predate squad-owned suites. They may
+			// still answer an old round, but must never stand in for a squad.
+			suiteByVersion[su.BlueprintVersionID] = &cp
+		}
 	}
 	suiteRows.Close()
 	if err := suiteRows.Err(); err != nil {
@@ -267,20 +280,19 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 
 	for i := range out {
 		t := &out[i]
-		if su, ok := suiteByVersion[t.WorkflowVersionID]; ok {
+		var su *LoopSuite
+		if t.SquadID != "" && t.WorkflowVersionID != "" {
+			su = suiteBySquadVersion[t.SquadID+"|"+t.WorkflowVersionID]
+		}
+		if su == nil && t.WorkflowVersionID != "" {
+			su = suiteByVersion[t.WorkflowVersionID]
+		}
+		if su == nil && t.SquadID != "" && t.BlueprintID != "" {
+			su = suiteBySquadBlueprint[t.SquadID+"|"+t.BlueprintID]
+		}
+		if su != nil {
 			t.Suite = su
 			t.EvalRound = latestRound[su.ID]
-		}
-		if t.Suite == nil {
-			// A session whose workflow version was not pinned still gets the
-			// goal's latest suite when there is exactly one candidate.
-			for _, su := range suiteByID {
-				if su.BlueprintVersionID == t.WorkflowVersionID {
-					t.Suite = su
-					t.EvalRound = latestRound[su.ID]
-					break
-				}
-			}
 		}
 		// A proposal targets the blueprint's next version, i.e. the NEXT
 		// round — not the already-decided earlier rounds. Attach it only to

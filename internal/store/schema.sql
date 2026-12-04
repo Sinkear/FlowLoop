@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS goal (
     content_capture  TEXT NOT NULL DEFAULT 'redacted', -- RSI: none | redacted | full
     budget_usd       REAL NOT NULL DEFAULT 2,      -- RSI: analysis budget ceiling (displayed/enforced later)
     sample_rate      REAL NOT NULL DEFAULT 1,      -- RSI: 0..1 trace sampling rate
+    iteration_focus  TEXT NOT NULL DEFAULT '',     -- Loop round focus: balanced|token|tool|speed|pass_rate|quality
     blueprint_version_id TEXT NOT NULL DEFAULT ''  -- Blueprint Phase A: pinned spec version ('' = infer mode, unchanged semantics)
 );
 

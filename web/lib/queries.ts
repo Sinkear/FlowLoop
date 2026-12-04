@@ -148,6 +148,8 @@ import {
   createEvalSuite,
   getEvalSuite,
   addEvalCase,
+  generateEvalCases,
+  validateEvalCase,
   freezeEvalSuite,
   listEvalRuns,
   getEvalTrainingStatus,
@@ -1596,10 +1598,11 @@ export function useBlueprintAB(blueprintId: string | null, goalA: string | null,
 }
 
 // ── Phase E 评测集：suite 是版本化的（冻结后不可改），因此 key 带 id。
-export function useEvalSuites(domainId?: string, squadId?: string) {
+export function useEvalSuites(domainId?: string, squadId?: string, enabled = true) {
   return useQuery({
     queryKey: ["eval-suites", domainId ?? "", squadId ?? ""],
     queryFn: () => listEvalSuites(domainId, squadId),
+    enabled,
   });
 }
 
@@ -1653,6 +1656,30 @@ export function useAddEvalCase() {
   });
 }
 
+export function useGenerateEvalCases() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ suiteId, body }: { suiteId: string; body: Parameters<typeof generateEvalCases>[1] }) =>
+      generateEvalCases(suiteId, body),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite", v.suiteId] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+    },
+  });
+}
+
+export function useValidateEvalCase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ caseId }: { caseId: string; suiteId: string }) => validateEvalCase(caseId),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["eval-suite"] });
+      qc.invalidateQueries({ queryKey: ["eval-suites"] });
+      qc.invalidateQueries({ queryKey: ["eval-runs", v.suiteId] });
+    },
+  });
+}
+
 export function useFreezeEvalSuite() {
   const qc = useQueryClient();
   return useMutation({
@@ -1667,8 +1694,15 @@ export function useFreezeEvalSuite() {
 export function useProposeEvalPatch() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ suiteId, baseVersionId }: { suiteId: string; baseVersionId: string }) =>
-      proposeEvalPatch(suiteId, baseVersionId),
+    mutationFn: ({
+      suiteId,
+      baseVersionId,
+      iterationFocus,
+    }: {
+      suiteId: string;
+      baseVersionId: string;
+      iterationFocus?: string;
+    }) => proposeEvalPatch(suiteId, baseVersionId, iterationFocus),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-runs"] }),
   });
 }

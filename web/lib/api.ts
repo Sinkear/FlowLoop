@@ -172,6 +172,7 @@ export interface CreateGoalBody {
   created_by_type?: string;
   created_by_id?: string;
   execution_mode?: ExecutionMode;
+  iteration_focus?: string;
   content_capture?: "none" | "redacted" | "full";
   budget_usd?: number;
   sample_rate?: number; // 0..1（不是百分数）
@@ -180,6 +181,8 @@ export interface CreateGoalBody {
   // 显式“不使用默认工作流”：小队任务默认会自动 pin 该队默认工作流，
   // 勾选此项才走自动拆解。
   skip_default_workflow?: boolean;
+  // Loop 模式：服务端在解析小队默认工作流后，要求该小队+工作流已有冻结评测集。
+  require_eval_suite?: boolean;
 }
 export const createGoal = (body: CreateGoalBody) =>
   api<Goal>("/goals", { method: "POST", body: JSON.stringify(body) });
@@ -595,6 +598,22 @@ export const addEvalCase = (
     body: JSON.stringify(body),
   });
 
+// 人给方向，agent 生成整批草稿；生成后仍需逐条双向校验与人工冻结。
+export const generateEvalCases = (
+  suiteId: string,
+  body: { direction: string; count?: number; iteration_focus?: string },
+) =>
+  api<import("./types").EvalCaseAuthorResult>(`/eval/suites/${suiteId}/generate-cases`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const validateEvalCase = (caseId: string) =>
+  api<{ case: import("./types").EvalCase; failures: { reason: string; detail: string[] }[] }>(
+    `/eval/cases/${caseId}/validate`,
+    { method: "POST" },
+  );
+
 export const freezeEvalSuite = (id: string) =>
   api<import("./types").EvalSuite>(`/eval/suites/${id}/freeze`, { method: "POST" });
 
@@ -611,10 +630,10 @@ export const saveEvalTrainingConfig = (body: import("./types").EvalTrainingConfi
   });
 
 // proposer 出的是一个闭枚举 patch 对象，平台校验后落成草稿版本；发布仍归人。
-export const proposeEvalPatch = (suiteId: string, baseVersionId: string) =>
+export const proposeEvalPatch = (suiteId: string, baseVersionId: string, iterationFocus?: string) =>
   api<import("./types").StagedPatch>(`/eval/suites/${suiteId}/propose`, {
     method: "POST",
-    body: JSON.stringify({ base_version_id: baseVersionId }),
+    body: JSON.stringify({ base_version_id: baseVersionId, iteration_focus: iterationFocus }),
   });
 
 // 创建（web 工作流编辑器唯一后门之外的正规入口）：content 是完整的规范 JSON

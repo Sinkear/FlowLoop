@@ -130,7 +130,7 @@ func TestProposalCarriesTheSuitesProject(t *testing.T) {
 	patched := briefPatch(t, base.Content, "precise step two")
 	raw, _ := json.Marshal(patched)
 	spy := &domainSpyProposer{reply: string(raw)}
-	if _, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, &AgentProposer{Invoker: spy}); err != nil {
+	if _, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, "", &AgentProposer{Invoker: spy}); err != nil {
 		t.Fatalf("propose: %v", err)
 	}
 	if spy.domain != su.DomainID {

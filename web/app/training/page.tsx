@@ -19,6 +19,7 @@ import {
 import { LoopTabs } from "@/components/loop-tabs";
 import { useCreateDialog } from "@/components/create/create-dialog";
 import { fmtMs, fmtSpeedup } from "@/components/training/format";
+import { iterationFocusHint, iterationFocusLabel } from "@/lib/iteration-focus";
 import {
   Badge,
   Empty,
@@ -80,6 +81,7 @@ type WorkflowGroup = {
   squadId: string;
   domainName: string;
   blueprintId: string;
+  latestVersionId: string;
   name: string;
   loops: TrainingLoop[];
   suites: EvalSuite[];
@@ -380,6 +382,9 @@ function buildGroups(
 ): WorkflowGroup[] {
   const names = new Map(blueprints.map((blueprint) => [blueprint.id, blueprint.name]));
   const squadByBlueprint = new Map(blueprints.map((blueprint) => [blueprint.id, blueprint.squad_id]));
+  const latestVersionByBlueprint = new Map(
+    blueprints.map((blueprint) => [blueprint.id, blueprint.latest_version_id]),
+  );
   const domainNames = new Map(domains.map((domain) => [domain.id, domain.name]));
   const groups = new Map<string, WorkflowGroup>();
 
@@ -397,6 +402,7 @@ function buildGroups(
         squadId: squadId || squadByBlueprint.get(blueprintId) || "",
         domainName: domainNames.get(domainId) || (domainId ? shortId(domainId) : "—"),
         blueprintId,
+        latestVersionId: blueprintId ? latestVersionByBlueprint.get(blueprintId) || "" : "",
         name,
         loops: [],
         suites: [],
@@ -411,7 +417,11 @@ function buildGroups(
   };
 
   for (const loop of loops) {
-    ensure(loop.domain_id, loop.blueprint_id, loop.blueprint_name, loop.suite?.squad_id).loops.push(loop);
+    const group = ensure(loop.domain_id, loop.blueprint_id, loop.blueprint_name, loop.suite?.squad_id);
+    if (!group.latestVersionId && loop.workflow_version_id) {
+      group.latestVersionId = loop.workflow_version_id;
+    }
+    group.loops.push(loop);
   }
   for (const suite of suites) {
     ensure(suite.domain_id, suite.blueprint_id, "", suite.squad_id).suites.push(suite);
@@ -537,9 +547,17 @@ function RoundRow({ loop, last }: { loop: TrainingLoop; last: boolean }) {
         </Link>
         <Badge status={loop.goal_status} />
         {loop.execution_mode === "train" ? (
-          <span className="rounded border border-accent/25 bg-accent/[0.06] px-1.5 py-0.5 text-[10px] text-accent">
-            迭代开
-          </span>
+          <>
+            <span className="rounded border border-accent/25 bg-accent/[0.06] px-1.5 py-0.5 text-[10px] text-accent">
+              迭代开
+            </span>
+            <span
+              className="rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-2"
+              title={iterationFocusHint(loop.iteration_focus)}
+            >
+              侧重 · {iterationFocusLabel(loop.iteration_focus)}
+            </span>
+          </>
         ) : null}
         <span className="ml-auto text-[11px] text-ink-3">{relTime(loop.created_at)}</span>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -585,7 +603,7 @@ function WorkflowCard({
   onNewTask,
 }: {
   group: WorkflowGroup;
-  onNewTask: () => void;
+  onNewTask: (group: WorkflowGroup) => void;
 }) {
   const first = group.loops[0];
   const latest = group.loops[group.loops.length - 1];
@@ -673,6 +691,16 @@ function WorkflowCard({
               <ArrowUpRight className="h-3 w-3" />
             </Link>
           ) : null}
+          {group.blueprintId ? (
+            <button
+              type="button"
+              onClick={() => onNewTask(group)}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-accent/30 bg-accent/[0.08] px-2 text-[11px] text-accent hover:brightness-110"
+            >
+              <Plus className="h-3 w-3" />
+              新建训练任务
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -742,7 +770,7 @@ function WorkflowCard({
             </Link>
             <button
               type="button"
-              onClick={onNewTask}
+              onClick={() => onNewTask(group)}
               className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:brightness-110"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -803,7 +831,7 @@ export default function TrainingPage() {
         action={
           <button
             type="button"
-            onClick={() => open("task")}
+            onClick={() => open("task", { loop: true })}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:brightness-110"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -916,7 +944,7 @@ export default function TrainingPage() {
               </Link>
               <button
                 type="button"
-                onClick={() => open("task")}
+                onClick={() => open("task", { loop: true })}
                 className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:brightness-110"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -928,7 +956,18 @@ export default function TrainingPage() {
       ) : (
         <div className="space-y-4">
           {filtered.map((group) => (
-            <WorkflowCard key={group.key} group={group} onNewTask={() => open("task")} />
+            <WorkflowCard
+              key={group.key}
+              group={group}
+              onNewTask={(g) =>
+                open("task", {
+                  loop: true,
+                  squadId: g.squadId,
+                  projectId: g.domainId,
+                  blueprintVersionId: g.latestVersionId,
+                })
+              }
+            />
           ))}
         </div>
       )}

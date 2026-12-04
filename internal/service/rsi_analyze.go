@@ -109,7 +109,13 @@ func (s *RSIService) Analyze(ctx context.Context, sessionID string) error {
 	// Plan-vs-actual is a first-class analysis dimension (BUG-4): a run that
 	// deviated from its compiled spec must enter the training loop.
 	findings = append(findings, s.planAlignmentFindings(ctx, goalID)...)
-	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Score > findings[j].Score })
+	// A Loop round may ask for a specific outcome. Prefer findings that can
+	// actually move that outcome, then fall back to the normal severity score.
+	// The focus only changes ordering; it never relaxes a gate or rewrites a
+	// score. The translator below consumes this same order, so a focus also
+	// biases which deterministic proposals are attempted first.
+	focus := s.goalIterationFocus(ctx, goalID)
+	sortFindingsByIterationFocus(findings, focus)
 	for i := range findings {
 		findings[i].ID = newID()
 		findings[i].Status = "open"
@@ -117,6 +123,9 @@ func (s *RSIService) Analyze(ctx context.Context, sessionID string) error {
 	}
 
 	summary := summarize(graph, findings)
+	if prefix := iterationFocusSummary(focus); prefix != "" {
+		summary = prefix + " " + summary
+	}
 	narr := narrative(graph, findings, baseline)
 
 	tx, err := s.st.DB().BeginTx(ctx, nil)
@@ -274,6 +283,15 @@ func (s *RSIService) Analyze(ctx context.Context, sessionID string) error {
 		"session_id": sessionID, "goal_id": goalID, "findings": len(findings), "round_no": roundNo,
 	}})
 	return nil
+}
+
+func (s *RSIService) goalIterationFocus(ctx context.Context, goalID string) string {
+	var focus string
+	if err := s.st.DB().QueryRowContext(ctx,
+		`SELECT COALESCE(iteration_focus,'') FROM goal WHERE id=?`, goalID).Scan(&focus); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(focus)
 }
 
 // computeRoundDelta compares the insight-panel headline metrics between two

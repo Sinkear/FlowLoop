@@ -50,11 +50,20 @@ import {
   useEvalSuites,
   useEvalTrainingStatus,
   useFreezeEvalSuite,
+  useGenerateEvalCases,
   useProposeEvalPatch,
   useSaveEvalTrainingConfig,
   useSquadProjects,
   useSquads,
+  useValidateEvalCase,
 } from "@/lib/queries";
+import { LoopTabs } from "@/components/loop-tabs";
+import {
+  ITERATION_FOCUS_OPTIONS,
+  type IterationFocus,
+  iterationFocusHint,
+  iterationFocusLabel,
+} from "@/lib/iteration-focus";
 import { cn, relTime } from "@/lib/utils";
 import type {
   Blueprint,
@@ -463,8 +472,155 @@ function NewCaseForm({ suite, onDone }: { suite: EvalSuite; onDone: () => void }
   );
 }
 
+// ── Agent 生成用例：人给方向，agent 出草稿 ──
+function GenerateCasesForm({
+  suite,
+  authorReady,
+  authorName,
+  onConfigure,
+}: {
+  suite: EvalSuite;
+  authorReady: boolean;
+  authorName?: string;
+  onConfigure: () => void;
+}) {
+  const generate = useGenerateEvalCases();
+  const [direction, setDirection] = useState("");
+  const [count, setCount] = useState("8");
+  const [focus, setFocus] = useState<IterationFocus>("balanced");
+  const n = Number(count);
+  const countOK = Number.isInteger(n) && n >= 1 && n <= 12;
+  const presets = [
+    "只改执行流程，不改对外接口和现有测试；覆盖正常路径与至少一个边界输入。",
+    "重点覆盖失败恢复：工具报错、超时、重复执行时仍要给出可验收产物。",
+    "先保证通过率，再看能否减少重复工具调用和无关上下文。",
+  ];
+
+  return (
+    <div className="grid gap-3 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-ink">让 agent 按方向生成用例</p>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-3">
+            人只给方向（测什么、别改什么、哪些算边界），agent 负责拆成可执行问题与评分点。生成的是
+            <b className="text-ink-2"> 未校验草稿 </b>，仍需逐条双向校验、人工冻结。
+          </p>
+        </div>
+        <Pill tone={authorReady ? "ok" : "warn"}>
+          {authorReady ? `作者：${authorName || "提案者 agent"}` : "作者未配置"}
+        </Pill>
+      </div>
+
+      {!authorReady ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+          <span>用例作者复用提案者 agent。先配好提案者，才能让 agent 生成。</span>
+          <Button variant="outline" className="h-7 px-2 text-[11px]" onClick={onConfigure}>
+            快速配置评测角色
+          </Button>
+        </div>
+      ) : null}
+
+      <Field label="开发者方向（必填）" hint="越具体越好：目标、禁区、边界、验收口径。">
+        <textarea
+          className={inputCls}
+          rows={4}
+          value={direction}
+          onChange={(e) => setDirection(e.target.value)}
+          placeholder="例如：只改执行流程，不改接口；覆盖首次成功、工具失败后重试、空输入三种情况；产物必须包含验证命令和结果。"
+        />
+      </Field>
+      <div className="flex flex-wrap gap-1.5">
+        {presets.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            onClick={() => setDirection(preset)}
+            title={preset}
+            className="rounded-md border border-line bg-surface-2/60 px-2 py-1 text-left text-[10px] leading-relaxed text-ink-3 transition-colors hover:border-accent/40 hover:text-ink-2"
+          >
+            {preset.slice(0, 18)}…
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label="生成数量"
+          hint="建议 ≥8：3 条冒烟 + 5 条配对，少于 8 可能跑不满全量配对。"
+        >
+          <input
+            type="number"
+            min={1}
+            max={12}
+            className={inputCls}
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+          />
+        </Field>
+        <Field label="本轮侧重" hint="只影响出题与评分点侧重，不放宽 mandatory。">
+          <select
+            className={inputCls}
+            value={focus}
+            onChange={(e) => setFocus(e.target.value as IterationFocus)}
+          >
+            {ITERATION_FOCUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label} · {option.hint}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <p className="text-[10px] leading-relaxed text-ink-3">
+        当前侧重：{iterationFocusLabel(focus)}——{iterationFocusHint(focus)}
+      </p>
+      <ErrorNote error={generate.error} />
+      {generate.data ? (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            已生成 {generate.data.cases.length} 条草稿
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{generate.data.summary}</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-emerald-200/80">
+            下一步：在下面逐条点「双向校验」，或点「校验全部草稿」。
+          </p>
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <Button
+          disabled={!authorReady || !direction.trim() || !countOK || generate.isPending}
+          onClick={() =>
+            generate.mutate({
+              suiteId: suite.id,
+              body: {
+                direction: direction.trim(),
+                count: n,
+                iteration_focus: focus,
+              },
+            })
+          }
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          {generate.isPending ? "生成中…" : `生成 ${countOK ? n : "?"} 条草稿`}
+        </Button>
+        {!countOK ? <span className="text-xs text-amber-300">数量需在 1–12 之间</span> : null}
+      </div>
+    </div>
+  );
+}
+
 // ── 用例列表 ──
-function CaseRow({ c }: { c: EvalCase }) {
+function CaseRow({
+  c,
+  canValidate,
+  validating,
+  onValidate,
+}: {
+  c: EvalCase;
+  canValidate: boolean;
+  validating: boolean;
+  onValidate: () => void;
+}) {
   return (
     <div className="px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -473,6 +629,16 @@ function CaseRow({ c }: { c: EvalCase }) {
         {c.smoke && <Pill tone="accent">smoke</Pill>}
         {c.holdout && <Pill tone="warn">holdout</Pill>}
         <span className="ml-auto font-mono text-[10px] text-ink-3">{shortId(c.id)}</span>
+        {canValidate && c.status !== "validated" ? (
+          <Button
+            variant="outline"
+            className="h-7 px-2 text-[11px]"
+            disabled={validating}
+            onClick={onValidate}
+          >
+            {validating ? "校验中…" : c.status === "rejected" ? "重新校验" : "双向校验"}
+          </Button>
+        ) : null}
       </div>
       <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-ink-2">{c.prompt}</p>
       <ul className="mt-2.5 space-y-1.5">
@@ -483,9 +649,7 @@ function CaseRow({ c }: { c: EvalCase }) {
             </Pill>
             <span className="min-w-0 text-ink-2">{p.text}</span>
             {p.check_ref ? (
-              <Mono>
-                {p.check_kind}:{p.check_ref}
-              </Mono>
+              <Mono>{p.check_ref}</Mono>
             ) : (
               <Pill tone="muted" mono>
                 {p.check_kind}
@@ -514,8 +678,17 @@ function CaseRow({ c }: { c: EvalCase }) {
 }
 
 // ── 提案 ──
-function ProposeForm({ suite }: { suite: EvalSuite }) {
+function ProposeForm({
+  suite,
+  proposerReady,
+  onConfigure,
+}: {
+  suite: EvalSuite;
+  proposerReady: boolean;
+  onConfigure: () => void;
+}) {
   const [base, setBase] = useState(suite.blueprint_version_id);
+  const [focus, setFocus] = useState<IterationFocus>("balanced");
   const propose = useProposeEvalPatch();
 
   return (
@@ -523,17 +696,48 @@ function ProposeForm({ suite }: { suite: EvalSuite }) {
       <p className="text-sm leading-relaxed text-ink-2">
         提案者只能交「闭枚举 op + 预期效果 + 重测计划」；平台做 V1–V6 与 V7 校验后落成草稿版本，发布仍归人。
       </p>
+      {!proposerReady ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+          <span>提案者还没配置。先配好，才能让 agent 根据本轮侧重提改动。</span>
+          <Button variant="outline" className="h-7 px-2 text-[11px]" onClick={onConfigure}>
+            快速配置评测角色
+          </Button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[280px] flex-1">
           <Field label="基线版本 id" hint="默认取套件所钉版本；换基线会被 400 拒绝，因为评测集只对钉住的那个版本负责。">
             <input className={inputCls} value={base} onChange={(e) => setBase(e.target.value)} />
           </Field>
         </div>
-        <Button disabled={!base || propose.isPending} onClick={() => propose.mutate({ suiteId: suite.id, baseVersionId: base })}>
+        <div className="min-w-[240px]">
+          <Field label="本轮侧重" hint="只改变提案先改哪里；mandatory 与质量门不放宽。">
+            <select
+              className={inputCls}
+              value={focus}
+              onChange={(e) => setFocus(e.target.value as IterationFocus)}
+            >
+              {ITERATION_FOCUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label} · {option.hint}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <Button
+          disabled={!base || !proposerReady || propose.isPending}
+          onClick={() =>
+            propose.mutate({ suiteId: suite.id, baseVersionId: base, iterationFocus: focus })
+          }
+        >
           <Sparkles className="h-3.5 w-3.5" />
-          让 agent 提案
+          {propose.isPending ? "提案中…" : "让 agent 提案"}
         </Button>
       </div>
+      <p className="text-[10px] leading-relaxed text-ink-3">
+        侧重：{iterationFocusLabel(focus)}——{iterationFocusHint(focus)}
+      </p>
       <ErrorNote error={propose.error} />
       {propose.data && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
@@ -596,16 +800,33 @@ function SuiteDetail({
   squadName,
   workflowName,
   domainName,
+  authorReady,
+  authorName,
+  proposerReady,
+  onConfigure,
 }: {
   suiteId: string;
   squadName?: string;
   workflowName?: string;
   domainName?: string;
+  authorReady: boolean;
+  authorName?: string;
+  proposerReady: boolean;
+  onConfigure: () => void;
 }) {
   const { data, isLoading } = useEvalSuite(suiteId);
   const runs = useEvalRuns(suiteId);
   const freeze = useFreezeEvalSuite();
+  const validateCase = useValidateEvalCase();
   const [adding, setAdding] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [batch, setBatch] = useState<{
+    running: boolean;
+    done: number;
+    total: number;
+    failed: number;
+    error: string;
+  } | null>(null);
   const frozen = data?.suite.status !== "draft";
 
   if (isLoading || !data) {
@@ -624,6 +845,39 @@ function SuiteDetail({
   const { suite } = data;
   const cases = Array.isArray(data.cases) ? data.cases : [];
   const runList = Array.isArray(runs.data) ? runs.data : [];
+  const validatedCount = cases.filter((c) => c.status === "validated").length;
+  const rejectedCount = cases.filter((c) => c.status === "rejected").length;
+  const draftCount = cases.filter((c) => c.status === "draft").length;
+  const pendingValidation = cases.filter((c) => c.status !== "validated");
+
+  const validateAll = async () => {
+    if (!pendingValidation.length || batch?.running) return;
+    let failed = 0;
+    setBatch({ running: true, done: 0, total: pendingValidation.length, failed: 0, error: "" });
+    for (let i = 0; i < pendingValidation.length; i++) {
+      const c = pendingValidation[i];
+      try {
+        const result = await validateCase.mutateAsync({ caseId: c.id, suiteId: suite.id });
+        if (result.failures?.length) failed++;
+      } catch (error) {
+        setBatch({
+          running: false,
+          done: i,
+          total: pendingValidation.length,
+          failed,
+          error: (error as Error).message,
+        });
+        return;
+      }
+      setBatch({
+        running: i + 1 < pendingValidation.length,
+        done: i + 1,
+        total: pendingValidation.length,
+        failed,
+        error: "",
+      });
+    }
+  };
 
   return (
     <div className="grid gap-5">
@@ -698,26 +952,110 @@ function SuiteDetail({
         title="用例"
         count={cases.length}
         action={
-          !frozen ? (
-            <Button variant="outline" onClick={() => setAdding((v) => !v)} className="gap-1.5">
-              <Plus className="h-3.5 w-3.5" />
-              新增用例
-            </Button>
-          ) : (
+          frozen ? (
             <span className="text-xs text-ink-3">要改用例请新建下一个版本</span>
+          ) : (
+            <span className="text-xs text-ink-3">草稿可编辑</span>
           )
         }
-        desc={frozen ? undefined : "至少一条已校验、且带 mandatory functional 评分点的用例才能冻结"}
+        desc={
+          frozen
+            ? undefined
+            : "人给方向、agent 生草稿；双向校验通过且至少一条 mandatory functional 才能冻结"
+        }
+        descInBody={!frozen}
       >
+        {!frozen ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setGenerating((v) => !v);
+                setAdding(false);
+              }}
+              className="gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {generating ? "收起生成" : "Agent 生成"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAdding((v) => !v);
+                setGenerating(false);
+              }}
+              className="gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              手动新增
+            </Button>
+            <span className="text-[11px] text-ink-3">
+              生成的是草稿；校验是双向的，参考实现必须过、劣化变体必须挂。
+            </span>
+          </div>
+        ) : null}
+        {generating && !frozen && (
+          <GenerateCasesForm
+            suite={suite}
+            authorReady={authorReady}
+            authorName={authorName}
+            onConfigure={onConfigure}
+          />
+        )}
         {adding && !frozen && <NewCaseForm suite={suite} onDone={() => setAdding(false)} />}
+        {!frozen && cases.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-line bg-surface-2/35 px-4 py-2 text-[11px] text-ink-3">
+            <span>
+              已校验 <b className="text-emerald-300">{validatedCount}</b>
+            </span>
+            <span>
+              草稿 <b className="text-ink-2">{draftCount}</b>
+            </span>
+            <span>
+              未过 <b className="text-red-300">{rejectedCount}</b>
+            </span>
+            {batch?.running ? (
+              <span className="inline-flex items-center gap-1 text-accent">
+                校验中 {batch.done}/{batch.total}
+                {batch.failed ? ` · 未过 ${batch.failed}` : ""}
+              </span>
+            ) : null}
+            <Button
+              variant="outline"
+              className="ml-auto h-7 px-2 text-[11px]"
+              disabled={!pendingValidation.length || batch?.running}
+              onClick={() => void validateAll()}
+            >
+              {batch?.running ? "批量校验中…" : `校验全部草稿（${pendingValidation.length}）`}
+            </Button>
+          </div>
+        ) : null}
+        {batch?.error ? (
+          <p className="border-b border-line px-4 py-2 text-[11px] text-red-300">
+            批量校验中断：{batch.error}
+          </p>
+        ) : null}
+        <ErrorNote error={validateCase.error} />
         {cases.length === 0 ? (
           <Empty icon={<ListChecks className="h-5 w-5" />}>
-            还没有用例。冻结要求至少一条已校验、且带 mandatory functional 评分点的用例——校验是双向的：参考实现必须过，劣化变体必须挂。
+            还没有用例。可以让 agent 按你写的方向生成一批草稿，再逐条双向校验；也可以手动新增。
+            校验是双向的：参考实现必须过，劣化变体必须挂，冻结只收已校验用例。
           </Empty>
         ) : (
           <div className="divide-y divide-line">
             {cases.map((c) => (
-              <CaseRow key={c.id} c={c} />
+              <CaseRow
+                key={c.id}
+                c={c}
+                canValidate={!frozen}
+                validating={
+                  validateCase.isPending &&
+                  validateCase.variables?.caseId === c.id
+                }
+                onValidate={() => {
+                  void validateCase.mutateAsync({ caseId: c.id, suiteId: suite.id });
+                }}
+              />
             ))}
           </div>
         )}
@@ -725,7 +1063,11 @@ function SuiteDetail({
 
       {suite.status === "frozen" && (
         <SectionCard title="提案" desc="agent 只提案，发布仍归人">
-          <ProposeForm suite={suite} />
+          <ProposeForm
+            suite={suite}
+            proposerReady={proposerReady}
+            onConfigure={onConfigure}
+          />
         </SectionCard>
       )}
 
@@ -752,7 +1094,11 @@ function SuiteDetail({
 const EVAL_ROLES = [
   { key: "executor", label: "执行器", hint: "真跑用例；预算按题封顶" },
   { key: "judge", label: "判读者", hint: "只看任务、产物与评分点" },
-  { key: "proposer", label: "提案者", hint: "只看工作流与失败用例标题" },
+  {
+    key: "proposer",
+    label: "提案者 / 用例作者",
+    hint: "提案改动；也按开发者方向生成用例草稿",
+  },
 ] as const;
 
 function sharedAgentCount(status?: EvalTrainingStatus) {
@@ -876,25 +1222,25 @@ function EvalConfigDialog({ status, onClose }: { status?: EvalTrainingStatus; on
 function TrainingConfigCard({
   status,
   error,
+  onOpenConfig,
 }: {
   status?: EvalTrainingStatus;
   error: unknown;
+  onOpenConfig: () => void;
 }) {
-  const [configOpen, setConfigOpen] = useState(false);
   const known = !!status;
   const ready = EVAL_ROLES.filter((r) => status?.[r.key]?.configured).length;
   const unique = sharedAgentCount(status);
 
   return (
-    <>
-      <SectionCard
+    <SectionCard
         title="评测角色"
         action={
           <div className="flex items-center gap-2">
             <Pill tone={!known ? "muted" : ready === 3 ? "ok" : "warn"} mono>
               {known ? `${ready}/3 就绪` : "—"}
             </Pill>
-            <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setConfigOpen(true)}>
+            <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={onOpenConfig}>
               <Settings2 className="h-3.5 w-3.5" />
               快速配置
             </Button>
@@ -936,9 +1282,7 @@ function TrainingConfigCard({
               ? `三角色已就绪，但只用了 ${unique} 个不同 agent。建议换成三个不同 agent，避免自评偏置。`
               : `还差 ${3 - ready} 个角色。点“快速配置”一次选好执行器、判读者与提案者；未配齐时执行类端点会返回 409。`}
         </p>
-      </SectionCard>
-      {configOpen ? <EvalConfigDialog status={status} onClose={() => setConfigOpen(false)} /> : null}
-    </>
+    </SectionCard>
   );
 }
 
@@ -946,10 +1290,12 @@ export function EvalSuitesPanel({
   initialDomainId = "",
   initialSquadId = "",
   initialSuiteId = "",
+  initialCreateOpen = false,
 }: {
   initialDomainId?: string;
   initialSquadId?: string;
   initialSuiteId?: string;
+  initialCreateOpen?: boolean;
 }) {
   const domains = useDomains();
   const squads = useSquads();
@@ -959,7 +1305,8 @@ export function EvalSuitesPanel({
   const [squadId, setSquadId] = useState(initialSquadId);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState(initialSuiteId);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(initialCreateOpen);
+  const [configOpen, setConfigOpen] = useState(false);
   const pendingSelection = useRef(initialSuiteId);
   const suites = useEvalSuites(domainId || undefined, squadId || undefined);
 
@@ -1053,6 +1400,8 @@ export function EvalSuitesPanel({
   const workflowTotal = new Set(list.map((s) => s.blueprint_id).filter(Boolean)).size;
   const filtersActive = !!squadId || !!domainId || !!q.trim();
   const readyRoles = EVAL_ROLES.filter((r) => training.data?.[r.key]?.configured).length;
+  const proposerReady = !!training.data?.proposer.configured;
+  const authorName = training.data?.proposer.assignee_name || training.data?.proposer.assignee_id;
 
   const onCreated = (suite: EvalSuite) => {
     setCreateOpen(false);
@@ -1067,7 +1416,7 @@ export function EvalSuitesPanel({
     <PageBody className="space-y-5">
       <PageHeader
         title="评测集"
-        desc="评测集跟着小队和工作流走：进入页面直接看全部版本，不再先选项目。冻结后同题配对，评分点只有 pass / fail / unknown。"
+        desc="评测集跟着小队和工作流走：先用 agent 按开发者方向生成草稿，再逐条双向校验，冻结后同题配对。"
         action={
           <Button onClick={() => setCreateOpen(true)} className="gap-1.5">
             <Plus className="h-3.5 w-3.5" />
@@ -1075,6 +1424,7 @@ export function EvalSuitesPanel({
           </Button>
         }
       />
+      <LoopTabs />
 
       <StatStrip
         items={[
@@ -1102,7 +1452,11 @@ export function EvalSuitesPanel({
         ]}
       />
 
-      <TrainingConfigCard status={training.data} error={training.error} />
+      <TrainingConfigCard
+        status={training.data}
+        error={training.error}
+        onOpenConfig={() => setConfigOpen(true)}
+      />
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-1 p-2.5 shadow-xs">
         <select
@@ -1274,6 +1628,10 @@ export function EvalSuitesPanel({
               squadName={squadNames.get(selectedSuite.squad_id)}
               workflowName={workflowNames.get(selectedSuite.blueprint_id)}
               domainName={domainNames.get(selectedSuite.domain_id)}
+              authorReady={proposerReady}
+              authorName={authorName}
+              proposerReady={proposerReady}
+              onConfigure={() => setConfigOpen(true)}
             />
           ) : (
             <SectionCard title="版本详情">
@@ -1292,6 +1650,12 @@ export function EvalSuitesPanel({
           onCreated={onCreated}
         />
       ) : null}
+      {configOpen ? (
+        <EvalConfigDialog
+          status={training.data}
+          onClose={() => setConfigOpen(false)}
+        />
+      ) : null}
     </PageBody>
   );
 }
@@ -1303,6 +1667,7 @@ function EvalSuitesPageInner() {
       initialDomainId={params.get("domain_id") ?? ""}
       initialSquadId={params.get("squad_id") ?? ""}
       initialSuiteId={params.get("suite") ?? ""}
+      initialCreateOpen={params.get("new") === "1"}
     />
   );
 }

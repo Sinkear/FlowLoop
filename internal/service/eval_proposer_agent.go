@@ -37,7 +37,7 @@ type ProposerInvoker interface {
 // AskPrompt is everything the proposer may see: the pinned workflow's spec
 // graph, the failing case titles (not their rubrics — a proposer that optimises
 // to the rubric overfits), and the closed op list.
-func AskPrompt(suite *EvalSuite, specContent string, failingTitles []string, versionLabel string) string {
+func AskPrompt(suite *EvalSuite, specContent string, failingTitles []string, versionLabel, focus string) string {
 	var b strings.Builder
 	b.WriteString("You are proposing ONE change to a workflow, as a patch object. You do not apply it; the platform does.\n\n")
 	b.WriteString("Rules:\n")
@@ -47,6 +47,11 @@ func AskPrompt(suite *EvalSuite, specContent string, failingTitles []string, ver
 	b.WriteString("- retest_plan must name which cases to re-run and what would falsify the hypothesis.\n")
 	b.WriteString("- Do not invent node ids; reuse existing ids for updates/removals. Do not remove gate nodes.\n")
 	b.WriteString("- Keep the change minimal: this is one reviewed patch, not a rewrite.\n")
+	if focus != "" {
+		b.WriteString("\n## This round's iteration focus\n\n")
+		b.WriteString(IterationFocusLabel(focus) + "。" + IterationFocusGuidance(focus) + "\n")
+		b.WriteString("The focus decides what to try first. It never relaxes a mandatory point, the judge, or the quality gate; passing the same cases by doing less work is not an improvement.\n")
+	}
 	b.WriteString("\n## Workflow version\n\n")
 	b.WriteString(versionLabel)
 	b.WriteString("\n\n## Current spec graph (JSON)\n\n")
@@ -110,13 +115,20 @@ func ParsePatchJSON(text string) (*RSIPatch, error) {
 
 // ProposeAndStage is the one call the HTTP layer needs: ask, validate, stage as
 // a draft version. A rejected patch never becomes a version.
-func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionID string, proposer *AgentProposer) (*StagedPatch, error) {
+func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionID, focus string, proposer *AgentProposer) (*StagedPatch, error) {
 	su, err := s.GetSuite(ctx, suiteID)
 	if err != nil {
 		return nil, err
 	}
 	if su.Status != SuiteFrozen {
 		return nil, NewValidationError("a case set must be frozen before a proposal can target it")
+	}
+	focus, err = NormalizeIterationFocus(focus)
+	if err != nil {
+		return nil, err
+	}
+	if focus == "" {
+		focus = IterationFocusBalanced
 	}
 	// The asking goal is created inside the project, same as the judging one.
 	ctx = WithEvalDomain(ctx, su.DomainID)
@@ -134,7 +146,7 @@ func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionI
 	if err != nil {
 		return nil, err
 	}
-	prompt := AskPrompt(su, base.Content, failing, fmt.Sprintf("%s v%d", su.BlueprintID, base.Version))
+	prompt := AskPrompt(su, base.Content, failing, fmt.Sprintf("%s v%d", su.BlueprintID, base.Version), focus)
 	patch, err := proposer.Propose(ctx, prompt)
 	if err != nil {
 		return nil, err

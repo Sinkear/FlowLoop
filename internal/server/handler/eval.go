@@ -154,6 +154,30 @@ func (h *Handlers) addEvalCase(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, c, err)
 }
 
+// generateEvalCases lets the configured case author (the proposer agent)
+// draft a batch of probes from a human direction. The batch is validated and
+// inserted atomically as drafts; validation/freezing remain human-triggered.
+func (h *Handlers) generateEvalCases(w http.ResponseWriter, r *http.Request) {
+	es, err := h.requireEval()
+	if err != nil {
+		writeJSON(w, nil, err)
+		return
+	}
+	rt := h.currentEvalRuntime(r.Context())
+	if rt == nil || rt.Author == nil {
+		writeErr(w, http.StatusConflict, fmt.Errorf(
+			"agent case generation needs a case author: it reuses the proposer agent. Open 评测角色 → 快速配置 and set the proposer first."))
+		return
+	}
+	var body service.CaseAuthorInput
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid generate-cases payload: %w", err))
+		return
+	}
+	result, err := es.AuthorCases(r.Context(), r.PathValue("id"), body, rt.Author)
+	writeJSON(w, result, err)
+}
+
 func (h *Handlers) validateEvalCase(w http.ResponseWriter, r *http.Request) {
 	es, ex, judge, err := h.requireEvalRuntime()
 	if err != nil {
@@ -278,7 +302,8 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		BaseVersionID string `json:"base_version_id"`
+		BaseVersionID  string `json:"base_version_id"`
+		IterationFocus string `json:"iteration_focus"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid propose payload: %w", err))
@@ -288,7 +313,7 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("base_version_id is required"))
 		return
 	}
-	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, rt.Proposer)
+	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, body.IterationFocus, rt.Proposer)
 	writeJSON(w, staged, err)
 }
 

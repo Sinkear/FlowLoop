@@ -102,11 +102,15 @@ func (s *GoalService) StartNextRoundFromProposal(ctx context.Context, proposalID
 		CreatedByID:        createdByID,
 		ConnectionID:       origin.ConnectionID,
 		ExecutionMode:      "train",
+		IterationFocus:     origin.IterationFocus,
 		ContentCapture:     origin.ContentCapture,
 		BudgetUSD:          origin.BudgetUSD,
 		SampleRate:         origin.SampleRate,
 		BlueprintVersionID: v.ID,
-		SourceRef:          sourceRef,
+		// A squad-owned workflow cannot start another Loop round without a
+		// frozen eval suite. Agent-owned legacy loops keep their old path.
+		RequireEvalSuite: origin.AssigneeType == "squad",
+		SourceRef:        sourceRef,
 	}
 	if g.CreatedByType == "" {
 		g.CreatedByType = "human"
@@ -139,13 +143,14 @@ type nextRoundOrigin struct {
 	ContentCapture string
 	BudgetUSD      float64
 	SampleRate     float64
+	IterationFocus string
 }
 
 func (s *GoalService) nextRoundOrigin(ctx context.Context, findingID string) (nextRoundOrigin, error) {
 	var o nextRoundOrigin
 	err := s.st.DB().QueryRowContext(ctx,
 		`SELECT g.id, g.title, COALESCE(g.domain_id,''), g.assignee_type, g.assignee_id,
-		        COALESCE(g.category,'hitl'), COALESCE(g.connection_id,''),
+		        COALESCE(g.category,'hitl'), COALESCE(g.connection_id,''), COALESCE(g.iteration_focus,''),
 		        COALESCE(g.content_capture,'redacted'), COALESCE(g.budget_usd,2), COALESCE(g.sample_rate,1)
 		   FROM rsi_finding f
 		   JOIN rsi_report rp ON rp.id=f.report_id
@@ -153,7 +158,7 @@ func (s *GoalService) nextRoundOrigin(ctx context.Context, findingID string) (ne
 		   JOIN goal g ON g.id=ts.goal_id
 		  WHERE f.id=?`, findingID).
 		Scan(&o.GoalID, &o.Title, &o.DomainID, &o.AssigneeType, &o.AssigneeID,
-			&o.Category, &o.ConnectionID, &o.ContentCapture, &o.BudgetUSD, &o.SampleRate)
+			&o.Category, &o.ConnectionID, &o.IterationFocus, &o.ContentCapture, &o.BudgetUSD, &o.SampleRate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, NewValidationError("proposal has no linked training finding/goal — cannot infer the next round's domain and assignee")
 	}

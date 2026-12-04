@@ -438,20 +438,46 @@ func (s *EvalService) AddCase(ctx context.Context, suiteID string, c EvalCase) (
 	if _, err := s.requireDraftSuite(ctx, suiteID); err != nil {
 		return nil, err
 	}
+	if err := validateNewCase(c); err != nil {
+		return nil, err
+	}
+	tx, err := s.st.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("add eval case: %w", err)
+	}
+	defer tx.Rollback()
+	added, err := addCaseTx(ctx, tx, suiteID, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &added, nil
+}
+
+// validateNewCase is the write contract shared by manual and agent-authored
+// cases: a probe with no rubric, an unparseable rule ref, or an empty evidence
+// hint never reaches the database.
+func validateNewCase(c EvalCase) error {
 	if strings.TrimSpace(c.Title) == "" {
-		return nil, NewFieldRequiredError("title")
+		return NewFieldRequiredError("title")
 	}
 	if strings.TrimSpace(c.Prompt) == "" {
-		return nil, NewFieldRequiredError("prompt")
+		return NewFieldRequiredError("prompt")
 	}
 	if len(c.Points) == 0 {
-		return nil, NewValidationError("an eval case needs at least one point — a probe with no rubric cannot fail")
+		return NewValidationError("an eval case needs at least one point — a probe with no rubric cannot fail")
 	}
 	for _, p := range c.Points {
 		if err := validatePoint(p); err != nil {
-			return nil, err
+			return err
 		}
 	}
+	return nil
+}
+
+func addCaseTx(ctx context.Context, tx *sql.Tx, suiteID string, c EvalCase) (EvalCase, error) {
 	c.ID = newID()
 	c.SuiteID = suiteID
 	c.Status = CaseDraft
@@ -459,17 +485,12 @@ func (s *EvalService) AddCase(ctx context.Context, suiteID string, c EvalCase) (
 	c.CreatedAt = nowRFC3339()
 	att, _ := json.Marshal(nonNil(c.Attachments))
 	tags, _ := json.Marshal(nonNil(c.DomainTags))
-	tx, err := s.st.DB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("add eval case: %w", err)
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO eval_case (id,suite_id,title,prompt,attachments_json,domain_tags_json,smoke,holdout,status,validation_json,created_at)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 		c.ID, c.SuiteID, c.Title, c.Prompt, string(att), string(tags), c.Smoke, c.Holdout,
 		c.Status, c.ValidationJSON, c.CreatedAt); err != nil {
-		return nil, fmt.Errorf("add eval case: %w", err)
+		return EvalCase{}, fmt.Errorf("add eval case: %w", err)
 	}
 	for i := range c.Points {
 		p := &c.Points[i]
@@ -479,13 +500,10 @@ func (s *EvalService) AddCase(ctx context.Context, suiteID string, c EvalCase) (
 			`INSERT INTO eval_point (id,case_id,kind,text,mandatory,check_kind,check_ref,evidence_hint)
 			 VALUES (?,?,?,?,?,?,?,?)`,
 			p.ID, p.CaseID, p.Kind, p.Text, p.Mandatory, p.CheckKind, p.CheckRef, p.EvidenceHint); err != nil {
-			return nil, fmt.Errorf("add eval point: %w", err)
+			return EvalCase{}, fmt.Errorf("add eval point: %w", err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return &c, nil
+	return c, nil
 }
 
 func validatePoint(p EvalPoint) error {

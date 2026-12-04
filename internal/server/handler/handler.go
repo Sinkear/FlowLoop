@@ -159,6 +159,7 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /eval/suites", h.createEvalSuite)
 	mux.HandleFunc("GET /eval/suites/{id}", h.getEvalSuite)
 	mux.HandleFunc("POST /eval/suites/{id}/cases", h.addEvalCase)
+	mux.HandleFunc("POST /eval/suites/{id}/generate-cases", h.generateEvalCases)
 	mux.HandleFunc("POST /eval/suites/{id}/freeze", h.freezeEvalSuite)
 	mux.HandleFunc("GET /eval/suites/{id}/runs", h.listEvalRuns)
 	mux.HandleFunc("POST /eval/suites/{id}/rounds", h.runEvalRound)

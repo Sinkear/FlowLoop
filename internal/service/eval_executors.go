@@ -216,6 +216,10 @@ type EvalRuntime struct {
 	Judge    CaseJudge
 	// Proposer is the asking side (jour fixe: separate identity from the judge).
 	Proposer *AgentProposer
+	// Author writes case drafts from a developer direction. It reuses the
+	// proposer identity: both are structured asking-side turns, and keeping a
+	// fourth config would multiply setup cost without adding independence.
+	Author *AgentCaseAuthor
 }
 
 // LiveExecutor adapts a WorkflowRunner to the CaseExecutor contract.

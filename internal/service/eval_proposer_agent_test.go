@@ -42,15 +42,18 @@ func TestParsePatchJSONIsStrict(t *testing.T) {
 
 func TestAskPromptShowsGraphAndTitlesNotRubric(t *testing.T) {
 	su := &EvalSuite{ID: "s1", BlueprintID: "bp1"}
-	prompt := AskPrompt(su, `{"nodes":[{"id":"n1"}]}`, []string{"case alpha"}, "bp1 v3")
+	prompt := AskPrompt(su, `{"nodes":[{"id":"n1"}]}`, []string{"case alpha"}, "bp1 v3", IterationFocusToken)
 	for _, want := range []string{"bp1 v3", `{"nodes":[{"id":"n1"}]}`, "case alpha", "expected_effect", "retest_plan"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q", want)
 		}
 	}
-	// Titles only: no rubric statement, no judge wording.
-	if strings.Contains(prompt, "mandatory") || strings.Contains(prompt, "verdict") {
+	// Titles only: no rubric statements or evidence hints.
+	if strings.Contains(prompt, "statement:") || strings.Contains(prompt, "evidence hint:") {
 		t.Fatalf("proposer must not see the rubric:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "省 Token") || !strings.Contains(prompt, "never relaxes") {
+		t.Fatalf("proposer must receive the round focus and its guardrail:\n%s", prompt)
 	}
 }
 
@@ -62,7 +65,7 @@ func TestProposeAndStageStagesWhatTheAgentReturned(t *testing.T) {
 		t.Fatalf("marshal patch: %v", err)
 	}
 	p := &stubProposer{reply: string(raw)}
-	staged, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, &AgentProposer{Invoker: p})
+	staged, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, "", &AgentProposer{Invoker: p})
 	if err != nil {
 		t.Fatalf("propose+stage: %v", err)
 	}
@@ -85,7 +88,7 @@ func TestProposalCannotTargetADraftSuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("suite: %v", err)
 	}
-	_, err = es.ProposeAndStage(context.Background(), su.ID, v.ID, &AgentProposer{Invoker: &stubProposer{reply: "{}"}})
+	_, err = es.ProposeAndStage(context.Background(), su.ID, v.ID, "", &AgentProposer{Invoker: &stubProposer{reply: "{}"}})
 	if err == nil {
 		t.Fatal("a draft suite must not accept proposals")
 	}

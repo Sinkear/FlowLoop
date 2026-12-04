@@ -132,6 +132,8 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE goal ADD COLUMN content_capture TEXT NOT NULL DEFAULT 'redacted'`,
 		`ALTER TABLE goal ADD COLUMN budget_usd REAL NOT NULL DEFAULT 2`,
 		`ALTER TABLE goal ADD COLUMN sample_rate REAL NOT NULL DEFAULT 1`,
+		// Loop round focus (2026-12-04): the outcome this round optimises.
+		`ALTER TABLE goal ADD COLUMN iteration_focus TEXT NOT NULL DEFAULT ''`,
 		// Per-run usage capture (Loop 工作台 cost page): the ACP usage_update
 		// snapshot lands on the run row. Largest observed context wins (the
 		// fill grows within a session); cost is overwritten with the latest

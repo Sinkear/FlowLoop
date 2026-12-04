@@ -242,6 +242,10 @@ escalate = any(unknown) ∨ any(constraint unenforced)
       - 界面：`/training/eval` 增加「让 agent 提案」（冻结套件可用）与三方配置状态；提案结果直接显示预期效果/重测计划。
     - **界面改版（2026-12-03）**：`/training/eval` 从"上下堆叠的单列"改为「左版本列表 + 右版本详情」主从布局；状态统一为描边 Pill（草稿/已冻结/已校验/校验未过），版本列表带选中态与钉住版本摘要；用例改成卡片行（评分点、mandatory、规则引用各自成 chip），被拒用例的 `validation_json` 折进 `<details>`；运行记录改为右对齐成本/时间的表格；训练配置改为三栏（各自显示就绪/缺失原因），接口不可用时显示「—」而不是伪装成 0/3。
     - **评测集归属与配置（2026-12-04）**：进入 `/training/eval` 默认展示全部小队/版本，不再先选项目；新建套件按「小队 → 本队工作流 → 已发布版本 → 执行项目」组织，`squad_id` 随钉住工作流落库（`domain_id` 可从小队唯一项目自动带入）。「快速配置」允许三角色复用同一 agent，但提供「一键填入三个不同 agent」并在复用或未配齐时给出明确指引；配置即时重建 eval runtime，无需重启。
+    - **Loop 入口守卫 + 迭代侧重 + Agent 出题（2026-12-04）**：
+      - `POST /goals` 新增 transient `require_eval_suite`（不落库）：Loop 任务在解析完小队默认工作流之后，要求同一 `(squad_id, domain_id, blueprint)` 至少存在一套 `frozen` 评测集；没有则 400 并指向「Loop → 评测集」。草稿只能提示先冻结，不能开训练。前端工作流卡把 `squad_id/project/最新已发布版本` 带入新建表单，并在表单顶部先展示评测集前置检查。
+      - 每轮 `goal.iteration_focus` ∈ `balanced|token|tool|speed|pass_rate|quality`（train 默认 `balanced`，infer 拒绝该字段）；创建 comment 把侧重与边界写进 agent 可见指令，`/training/lifecycle` 回传用于轮次卡展示，下一轮继承上一轮侧重。分析阶段按侧重把最能推动该目标的 finding 排在前面（分数不改写），确定性提案转换也随该顺序先生成；侧重只改提案提示与优先级，不放宽 mandatory / judge / 质量门。
+      - `POST /eval/suites/{id}/generate-cases`：人只给 `direction`（+可选 `count` 1–12、`iteration_focus`），用例作者复用 proposer agent，读钉住工作流的 spec、方向与现有标题，输出严格 JSON（闭集 rule 引用 + 每 case 至少一个 mandatory functional）。整批校验失败则整批不落库；成功也只落 `draft`，仍需逐条双向校验与人工冻结。`/training/eval` 增加方向表单、逐条校验与「校验全部草稿」，未配 proposer 时直接给快速配置入口。
     - 待做（阶段 5 候选）：UI 里的跑轮/漂移视图（需先有可用 judge agent）、proposer 的多轮对话式收敛、A12–A14 反刷分三件。
 
 ### 3.7 配置项（`app_settings`，非法值回落默认并记日志）

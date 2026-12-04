@@ -303,9 +303,13 @@ func BuildEvalRuntime(goals *GoalService, st *store.Store, training TrainingConf
 		rt.Judge = NewAgentJudge(goals, st, judge)
 	}
 	if proposer.Configured() {
-		rt.Proposer = NewAgentProposer(goals, st, proposer)
+		p := NewAgentProposer(goals, st, proposer)
+		rt.Proposer = p
+		if p != nil && p.Invoker != nil {
+			rt.Author = &AgentCaseAuthor{Invoker: p.Invoker}
+		}
 	}
-	if rt.Executor == nil && rt.Judge == nil && rt.Proposer == nil {
+	if rt.Executor == nil && rt.Judge == nil && rt.Proposer == nil && rt.Author == nil {
 		return nil
 	}
 	return rt
