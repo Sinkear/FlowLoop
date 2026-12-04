@@ -555,7 +555,7 @@ function RoundRow({ loop, last }: { loop: TrainingLoop; last: boolean }) {
               className="rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-2"
               title={iterationFocusHint(loop.iteration_focus)}
             >
-              侧重 · {iterationFocusLabel(loop.iteration_focus)}
+              方向 · {iterationFocusLabel(loop.iteration_focus)}
             </span>
           </>
         ) : null}

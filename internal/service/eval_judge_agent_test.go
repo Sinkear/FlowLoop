@@ -28,7 +28,7 @@ func judgePoints() []EvalPoint {
 
 func TestJudgePromptCarriesOnlyTheJudgingMaterial(t *testing.T) {
 	in := CaseInput{CaseID: "c1", Prompt: "fix the parser and write a report"}
-	prompt := JudgePrompt(in, "artifact body", judgePoints(), "model-x")
+	prompt := JudgePrompt(in, "artifact body", judgePoints(), "model-x", "")
 
 	for _, want := range []string{"fix the parser and write a report", "artifact body", "id=p1", "the report names the failing test", "a score, a grade", "unknown"} {
 		if !strings.Contains(prompt, want) {
@@ -41,6 +41,19 @@ func TestJudgePromptCarriesOnlyTheJudgingMaterial(t *testing.T) {
 		if strings.Contains(strings.ToLower(prompt), deny) {
 			t.Fatalf("prompt leaked %q:\n%s", deny, prompt)
 		}
+	}
+}
+
+func TestJudgePromptCarriesDirectionWithoutRelaxingRubric(t *testing.T) {
+	prompt := JudgePrompt(
+		CaseInput{CaseID: "c1", Prompt: "run the workflow"},
+		"artifact body",
+		judgePoints(),
+		"model-x",
+		IterationFocusSpeed,
+	)
+	if !strings.Contains(prompt, "提速度") || !strings.Contains(prompt, "must not change any rubric point") {
+		t.Fatalf("judge must receive the round direction together with its guardrail:\n%s", prompt)
 	}
 }
 
@@ -130,7 +143,7 @@ func TestProposalCarriesTheSuitesProject(t *testing.T) {
 	patched := briefPatch(t, base.Content, "precise step two")
 	raw, _ := json.Marshal(patched)
 	spy := &domainSpyProposer{reply: string(raw)}
-	if _, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, "", &AgentProposer{Invoker: spy}); err != nil {
+	if _, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, &AgentProposer{Invoker: spy}); err != nil {
 		t.Fatalf("propose: %v", err)
 	}
 	if spy.domain != su.DomainID {

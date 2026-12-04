@@ -257,7 +257,7 @@ export interface Goal {
   attention: string; // v2 OwnerAttention：'' | integration | wrapup | recovery | user_action
   review_phase: string; // 审查窗口派生阶段：'' | awaiting_review | reviewing | awaiting_approval（决策 6-19 延伸）
   execution_mode?: ExecutionMode; // 缺省/旧数据视为 infer（后端 DDL 默认 infer）
-  iteration_focus?: string; // Loop 轮次侧重：balanced|token|tool|speed|pass_rate|quality
+  iteration_focus?: string; // 当前 Loop 轮次方向：balanced|token|tool|speed|pass_rate|quality
   content_capture?: string; // none|redacted|full（train 模式）
   budget_usd?: number; // 分析预算（train 模式默认 2）
   sample_rate?: number; // 采样率 0..1（train 模式默认 1）

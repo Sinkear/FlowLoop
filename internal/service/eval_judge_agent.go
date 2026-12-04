@@ -73,7 +73,7 @@ type AgentJudge struct {
 // the proposer's expected_effect/retest_plan, previous verdicts, prior scores,
 // and the workflow diff. Present: the task the artifact was produced for, the
 // artifact, and the rubric (id + kind + text + evidence hint).
-func JudgePrompt(in CaseInput, artifact string, points []EvalPoint, model string) string {
+func JudgePrompt(in CaseInput, artifact string, points []EvalPoint, model, focus string) string {
 	var b strings.Builder
 	b.WriteString("You are grading one artifact against a fixed rubric. You are not the author and you did not propose any change.\n\n")
 	b.WriteString("Rules:\n")
@@ -83,6 +83,11 @@ func JudgePrompt(in CaseInput, artifact string, points []EvalPoint, model string
 	b.WriteString("- Every verdict needs at least one locatable evidence pointer (file:line, run id, log line, artifact path).\n")
 	b.WriteString("- Output JSON only, exactly this shape:\n")
 	b.WriteString(`{"points":[{"point_id":"...","verdict":"pass|fail|unknown","evidence":["file:12"],"note":""}]}`)
+	if instruction := IterationFocusInstruction(focus); instruction != "" {
+		b.WriteString("\n\n## Current iteration direction\n\n")
+		b.WriteString(instruction)
+		b.WriteString("\nUse it to decide where to look for evidence first. It must not change any rubric point, its threshold, or the pass/fail rule. A claim with no evidence stays unknown even when it aligns with this direction.\n")
+	}
 	b.WriteString("\n\n## Task the artifact was produced for\n\n")
 	b.WriteString(in.Prompt)
 	b.WriteString("\n\n## Artifact\n\n")
@@ -112,7 +117,7 @@ func (j *AgentJudge) JudgeCase(ctx context.Context, in CaseInput, artifact strin
 	if strings.TrimSpace(artifact) == "" {
 		return nil, fmt.Errorf("judge received an empty artifact for case %s: nothing to grade", in.CaseID)
 	}
-	prompt := JudgePrompt(in, artifact, points, j.Model)
+	prompt := JudgePrompt(in, artifact, points, j.Model, IterationFocusFrom(ctx))
 	text, err := j.Invoker.InvokeJudge(ctx, prompt)
 	if err != nil {
 		return nil, fmt.Errorf("judge turn failed: %w", err)

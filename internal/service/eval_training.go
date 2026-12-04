@@ -110,6 +110,11 @@ func (s *EvalService) RunRound(ctx context.Context, in RoundInput) (*EvalRound, 
 		return nil, none, NewValidationError(fmt.Sprintf(
 			"eval suite %s is %s: training measures a frozen version, not a draft", su.ID, su.Status))
 	}
+	// Executor, judge and the later proposer all read the same round direction.
+	// Resolve it once here from the latest Loop task for this suite's workflow;
+	// the evaluation page never asks the user to restate it on a suite.
+	ctx = WithEvalDomain(ctx, su.DomainID)
+	ctx = WithIterationFocus(ctx, s.currentIterationFocus(ctx, su))
 	// D8: the gate is answered before any execution, and it names every blocker.
 	blocked, err := s.TrainingGate(ctx, su.DomainID)
 	if err != nil {

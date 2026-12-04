@@ -20,12 +20,11 @@ const (
 )
 
 // CaseAuthorInput is the human half of generation: a direction, not a case
-// list. IterationFocus, when present, biases probes towards the metric this
-// Loop round cares about (token/tool/speed/pass rate/quality).
+// list. It is deliberately independent of goal.iteration_focus: the focus is a
+// property of a training round, while a suite outlives rounds.
 type CaseAuthorInput struct {
-	Direction      string `json:"direction"`
-	Count          int    `json:"count"`
-	IterationFocus string `json:"iteration_focus"`
+	Direction string `json:"direction"`
+	Count     int    `json:"count"`
 }
 
 // CaseAuthorResult keeps the agent's short rationale next to the persisted
@@ -76,7 +75,7 @@ type authoredBatch struct {
 // CaseAuthorPrompt gives the author exactly what it needs: the pinned spec,
 // the developer's direction, existing titles (to avoid duplicates), and the
 // closed rule vocabulary. It does not include prior rubrics or scores.
-func CaseAuthorPrompt(suite *EvalSuite, versionLabel, specContent, direction string, count int, focus string, existingTitles []string) string {
+func CaseAuthorPrompt(suite *EvalSuite, versionLabel, specContent, direction string, count int, existingTitles []string) string {
 	var b strings.Builder
 	b.WriteString("You are authoring evaluation cases for ONE workflow. The developer gives the direction; you turn it into concrete, executable probes and per-point rubrics.\n\n")
 	b.WriteString("Non-negotiable rules:\n")
@@ -94,10 +93,6 @@ func CaseAuthorPrompt(suite *EvalSuite, versionLabel, specContent, direction str
 	b.WriteString(`{"summary":"one paragraph on the coverage strategy","cases":[{"title":"...","prompt":"...","attachments":[],"domain_tags":[],"smoke":false,"holdout":false,"points":[{"kind":"functional","text":"...","mandatory":true,"check_kind":"rule","check_ref":"rule:nonempty","evidence_hint":"..."}]}]}`)
 	b.WriteString("\n\n## Developer direction\n\n")
 	b.WriteString(direction)
-	if focus != "" {
-		b.WriteString("\n\n## This Loop round's iteration focus\n\n")
-		b.WriteString(IterationFocusLabel(focus) + "。" + IterationFocusGuidance(focus))
-	}
 	if len(existingTitles) > 0 {
 		b.WriteString("\n\n## Existing case titles (do not duplicate)\n\n")
 		for _, t := range existingTitles {
@@ -142,6 +137,10 @@ func (s *EvalService) AuthorCases(ctx context.Context, suiteID string, in CaseAu
 	if err != nil {
 		return nil, err
 	}
+	// Authoring creates a probe inside the suite's project, just like a judging
+	// or proposing turn. Without this stamp the goal-backed invoker cannot
+	// choose a domain and fails before the agent ever sees the prompt.
+	ctx = WithEvalDomain(ctx, su.DomainID)
 	direction := strings.TrimSpace(in.Direction)
 	if direction == "" {
 		return nil, NewFieldRequiredError("direction")
@@ -153,13 +152,6 @@ func (s *EvalService) AuthorCases(ctx context.Context, suiteID string, in CaseAu
 	if count < 1 || count > maxAuthoredCaseCount {
 		return nil, NewValidationError(fmt.Sprintf("count must be between 1 and %d", maxAuthoredCaseCount))
 	}
-	focus, err := NormalizeIterationFocus(in.IterationFocus)
-	if err != nil {
-		return nil, err
-	}
-	if focus == "" {
-		focus = IterationFocusBalanced
-	}
 	version, err := s.blueprints.GetVersion(ctx, su.BlueprintVersionID)
 	if err != nil {
 		return nil, err
@@ -169,7 +161,7 @@ func (s *EvalService) AuthorCases(ctx context.Context, suiteID string, in CaseAu
 		return nil, err
 	}
 	prompt := CaseAuthorPrompt(su, fmt.Sprintf("%s v%d", su.BlueprintID, version.Version),
-		version.Content, direction, count, focus, existing)
+		version.Content, direction, count, existing)
 	reply, err := author.Generate(ctx, prompt)
 	if err != nil {
 		return nil, fmt.Errorf("case author turn failed: %w", err)
@@ -204,7 +196,7 @@ func (s *EvalService) AuthorCases(ctx context.Context, suiteID string, in CaseAu
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("save authored cases: %w", err)
 	}
-	logging.Infof("eval: author %d draft case(s) for suite %s (focus %s)", len(saved), su.ID, focus)
+	logging.Infof("eval: author %d draft case(s) for suite %s", len(saved), su.ID)
 	return &CaseAuthorResult{Summary: batch.Summary, Cases: saved}, nil
 }
 

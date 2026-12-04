@@ -58,12 +58,6 @@ import {
   useValidateEvalCase,
 } from "@/lib/queries";
 import { LoopTabs } from "@/components/loop-tabs";
-import {
-  ITERATION_FOCUS_OPTIONS,
-  type IterationFocus,
-  iterationFocusHint,
-  iterationFocusLabel,
-} from "@/lib/iteration-focus";
 import { cn, relTime } from "@/lib/utils";
 import type {
   Blueprint,
@@ -152,9 +146,23 @@ function ErrorNote({ error }: { error: unknown }) {
   );
 }
 
-function Mono({ children }: { children: React.ReactNode }) {
+function Mono({
+  children,
+  className,
+  title,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  title?: string;
+}) {
   return (
-    <code className="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">
+    <code
+      title={title}
+      className={cn(
+        "rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2",
+        className,
+      )}
+    >
       {children}
     </code>
   );
@@ -487,7 +495,6 @@ function GenerateCasesForm({
   const generate = useGenerateEvalCases();
   const [direction, setDirection] = useState("");
   const [count, setCount] = useState("8");
-  const [focus, setFocus] = useState<IterationFocus>("balanced");
   const n = Number(count);
   const countOK = Number.isInteger(n) && n >= 1 && n <= 12;
   const presets = [
@@ -556,23 +563,10 @@ function GenerateCasesForm({
             onChange={(e) => setCount(e.target.value)}
           />
         </Field>
-        <Field label="本轮侧重" hint="只影响出题与评分点侧重，不放宽 mandatory。">
-          <select
-            className={inputCls}
-            value={focus}
-            onChange={(e) => setFocus(e.target.value as IterationFocus)}
-          >
-            {ITERATION_FOCUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label} · {option.hint}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="rounded-lg border border-line bg-surface-2/45 px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+          出题只服从上面的开发者方向，不继承 Loop 轮次方向。轮次方向属于执行、判读与提案，不会变成对评测集的额外要求。
+        </div>
       </div>
-      <p className="text-[10px] leading-relaxed text-ink-3">
-        当前侧重：{iterationFocusLabel(focus)}——{iterationFocusHint(focus)}
-      </p>
       <ErrorNote error={generate.error} />
       {generate.data ? (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
@@ -595,7 +589,6 @@ function GenerateCasesForm({
               body: {
                 direction: direction.trim(),
                 count: n,
-                iteration_focus: focus,
               },
             })
           }
@@ -688,13 +681,15 @@ function ProposeForm({
   onConfigure: () => void;
 }) {
   const [base, setBase] = useState(suite.blueprint_version_id);
-  const [focus, setFocus] = useState<IterationFocus>("balanced");
   const propose = useProposeEvalPatch();
 
   return (
     <div className="grid gap-3 p-4">
       <p className="text-sm leading-relaxed text-ink-2">
         提案者只能交「闭枚举 op + 预期效果 + 重测计划」；平台做 V1–V6 与 V7 校验后落成草稿版本，发布仍归人。
+      </p>
+      <p className="rounded-lg border border-line bg-surface-2/45 px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+        提案者会自动读取最近一轮 Loop 任务的方向，不需要也不应该在评测集上重新选择。评测集只负责固定题目与判据。
       </p>
       {!proposerReady ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
@@ -710,34 +705,14 @@ function ProposeForm({
             <input className={inputCls} value={base} onChange={(e) => setBase(e.target.value)} />
           </Field>
         </div>
-        <div className="min-w-[240px]">
-          <Field label="本轮侧重" hint="只改变提案先改哪里；mandatory 与质量门不放宽。">
-            <select
-              className={inputCls}
-              value={focus}
-              onChange={(e) => setFocus(e.target.value as IterationFocus)}
-            >
-              {ITERATION_FOCUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label} · {option.hint}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
         <Button
           disabled={!base || !proposerReady || propose.isPending}
-          onClick={() =>
-            propose.mutate({ suiteId: suite.id, baseVersionId: base, iterationFocus: focus })
-          }
+          onClick={() => propose.mutate({ suiteId: suite.id, baseVersionId: base })}
         >
           <Sparkles className="h-3.5 w-3.5" />
           {propose.isPending ? "提案中…" : "让 agent 提案"}
         </Button>
       </div>
-      <p className="text-[10px] leading-relaxed text-ink-3">
-        侧重：{iterationFocusLabel(focus)}——{iterationFocusHint(focus)}
-      </p>
       <ErrorNote error={propose.error} />
       {propose.data && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
@@ -849,6 +824,19 @@ function SuiteDetail({
   const rejectedCount = cases.filter((c) => c.status === "rejected").length;
   const draftCount = cases.filter((c) => c.status === "draft").length;
   const pendingValidation = cases.filter((c) => c.status !== "validated");
+  const hasMandatoryFunctional = cases.some(
+    (c) =>
+      c.status === "validated" &&
+      c.points?.some((p) => p.mandatory && p.kind === "functional"),
+  );
+  const freezeBlocker =
+    suite.status !== "draft"
+      ? ""
+      : validatedCount === 0
+        ? "至少要有 1 条已通过双向校验的用例"
+        : !hasMandatoryFunctional
+          ? "至少要有 1 条已校验用例带 mandatory functional 评分点"
+          : "";
 
   const validateAll = async () => {
     if (!pendingValidation.length || batch?.running) return;
@@ -885,9 +873,14 @@ function SuiteDetail({
         title={`${workflowName || suite.blueprint_id || "工作流"} · v${suite.version}`}
         action={
           suite.status === "draft" ? (
-            <Button disabled={freeze.isPending} onClick={() => freeze.mutate(suite.id)} className="gap-1.5">
+            <Button
+              disabled={freeze.isPending || !!freezeBlocker}
+              title={freezeBlocker || "锁定当前用例和评分点，作为后续 Loop 轮次的固定评测基线"}
+              onClick={() => freeze.mutate(suite.id)}
+              className="gap-1.5"
+            >
               <Snowflake className="h-3.5 w-3.5" />
-              冻结此版本
+              {freezeBlocker ? "尚不能冻结" : "冻结此版本"}
             </Button>
           ) : (
             <Pill tone="info">
@@ -920,9 +913,21 @@ function SuiteDetail({
               <span className="w-20 shrink-0 text-xs text-ink-3">执行项目</span>
               <span className="truncate text-ink-2">{domainName || shortId(suite.domain_id)}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-start gap-2">
               <span className="w-20 shrink-0 text-xs text-ink-3">钉住版本</span>
-              <Mono>{suite.blueprint_version_id}</Mono>
+              <div className="min-w-0 flex-1">
+                <Mono
+                  className="block max-w-full truncate"
+                  title={suite.blueprint_version_id || "未钉住版本"}
+                >
+                  {suite.blueprint_version_id
+                    ? `${suite.blueprint_version_id.slice(0, 12)}…`
+                    : "—"}
+                </Mono>
+                <span className="mt-0.5 block text-[10px] leading-relaxed text-ink-3">
+                  悬停查看完整版本 id
+                </span>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-20 shrink-0 text-xs text-ink-3">来源</span>
@@ -941,9 +946,22 @@ function SuiteDetail({
               <span className="text-ink-2">{relTime(suite.created_at)}</span>
             </div>
           </div>
-          <p className="border-t border-line pt-3 text-xs leading-relaxed text-ink-3">
-            冻结后跨版本分数不可比：每次改内容都开新的 v+1，历史运行记录留在旧版本上。
-          </p>
+          <div className="space-y-1.5 border-t border-line pt-3 text-xs leading-relaxed text-ink-3">
+            <p>
+              <b className="text-ink-2">冻结此版本的作用：</b>
+              把当前用例与评分点锁定成一套可复现的评测基线。后续 Loop
+              轮次只拿这一套同题比较候选版本，避免评测过程中题目或判据被悄悄改动。
+            </p>
+            <p>
+              冻结后不可编辑；要改用例请新建 v+1，历史运行记录仍留在旧版本上。
+              冻结后跨版本分数也不可直接比较。
+            </p>
+            {freezeBlocker ? (
+              <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-amber-200">
+                还不能冻结：{freezeBlocker}。
+              </p>
+            ) : null}
+          </div>
           <ErrorNote error={freeze.error} />
         </div>
       </SectionCard>

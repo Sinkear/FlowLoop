@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"sort"
 	"strings"
 )
@@ -33,6 +36,38 @@ var iterationFocusGuidance = map[string]string{
 	IterationFocusSpeed:    "优先缩短关键路径：能并行的工作并行、减少等待，同时不降低通过率。",
 	IterationFocusPassRate: "优先提高评测通过率：先满足 mandatory 功能点，再优化成本与速度。",
 	IterationFocusQuality:  "优先提升执行效果：覆盖边界条件与用户可见结果，不靠减少工作量换指标。",
+}
+
+type iterationFocusContextKey struct{}
+
+// WithIterationFocus carries the current Loop round's direction through the
+// executor, judge and proposer calls. It is deliberately per-call context, not
+// a suite field: the direction belongs to the round, and the next round may
+// choose another one.
+func WithIterationFocus(ctx context.Context, focus string) context.Context {
+	focus = strings.TrimSpace(focus)
+	if focus == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, iterationFocusContextKey{}, focus)
+}
+
+// IterationFocusFrom reads the current round direction.
+func IterationFocusFrom(ctx context.Context) string {
+	if v, ok := ctx.Value(iterationFocusContextKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// IterationFocusInstruction is the sentence every participating role sees. It
+// tells the agent where to look first, never that the acceptance bar moved.
+func IterationFocusInstruction(focus string) string {
+	focus = strings.TrimSpace(focus)
+	if focus == "" || focus == IterationFocusBalanced {
+		return ""
+	}
+	return "当前迭代轮次方向：" + IterationFocusLabel(focus) + "。" + IterationFocusGuidance(focus)
 }
 
 // iterationFocusFindings lists the RSI finding categories that most directly
@@ -139,5 +174,37 @@ func iterationFocusSummary(focus string) string {
 	if focus == "" || focus == IterationFocusBalanced {
 		return ""
 	}
-	return "本轮侧重：" + IterationFocusLabel(focus) + "。"
+	return "当前迭代方向：" + IterationFocusLabel(focus) + "。"
+}
+
+// currentIterationFocus resolves the direction for a suite's workflow from the
+// most recent Loop task. A suite is long-lived; the round direction is not.
+// Keeping the lookup here makes judge, executor and proposer agree on the same
+// source of truth without asking the evaluation page to set it again.
+func (s *EvalService) currentIterationFocus(ctx context.Context, su *EvalSuite) string {
+	if su == nil {
+		return IterationFocusBalanced
+	}
+	var focus string
+	err := s.st.DB().QueryRowContext(ctx,
+		`SELECT COALESCE(g.iteration_focus,'')
+		   FROM goal g
+		   LEFT JOIN blueprint_version bv ON bv.id = g.blueprint_version_id
+		  WHERE g.execution_mode='train'
+		    AND COALESCE(g.iteration_focus,'') != ''
+		    AND COALESCE(g.domain_id,'') = ?
+		    AND (? = '' OR (g.assignee_type='squad' AND g.assignee_id = ?))
+		    AND (g.blueprint_version_id = ? OR bv.blueprint_id = ?)
+		  ORDER BY g.created_at DESC
+		  LIMIT 1`,
+		su.DomainID, su.SquadID, su.SquadID, su.BlueprintVersionID, su.BlueprintID).
+		Scan(&focus)
+	if errors.Is(err, sql.ErrNoRows) || err != nil {
+		return IterationFocusBalanced
+	}
+	focus, err = NormalizeIterationFocus(focus)
+	if err != nil || focus == "" {
+		return IterationFocusBalanced
+	}
+	return focus
 }

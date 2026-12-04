@@ -106,6 +106,29 @@ func TestIterationFocusReordersFindingsWithoutChangingScores(t *testing.T) {
 	}
 }
 
+func TestCurrentIterationFocusUsesLatestLoopTaskForTheWorkflow(t *testing.T) {
+	es, _, st, su, v := patchCluster(t, AcceptanceHITL)
+	ctx := context.Background()
+	for _, row := range []struct {
+		id    string
+		focus string
+		at    string
+	}{
+		{id: "loop-old", focus: IterationFocusTool, at: "2026-12-04T01:00:00Z"},
+		{id: "loop-new", focus: IterationFocusSpeed, at: "2026-12-04T02:00:00Z"},
+	} {
+		if _, err := st.DB().ExecContext(ctx,
+			`INSERT INTO goal (id,title,description,domain_id,assignee_type,assignee_id,status,category,created_at,execution_mode,iteration_focus,blueprint_version_id)
+			 VALUES (?,?,?,?,'agent','worker','backlog','hitl',?,'train',?,?)`,
+			row.id, row.id, "loop direction", su.DomainID, row.at, row.focus, v.ID); err != nil {
+			t.Fatalf("seed loop goal: %v", err)
+		}
+	}
+	if got := es.currentIterationFocus(ctx, su); got != IterationFocusSpeed {
+		t.Fatalf("current iteration direction = %q, want %q", got, IterationFocusSpeed)
+	}
+}
+
 func TestLoopCreateRequiresFrozenSquadEvalSuite(t *testing.T) {
 	gs, _, _, st := newTestCluster(t)
 	ctx := context.Background()

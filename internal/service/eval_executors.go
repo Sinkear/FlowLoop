@@ -132,6 +132,7 @@ func (s *EvalService) RejudgeSuite(ctx context.Context, suiteID, versionID strin
 		return nil, 0, err
 	}
 	ctx = WithEvalDomain(ctx, su.DomainID)
+	ctx = WithIterationFocus(ctx, s.currentIterationFocus(ctx, su))
 	if su.Status != SuiteFrozen {
 		return nil, 0, NewValidationError("only a frozen case set has recorded evidence to re-judge")
 	}
@@ -189,10 +190,14 @@ type WorkflowRequest struct {
 	BlueprintVersionID string
 	Title              string
 	Prompt             string
-	Attachments        []string
-	Tags               []string
-	BudgetUSD          float64
-	Training           bool
+	// IterationFocus is the current Loop round's direction. The workflow agents
+	// see it as a prioritisation hint; it never replaces the case prompt or
+	// lowers a rubric threshold.
+	IterationFocus string
+	Attachments    []string
+	Tags           []string
+	BudgetUSD      float64
+	Training       bool
 }
 
 // WorkflowOutcome is the runner's artifact plus the cost it actually incurred.
@@ -262,6 +267,7 @@ func (e *LiveExecutor) RunCase(ctx context.Context, in CaseInput) (CaseOutput, e
 		BlueprintVersionID: in.BlueprintVersionID,
 		Title:              title,
 		Prompt:             in.Prompt,
+		IterationFocus:     IterationFocusFrom(ctx),
 		Attachments:        in.Attachments,
 		Tags:               in.DomainTags,
 		BudgetUSD:          e.BudgetUSD,
@@ -323,9 +329,14 @@ func (r *GoalWorkflowRunner) RunWorkflow(ctx context.Context, req WorkflowReques
 	if r.AssigneeID == "" {
 		return WorkflowOutcome{}, errors.New("goal runner has no training assignee")
 	}
+	description := req.Prompt
+	if instruction := IterationFocusInstruction(req.IterationFocus); instruction != "" {
+		description += "\n\n## 当前迭代轮次方向\n\n" + instruction +
+			"\n\n先按这个方向调整做法，但不要降低任务本身的验收标准；通过率与 mandatory 约束仍然优先。"
+	}
 	goal, err := r.Goals.Create(ctx, Goal{
 		Title:              req.Title,
-		Description:        req.Prompt,
+		Description:        description,
 		DomainID:           req.DomainID,
 		BlueprintVersionID: req.BlueprintVersionID,
 		AssigneeType:       r.AssigneeType,

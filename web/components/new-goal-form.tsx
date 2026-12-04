@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { Button, Dialog, Field, SectionCard, inputCls } from "@/components/ui";
 import {
   useAgents,
@@ -18,6 +19,7 @@ import {
   ITERATION_FOCUS_OPTIONS,
   type IterationFocus,
   iterationFocusHint,
+  iterationFocusLabel,
 } from "@/lib/iteration-focus";
 import { OUTPUT_MARKER, appendOutputTemplate } from "@/lib/task-template";
 
@@ -804,40 +806,44 @@ export function NewGoalForm({
       </div>
 
       {iterationEnabled && (
-        <div className="space-y-2.5 rounded-md border border-line bg-surface-2/40 p-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-xs font-medium text-ink-2">本轮迭代侧重</div>
-            <span className="text-[10px] leading-relaxed text-ink-3">
-              只改变提案先改哪里；不放宽 mandatory、判读或质量门
+        <div className="rounded-xl border border-line bg-surface-2/35 p-3.5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="iteration-focus"
+                className="block text-xs font-medium text-ink-2"
+              >
+                当前迭代轮次方向
+              </label>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-ink-3">
+                执行器、判读器、提案器都会继承这个方向。它只决定先往哪优化，不放宽
+                mandatory、判读标准或质量门。
+              </p>
+            </div>
+            <div className="relative w-full shrink-0 sm:w-60">
+              <select
+                id="iteration-focus"
+                value={iterationFocus}
+                onChange={(e) => setIterationFocus(e.target.value as IterationFocus)}
+                className={`${inputCls} h-10 cursor-pointer appearance-none pr-9 text-xs`}
+              >
+                {ITERATION_FOCUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-accent/20 bg-accent/[0.055] px-2.5 py-2">
+            <span className="shrink-0 rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+              {iterationFocusLabel(iterationFocus)}
+            </span>
+            <span className="min-w-0 text-[10px] leading-relaxed text-ink-3">
+              {iterationFocusHint(iterationFocus)}
             </span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {ITERATION_FOCUS_OPTIONS.map((option) => {
-              const active = iterationFocus === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setIterationFocus(option.value)}
-                  className={`rounded-md border px-2.5 py-2 text-left transition-colors ${
-                    active
-                      ? "border-accent/50 bg-accent/[0.08]"
-                      : "border-line bg-surface-1 hover:border-line-strong"
-                  }`}
-                >
-                  <span className={`block text-[12px] font-medium ${active ? "text-accent" : "text-ink-2"}`}>
-                    {option.label}
-                  </span>
-                  <span className="mt-0.5 block text-[10px] leading-relaxed text-ink-3">
-                    {option.hint}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[10px] leading-relaxed text-ink-3">
-            当前：{iterationFocusHint(iterationFocus)}。若本轮以「通过率 / 执行效果」为先，成本与速度只作为不劣化约束。
-          </p>
         </div>
       )}
 

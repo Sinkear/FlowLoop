@@ -65,7 +65,7 @@ func TestProposeAndStageStagesWhatTheAgentReturned(t *testing.T) {
 		t.Fatalf("marshal patch: %v", err)
 	}
 	p := &stubProposer{reply: string(raw)}
-	staged, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, "", &AgentProposer{Invoker: p})
+	staged, err := es.ProposeAndStage(context.Background(), su.ID, base.ID, &AgentProposer{Invoker: p})
 	if err != nil {
 		t.Fatalf("propose+stage: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestProposalCannotTargetADraftSuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("suite: %v", err)
 	}
-	_, err = es.ProposeAndStage(context.Background(), su.ID, v.ID, "", &AgentProposer{Invoker: &stubProposer{reply: "{}"}})
+	_, err = es.ProposeAndStage(context.Background(), su.ID, v.ID, &AgentProposer{Invoker: &stubProposer{reply: "{}"}})
 	if err == nil {
 		t.Fatal("a draft suite must not accept proposals")
 	}

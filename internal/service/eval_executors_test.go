@@ -94,7 +94,7 @@ func (f *fakeRunner) RunWorkflow(_ context.Context, req WorkflowRequest) (Workfl
 func TestLiveExecutorPassesTaskWithoutRubric(t *testing.T) {
 	fr := &fakeRunner{out: WorkflowOutcome{Artifact: "built ok", CostUSD: 0.25}}
 	ex := NewLiveExecutor(fr, "dom-1", 2.0)
-	out, err := ex.RunCase(context.Background(), CaseInput{
+	out, err := ex.RunCase(WithIterationFocus(context.Background(), IterationFocusTool), CaseInput{
 		CaseID: "c-1", BlueprintVersionID: "bpv-2", Prompt: "fix build",
 		Attachments: []string{"file:12"}, DomainTags: []string{"go"},
 	})
@@ -107,6 +107,9 @@ func TestLiveExecutorPassesTaskWithoutRubric(t *testing.T) {
 	r := fr.reqs[0]
 	if !r.Training || r.BudgetUSD != 2.0 || r.BlueprintVersionID != "bpv-2" || r.Prompt != "fix build" {
 		t.Fatalf("request must carry the task, budget and training marker: %+v", r)
+	}
+	if r.IterationFocus != IterationFocusTool {
+		t.Fatalf("request must carry the current round direction, got %q", r.IterationFocus)
 	}
 	if len(r.Attachments) != 1 {
 		t.Fatalf("attachments must reach the runner: %+v", r)

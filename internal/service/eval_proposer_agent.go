@@ -47,9 +47,9 @@ func AskPrompt(suite *EvalSuite, specContent string, failingTitles []string, ver
 	b.WriteString("- retest_plan must name which cases to re-run and what would falsify the hypothesis.\n")
 	b.WriteString("- Do not invent node ids; reuse existing ids for updates/removals. Do not remove gate nodes.\n")
 	b.WriteString("- Keep the change minimal: this is one reviewed patch, not a rewrite.\n")
-	if focus != "" {
-		b.WriteString("\n## This round's iteration focus\n\n")
-		b.WriteString(IterationFocusLabel(focus) + "。" + IterationFocusGuidance(focus) + "\n")
+	if instruction := IterationFocusInstruction(focus); instruction != "" {
+		b.WriteString("\n## Current iteration direction\n\n")
+		b.WriteString(instruction + "\n")
 		b.WriteString("The focus decides what to try first. It never relaxes a mandatory point, the judge, or the quality gate; passing the same cases by doing less work is not an improvement.\n")
 	}
 	b.WriteString("\n## Workflow version\n\n")
@@ -115,7 +115,7 @@ func ParsePatchJSON(text string) (*RSIPatch, error) {
 
 // ProposeAndStage is the one call the HTTP layer needs: ask, validate, stage as
 // a draft version. A rejected patch never becomes a version.
-func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionID, focus string, proposer *AgentProposer) (*StagedPatch, error) {
+func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionID string, proposer *AgentProposer) (*StagedPatch, error) {
 	su, err := s.GetSuite(ctx, suiteID)
 	if err != nil {
 		return nil, err
@@ -123,15 +123,13 @@ func (s *EvalService) ProposeAndStage(ctx context.Context, suiteID, baseVersionI
 	if su.Status != SuiteFrozen {
 		return nil, NewValidationError("a case set must be frozen before a proposal can target it")
 	}
-	focus, err = NormalizeIterationFocus(focus)
-	if err != nil {
-		return nil, err
-	}
-	if focus == "" {
-		focus = IterationFocusBalanced
-	}
-	// The asking goal is created inside the project, same as the judging one.
+	// The asking goal is created inside the project, same as the judging one,
+	// and inherits the current Loop round's direction. The evaluation page must
+	// not expose a second focus selector: that made a round property look like a
+	// property of the suite.
+	focus := s.currentIterationFocus(ctx, su)
 	ctx = WithEvalDomain(ctx, su.DomainID)
+	ctx = WithIterationFocus(ctx, focus)
 	base, err := s.blueprints.GetVersion(ctx, baseVersionID)
 	if err != nil {
 		return nil, err

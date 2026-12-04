@@ -1694,15 +1694,8 @@ export function useFreezeEvalSuite() {
 export function useProposeEvalPatch() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      suiteId,
-      baseVersionId,
-      iterationFocus,
-    }: {
-      suiteId: string;
-      baseVersionId: string;
-      iterationFocus?: string;
-    }) => proposeEvalPatch(suiteId, baseVersionId, iterationFocus),
+    mutationFn: ({ suiteId, baseVersionId }: { suiteId: string; baseVersionId: string }) =>
+      proposeEvalPatch(suiteId, baseVersionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["eval-runs"] }),
   });
 }

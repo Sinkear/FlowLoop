@@ -302,8 +302,7 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		BaseVersionID  string `json:"base_version_id"`
-		IterationFocus string `json:"iteration_focus"`
+		BaseVersionID string `json:"base_version_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid propose payload: %w", err))
@@ -313,7 +312,7 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("base_version_id is required"))
 		return
 	}
-	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, body.IterationFocus, rt.Proposer)
+	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, rt.Proposer)
 	writeJSON(w, staged, err)
 }
 

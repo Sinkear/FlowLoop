@@ -70,9 +70,10 @@ type Goal struct {
 	ContentCapture string  `json:"content_capture"` // none|redacted|full
 	BudgetUSD      float64 `json:"budget_usd"`
 	SampleRate     float64 `json:"sample_rate"`
-	// IterationFocus is the one outcome this Loop round is trying to move
-	// (balanced|token|tool|speed|pass_rate|quality). Empty on infer goals;
-	// train goals default to balanced.
+	// IterationFocus is the direction this Loop round asks the executor, judge
+	// and proposer to lean towards (balanced|token|tool|speed|pass_rate|quality).
+	// Empty on infer goals; train goals default to balanced. It belongs to the
+	// ROUND, not to the eval suite or the workflow.
 	IterationFocus string `json:"iteration_focus"`
 	// RequireEvalSuite is a transient request flag (never persisted): a Loop
 	// task must not start before its squad has a frozen eval suite for the
@@ -596,7 +597,9 @@ func (s *GoalService) Create(ctx context.Context, g Goal) (*Goal, error) {
 			content += "\n" + g.Description
 		}
 		if g.ExecutionMode == "train" && g.IterationFocus != "" {
-			content += "\n\n迭代侧重：" + IterationFocusLabel(g.IterationFocus) + "。" + IterationFocusGuidance(g.IterationFocus)
+			content += "\n\n当前迭代轮次方向：" + IterationFocusLabel(g.IterationFocus) + "。" +
+				IterationFocusGuidance(g.IterationFocus) +
+				"\n这是这一轮的方向：执行、判读与后续提案都先按它取舍；它不放宽 mandatory、判读标准或质量门。"
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO comment (id,goal_id,author_type,author_id,parent_id,content,created_at) VALUES (?,?,?,?,NULL,?,?)`,

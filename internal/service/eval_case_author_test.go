@@ -23,9 +23,8 @@ func TestAuthorCasesPersistsDraftsAtomically(t *testing.T) {
 	}
 	stub := &stubProposer{reply: authorBatchJSON(authoredCaseJSON("happy path", "rule:nonempty") + "," + authoredCaseJSON("boundary", "rule:contains=boundary"))}
 	res, err := es.AuthorCases(ctx, su.ID, CaseAuthorInput{
-		Direction:      "只测 CLI 的正常路径和边界输入，不要改动接口",
-		Count:          2,
-		IterationFocus: IterationFocusToken,
+		Direction: "只测 CLI 的正常路径和边界输入，不要改动接口",
+		Count:     2,
 	}, &AgentCaseAuthor{Invoker: stub})
 	if err != nil {
 		t.Fatalf("author cases: %v", err)
@@ -47,6 +46,22 @@ func TestAuthorCasesPersistsDraftsAtomically(t *testing.T) {
 	cases, err := es.ListCases(ctx, su.ID)
 	if err != nil || len(cases) != 2 {
 		t.Fatalf("persisted cases = %d (%v)", len(cases), err)
+	}
+}
+
+func TestAuthorCasesRunsInsideTheSuiteProject(t *testing.T) {
+	es, dom := evalCluster(t)
+	ctx := context.Background()
+	su, err := es.CreateSuite(ctx, EvalSuite{DomainID: dom, BlueprintVersionID: "bv-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &domainSpyProposer{reply: authorBatchJSON(authoredCaseJSON("domain bound", "rule:nonempty"))}
+	if _, err := es.AuthorCases(ctx, su.ID, CaseAuthorInput{Direction: "x", Count: 1}, &AgentCaseAuthor{Invoker: spy}); err != nil {
+		t.Fatalf("author cases: %v", err)
+	}
+	if spy.domain != su.DomainID {
+		t.Fatalf("case author must create its goal inside suite project %q, got %q", su.DomainID, spy.domain)
 	}
 }
 

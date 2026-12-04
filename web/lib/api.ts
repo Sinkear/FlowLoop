@@ -601,7 +601,7 @@ export const addEvalCase = (
 // 人给方向，agent 生成整批草稿；生成后仍需逐条双向校验与人工冻结。
 export const generateEvalCases = (
   suiteId: string,
-  body: { direction: string; count?: number; iteration_focus?: string },
+  body: { direction: string; count?: number },
 ) =>
   api<import("./types").EvalCaseAuthorResult>(`/eval/suites/${suiteId}/generate-cases`, {
     method: "POST",
@@ -630,10 +630,10 @@ export const saveEvalTrainingConfig = (body: import("./types").EvalTrainingConfi
   });
 
 // proposer 出的是一个闭枚举 patch 对象，平台校验后落成草稿版本；发布仍归人。
-export const proposeEvalPatch = (suiteId: string, baseVersionId: string, iterationFocus?: string) =>
+export const proposeEvalPatch = (suiteId: string, baseVersionId: string) =>
   api<import("./types").StagedPatch>(`/eval/suites/${suiteId}/propose`, {
     method: "POST",
-    body: JSON.stringify({ base_version_id: baseVersionId, iteration_focus: iterationFocus }),
+    body: JSON.stringify({ base_version_id: baseVersionId }),
   });
 
 // 创建（web 工作流编辑器唯一后门之外的正规入口）：content 是完整的规范 JSON
