@@ -28,6 +28,7 @@ import {
   unseenAttentionCount,
 } from "@/lib/attention-seen";
 import { useCreateDialog } from "@/components/create/create-dialog";
+import { BrandLockup } from "@/components/brand";
 import { cn } from "@/lib/utils";
 
 // 一级入口只回答“我平时在哪干活”：工作台 / 项目 / 小队 / 智能体 / 资源 / 运行环境 / 设置。
@@ -120,10 +121,7 @@ export function Nav() {
     <nav className="sticky top-0 z-50 flex h-12 w-full shrink-0 items-center border-b border-line bg-surface-1/95 backdrop-blur md:h-screen md:w-60 md:flex-col md:items-stretch md:overflow-y-auto md:border-b-0 md:border-r md:p-3">
       <div className="flex w-full items-center gap-2 px-3 md:hidden">
         <Link href="/goals/new" className="flex min-w-0 items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
-            f
-          </span>
-          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
+          <BrandLockup markClassName="h-6 w-6" wordmarkClassName="text-[14px]" />
         </Link>
         <div className="ml-auto flex items-center gap-1">
           <button
@@ -199,10 +197,7 @@ export function Nav() {
           title="回到新建"
           className="flex items-center gap-2 rounded-md px-3 pb-3 pt-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-accent-ink">
-            f
-          </span>
-          <span className="text-sm font-semibold tracking-tight text-ink">flowloop</span>
+          <BrandLockup markClassName="h-7 w-7" wordmarkClassName="text-[15px]" />
         </Link>
 
         <button

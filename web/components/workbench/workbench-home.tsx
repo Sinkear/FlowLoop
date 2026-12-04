@@ -13,6 +13,7 @@
 import { type RefObject, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUp, Check, CornerDownLeft, Loader2, Sparkles } from "lucide-react";
+import { BrandMark, BrandWordmark } from "@/components/brand";
 import { KIND_META, KIND_ORDER, KIND_TONE, type CreateStep } from "@/components/create/create-kinds";
 import { CREATE_TEMPLATES } from "@/lib/task-template";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,7 @@ import type { CreateKind } from "@/lib/task-template";
 // ── 品牌区 ────────────────────────────────────────────────────────
 
 export function WorkbenchHero({
-  title = "flowloop",
+  title,
   subtitle = "把想法，变成下一步。",
   desc = "说清楚要建什么，管家补齐字段、用 CLI 落地；也可以直接在对话里叫上智能体。",
   aside,
@@ -33,17 +34,16 @@ export function WorkbenchHero({
 }) {
   return (
     <div className="flex flex-col items-center text-center">
-      <div className="relative mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface-1 shadow-md">
-        {/* 轨道环：LoopForge 的 logo 锁标是「绕着字转的轨道」，这里用两圈
-            半透明的环 + 一枚紫点还原同一意象，不引第三方动画库。 */}
-        <span className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-accent/10" />
-        <span className="pointer-events-none absolute -inset-2.5 rounded-[999px] border border-accent/15" />
-        <span className="pointer-events-none absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent shadow-[0_0_0_4px_var(--color-accent-soft)]" />
-        <span className="text-[19px] font-bold leading-none tracking-tight text-accent">f</span>
-      </div>
-      <h1 className="hero-sheen text-[34px] font-semibold leading-tight tracking-[-0.02em] sm:text-[38px]">
-        {title}
-      </h1>
+      <BrandMark className="mb-5 h-12 w-12 drop-shadow-sm" />
+      {title ? (
+        <h1 className="hero-sheen text-[34px] font-semibold leading-tight tracking-[-0.02em] sm:text-[38px]">
+          {title}
+        </h1>
+      ) : (
+        <h1 className="text-[34px] leading-tight sm:text-[38px]">
+          <BrandWordmark display />
+        </h1>
+      )}
       <p className="mt-3 text-[15px] text-ink-2">{subtitle}</p>
       <p className="mt-1.5 max-w-[520px] text-[12px] leading-relaxed text-ink-3">{desc}</p>
       {aside}
