@@ -1,0 +1,32 @@
+name: Sync GitHub main to GitCode
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-github
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push GitHub main to GitCode
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          git clone --branch main --single-branch https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/Sinkear/WorkLoop.git github-repo
+          cd github-repo
+          git remote add gitcode https://oauth2:${{ secrets.GITCODE_TOKEN }}@gitcode.com/AiToolsTeam/workloop.git
+          git fetch gitcode main
+          if git merge-base --is-ancestor gitcode/main HEAD; then
+            git push gitcode HEAD:main --force
+          else
+            echo 'GitCode main has diverged from GitHub main; skipping to avoid overwriting GitCode-only commits.'
+            exit 1
+          fi

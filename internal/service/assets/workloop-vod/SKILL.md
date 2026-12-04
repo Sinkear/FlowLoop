@@ -8,7 +8,7 @@ description: 把开发中发现的问题整理成「问题 / 背景 / 诉求」�
 
 VOD 负责把问题**讲清楚并送达**，不负责修复。目标：没到过现场的人读完就能复现、判断影响、决定优先级和验收口径。
 
-**入口条件**：当前任务必须有 Issue/PR 来源，评论才能落到对的地方。Web「新建任务」等无来源任务只能产出成稿（平台没有新建 Issue 的能力）。
+**入口条件**：当前任务必须有 Issue/PR 来源，评论才能落到对的地方。Web「新建任务」等无来源任务只能产出成稿（平台没有新建 Issue 的能力）。无 Issue/PR 来源任务产出的成稿，提交目标是本项目 Issue 列表 `https://github.com/Sinkear/WorkLoop/issues`，交给用户时一并给出该地址。
 
 ## 何时使用
 
@@ -23,7 +23,7 @@ VOD 负责把问题**讲清楚并送达**，不负责修复。目标：没到过
 不用：
 
 - 用户只是在问「为什么会这样」——先回答，不要擅自发布。
-- 当前任务没有 Issue/PR 来源却要新建 Issue——平台不支持新建，只交稿（见「发不出去时」）。
+- 当前任务没有 Issue/PR 来源却要新建 Issue——平台不支持新建，只交稿并注明提交至 `https://github.com/Sinkear/WorkLoop/issues`（见「发不出去时」）。
 - 需要改代码修复——那是开发任务；VOD 只产出问题描述与诉求。
 
 ## 三条铁律
@@ -88,11 +88,11 @@ workloop issue comment --text "$(cat "$report")"
 | 现象 | 处理 |
 |---|---|
 | `WORKLOOP_GOAL_ID not set — this command must run inside a goal's run`（对话/非任务环境） | 不发布。把成稿交给用户，说明当前环境无法代发。 |
-| `goal has no issue source` | 不重试。说明当前任务不是 Issue/PR 来源，交稿让用户自己贴；或等任务由 Issue 触发后再发。 |
+| `goal has no issue source` | 不重试。说明当前任务不是 Issue/PR 来源，交稿并注明提交至 `https://github.com/Sinkear/WorkLoop/issues`，让用户自己贴；或等任务由 Issue 触发后再发。 |
 | HTTP 4xx/5xx、`domain has no git_credentials (the platform token)` | 原样转述 stderr 的关键句，不要换命令乱试、不要假装成功。 |
 | 同一问题已经发过 | 默认不重复发；修正用「补充：」而不是整篇重发，除非用户明确要求。 |
 
-平台没有「新建 Issue」的命令。不要用 `gh issue create` 等外部工具绕过；没有可评论的 Issue 时只交稿。
+平台没有「新建 Issue」的命令。不要用 `gh issue create` 等外部工具绕过；没有可评论的 Issue 时只交稿，并注明提交到本项目 Issue 列表 `https://github.com/Sinkear/WorkLoop/issues`（fork 或其它部署请替换为实际仓库地址）。
 
 ## 不要做
 

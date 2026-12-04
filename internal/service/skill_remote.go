@@ -689,6 +689,17 @@ func (s *SkillService) pullRemote(ctx context.Context, sk *Skill, cfg remoteConf
 		}
 		return nil, NewValidationError(fmt.Sprintf("remote has no skill files at %s", where))
 	}
+	// A pull replaces the library copy AND the row's display index, so the
+	// incoming SKILL.md must be a valid skill BEFORE anything is touched:
+	// a bad remote must not wipe local files or leave the DB half-updated.
+	content, ok := files["SKILL.md"]
+	if !ok || strings.TrimSpace(content) == "" {
+		return nil, NewValidationError("这不是一个 skill 包：缺少 SKILL.md")
+	}
+	name, title, description := parseSkillMarkdown(content)
+	if strings.TrimSpace(name) == "" {
+		return nil, NewValidationError("这不是一个 skill 包：SKILL.md 缺少 name（frontmatter 里需有 `name: <skill 名>`）")
+	}
 	// Replace the local skill dir wholesale: source config lives in SQLite,
 	// so wiping the files is safe. writeSkillFilesAndArchive rewrites the
 	// files and regenerates package.zip.
@@ -698,7 +709,7 @@ func (s *SkillService) pullRemote(ctx context.Context, sk *Skill, cfg remoteConf
 	if err := s.writeSkillFilesAndArchive(sk.ID, files); err != nil {
 		return nil, err
 	}
-	if err := s.markSynced(ctx, sk.ID, "pulled", rs.SHA, syncDigest(files)); err != nil {
+	if err := s.markPulled(ctx, sk.ID, title, description, rs.SHA, syncDigest(files)); err != nil {
 		return nil, err
 	}
 	return &SyncResult{
@@ -712,6 +723,29 @@ func (s *SkillService) pullRemote(ctx context.Context, sk *Skill, cfg remoteConf
 
 // pushRemote was REMOVED with the direct-push direction: upstream
 // contribution goes through PullRequest only (review + human approval).
+
+// markPulled records a completed pull: the frontmatter-derived title and
+// description (the library's display index) plus the sync bookkeeping all
+// move in ONE statement inside a transaction. A failure rolls back the
+// whole row update, so title/description can never advance while last_*
+// still reports the previous pull. The skill NAME is deliberately not
+// rewritten — it is the machine identity, and renaming is out of scope.
+func (s *SkillService) markPulled(ctx context.Context, id, title, description, sha, baseline string) error {
+	tx, err := s.st.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin skill pull sync: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE skill SET title=?,description=?,last_synced_at=?,last_sync_action=?,last_remote_sha=?,last_sync_digest=? WHERE id=?`,
+		title, description, now(), "pulled", sha, baseline, id); err != nil {
+		return fmt.Errorf("update skill sync state: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit skill sync state: %w", err)
+	}
+	return nil
+}
 
 // markSynced records the outcome of a sync/PR on the skill row. baseline is
 // the content fingerprint of the last-known COMMON state of the two sides:

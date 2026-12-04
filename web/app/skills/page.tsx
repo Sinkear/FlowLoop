@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw, Sparkles } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  qk,
   useSkills,
   useCreateSkill,
   useDeleteSkill,
@@ -13,6 +15,16 @@ import {
   useRunSkillSync,
   useCreateSkillPullRequest,
 } from "@/lib/queries";
+import { checkSkillSync, runSkillSync } from "@/lib/api";
+import {
+  runSkillBatchSync,
+  type SkillBatchSyncResult,
+} from "@/lib/skill-batch-sync";
+import {
+  BatchOutcomeBadge,
+  SkillBatchSyncDialog,
+  type SkillBatchSyncDialogState,
+} from "@/components/skills/skill-batch-sync-dialog";
 import {
   Button,
   Dialog,
@@ -35,10 +47,10 @@ import type {
 } from "@/lib/types";
 
 const ROW_GRID =
-  "grid grid-cols-1 gap-1.5 px-4 py-3 transition-colors hover:bg-surface-2/40 md:grid-cols-[minmax(0,1fr)_184px_72px_112px] md:items-center md:gap-3";
+  "grid grid-cols-1 gap-1.5 px-4 py-3 transition-colors hover:bg-surface-2/40 md:grid-cols-[minmax(0,1fr)_184px_72px_210px] md:items-center md:gap-3";
 
 const HEAD_GRID =
-  "hidden md:grid md:grid-cols-[minmax(0,1fr)_184px_72px_112px] md:gap-3 border-b border-line px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3";
+  "hidden md:grid md:grid-cols-[minmax(0,1fr)_184px_72px_210px] md:gap-3 border-b border-line px-4 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3";
 
 // check / compare 共用的状态徽标。direct push 已移除：本地改动只走 PR，
 // 所以 local_ahead/diverged 只作为信息展示，不再伴随推送动作。
@@ -103,12 +115,14 @@ function SkillRow({
   onSync,
   deleting,
   error,
+  batchResult,
 }: {
   sk: Skill;
   onDelete: (id: string) => void;
   onSync: (sk: Skill) => void;
   deleting: boolean;
   error?: string;
+  batchResult?: SkillBatchSyncResult;
 }) {
   const src = sk.source;
   return (
@@ -171,27 +185,30 @@ function SkillRow({
         </span>
       </div>
 
-      <div className="flex items-center justify-end gap-3 text-xs">
-        <button
-          type="button"
-          onClick={() => onSync(sk)}
-          className="text-xs text-ink-2 transition-colors hover:text-accent"
-        >
-          同步
-        </button>
-        {/* 内置技能随平台发布、启动时自动刷新，不提供删除入口。 */}
-        {!sk.builtin && (
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1.5 text-xs">
+        {batchResult && <BatchOutcomeBadge result={batchResult} />}
+        <span className="inline-flex items-center gap-3">
           <button
             type="button"
-            disabled={deleting}
-            onClick={() => {
-              if (confirm(`删除 skill「${skillLabel(sk)}」？`)) onDelete(sk.id);
-            }}
-            className="text-xs text-ink-3 transition-colors hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => onSync(sk)}
+            className="text-xs text-ink-2 transition-colors hover:text-accent"
           >
-            {deleting ? "删除中…" : "删除"}
+            同步
           </button>
-        )}
+          {/* 内置技能随平台发布、启动时自动刷新，不提供删除入口。 */}
+          {!sk.builtin && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                if (confirm(`删除 skill「${skillLabel(sk)}」？`)) onDelete(sk.id);
+              }}
+              className="text-xs text-ink-3 transition-colors hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deleting ? "删除中…" : "删除"}
+            </button>
+          )}
+        </span>
       </div>
     </li>
   );
@@ -200,9 +217,128 @@ function SkillRow({
 export default function SkillsPage() {
   const { data: skills, isLoading } = useSkills();
   const del = useDeleteSkill();
+  const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [syncSkill, setSyncSkill] = useState<Skill | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batch, setBatch] = useState<SkillBatchSyncDialogState | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
+  const batchRunIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      batchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const batchResultById = useMemo(() => {
+    const results = new Map<string, SkillBatchSyncResult>();
+    for (const result of batch?.results ?? []) results.set(result.skillId, result);
+    return results;
+  }, [batch?.results]);
+
+  const batchRunning = batchOpen && batch?.status === "running";
+
+  const startBatchSync = () => {
+    const snapshot = skills ?? [];
+    if (snapshot.length === 0) return;
+
+    batchAbortRef.current?.abort();
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+    const runId = ++batchRunIdRef.current;
+    const isLive = () => mountedRef.current && batchRunIdRef.current === runId;
+
+    setBatch({
+      status: "running",
+      total: snapshot.length,
+      completed: 0,
+      current: null,
+      results: [],
+    });
+    setBatchOpen(true);
+
+    void runSkillBatchSync({
+      skills: snapshot,
+      check: checkSkillSync,
+      pull: (id) => runSkillSync(id, "pull"),
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (!isLive() || controller.signal.aborted) return;
+        const result = progress.result;
+        setBatch((prev) => {
+          if (!prev) return prev;
+          const results = result
+            ? [...prev.results.filter((item) => item.skillId !== result.skillId), result]
+            : prev.results;
+          return {
+            ...prev,
+            completed: progress.completed,
+            current: progress.done ? null : progress.current,
+            results,
+            status: progress.done
+              ? progress.stopped
+                ? "stopped"
+                : "done"
+              : prev.status,
+          };
+        });
+      },
+    })
+      .then((summary) => {
+        if (!isLive()) return;
+        setBatch((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: summary.stopped ? "stopped" : "done",
+                total: summary.total,
+                completed: summary.completed,
+                current: null,
+                results: summary.results,
+              }
+            : prev
+        );
+        void qc.invalidateQueries({ queryKey: qk.skills });
+      })
+      .catch((error) => {
+        if (!isLive()) return;
+        setBatch((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "stopped",
+                current: null,
+                fatalError: String(error),
+              }
+            : prev
+        );
+        void qc.invalidateQueries({ queryKey: qk.skills });
+      });
+  };
+
+  const stopBatchSync = () => {
+    batchAbortRef.current?.abort();
+    setBatch((prev) =>
+      prev && prev.status === "running"
+        ? { ...prev, status: "stopped", current: null }
+        : prev
+    );
+  };
+
+  const closeBatchSync = () => {
+    batchAbortRef.current?.abort();
+    setBatch((prev) =>
+      prev && prev.status === "running"
+        ? { ...prev, status: "stopped", current: null }
+        : prev
+    );
+    setBatchOpen(false);
+  };
 
   const described = (skills ?? []).filter((s) => s.description?.trim()).length;
   const latest = (skills ?? []).reduce<Skill | undefined>(
@@ -262,6 +398,17 @@ export default function SkillsPage() {
                 placeholder="搜索名称或描述…"
                 className="w-52 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 text-xs text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-accent-dim"
               />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={startBatchSync}
+                disabled={batchRunning}
+                className="gap-1.5 px-2.5 py-1.5 text-xs"
+                title="检查技能库所有已绑定仓库的技能，有更新时自动拉取"
+              >
+                <RefreshCw className={cn("h-3.5 w-3.5", batchRunning && "animate-spin")} />
+                {batchRunning ? "同步中…" : "一键同步"}
+              </Button>
             </Toolbar>
           ) : undefined
         }
@@ -301,6 +448,7 @@ export default function SkillsPage() {
                   }
                   onDelete={(id) => del.mutate(id)}
                   onSync={setSyncSkill}
+                  batchResult={batchResultById.get(sk.id)}
                 />
               ))}
             </ul>
@@ -311,6 +459,13 @@ export default function SkillsPage() {
       {showCreate && <AddSkillDialog onClose={() => setShowCreate(false)} />}
       {syncSkill && (
         <SkillSyncDialog skill={syncSkill} onClose={() => setSyncSkill(null)} />
+      )}
+      {batchOpen && batch && (
+        <SkillBatchSyncDialog
+          state={batch}
+          onStop={stopBatchSync}
+          onClose={closeBatchSync}
+        />
       )}
     </PageBody>
   );
