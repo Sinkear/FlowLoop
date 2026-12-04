@@ -198,6 +198,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		}
 	}
 	h := &handler.Handlers{
+		Store:        s.st,
 		Runtime:      service.NewRuntimeService(s.st),
 		Agent:        service.NewAgentService(s.st, s.bus),
 		Goal:         s.goalSvc,

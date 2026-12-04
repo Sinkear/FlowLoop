@@ -52,10 +52,14 @@ func seedLoopFixture(t *testing.T) (*RSIService, *RunService) {
 	          VALUES('p1','bp1','bpv1','把评审节点前移','pending',?)`, ts(2*24*time.Hour))
 	mustExec(`INSERT INTO runtime(id,name,created_at) VALUES('rt1','test-runtime',?)`, ts(9*24*time.Hour))
 	mustExec(`INSERT INTO agent(id,name,runtime_id,created_at) VALUES('a1','test-agent','rt1',?)`, ts(9*24*time.Hour))
-	mustExec(`INSERT INTO run(id,goal_id,agent_id,status,session_id,context_used,context_size,cost_usd,cost_currency,queued_at,created_at)
-	          VALUES('r1','g1','a1','done','sess-a',120000,200000,1.234,'USD',?,?)`, ts(7*24*time.Hour), ts(7*24*time.Hour))
-	mustExec(`INSERT INTO run(id,goal_id,agent_id,status,session_id,context_used,context_size,cost_usd,cost_currency,queued_at,created_at)
-	          VALUES('r2','g1','a1','done','sess-b',40000,128000,0.31,'USD',?,?)`, ts(7*24*time.Hour), ts(7*24*time.Hour))
+	mustExec(`INSERT INTO run(id,goal_id,agent_id,status,session_id,context_used,context_size,cost_usd,cost_currency,
+	          queued_at,started_at,finished_at,created_at)
+	          VALUES('r1','g1','a1','done','sess-a',120000,200000,1.234,'USD',?,?,?,?)`,
+		ts(7*24*time.Hour+3*time.Hour), ts(7*24*time.Hour+2*time.Hour), ts(7*24*time.Hour+time.Hour), ts(7*24*time.Hour))
+	mustExec(`INSERT INTO run(id,goal_id,agent_id,status,session_id,context_used,context_size,cost_usd,cost_currency,
+	          queued_at,started_at,finished_at,created_at)
+	          VALUES('r2','g1','a1','done','sess-b',40000,128000,0.31,'USD',?,?,?,?)`,
+		ts(7*24*time.Hour+3*time.Hour), ts(7*24*time.Hour+2*time.Hour+30*time.Minute), ts(7*24*time.Hour+2*time.Hour), ts(7*24*time.Hour))
 
 	return NewRSIService(st, events.NewBus()), NewRunService(st, events.NewBus())
 }
@@ -121,6 +125,13 @@ func TestTaskUsageRollup(t *testing.T) {
 	}
 	if !g1.HasUsage {
 		t.Fatal("g1 should be marked as having usage")
+	}
+	// SUM(julianday(...) * 86400000) is a REAL in SQLite; scanning it directly
+	// into DurationMS(int64) used to fail with "converting driver.Value type
+	// float64 ... to a int64". The query now rounds+casts, and this fixture has
+	// real started/finished values so the regression stays covered.
+	if math.Abs(float64(g1.DurationMS)-1.5*float64(time.Hour/time.Millisecond)) > 1 {
+		t.Fatalf("duration = %dms, want 1.5h", g1.DurationMS)
 	}
 	if g3 := byGoal["g3"]; g3.HasUsage || g3.CostUSD != 0 {
 		t.Fatalf("g3 must be 未采集, not free: %+v", g3)

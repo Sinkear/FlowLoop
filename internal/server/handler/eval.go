@@ -7,9 +7,11 @@ package handler
 // deployment must say what is missing, not pretend the endpoint does not exist.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Sinkear/workloop/internal/service"
 )
@@ -21,18 +23,53 @@ func (h *Handlers) requireEval() (*service.EvalService, error) {
 	return h.Eval, nil
 }
 
+// currentEvalConfigs resolves the three training roles from app_settings on
+// every request. Saving the quick configuration therefore takes effect
+// immediately (no daemon restart). The static fields remain as a test/startup
+// fallback when Settings is absent.
+func (h *Handlers) currentEvalConfigs(ctx context.Context) (*service.TrainingConfig, *service.JudgeConfig, *service.ProposerConfig, bool) {
+	if h.Settings == nil {
+		return h.Training, h.Judge, h.Proposer, h.Training != nil || h.Judge != nil || h.Proposer != nil
+	}
+	training := service.LoadTrainingConfig(ctx, h.Settings)
+	judge := service.LoadJudgeConfig(ctx, h.Settings)
+	proposer := service.LoadProposerConfig(ctx, h.Settings)
+	return &training, &judge, &proposer, true
+}
+
+func (h *Handlers) currentEvalRuntime(ctx context.Context) *service.EvalRuntime {
+	if h.Settings == nil {
+		return h.EvalExec
+	}
+	training, judge, proposer, _ := h.currentEvalConfigs(ctx)
+	t := service.TrainingConfig{}
+	if training != nil {
+		t = *training
+	}
+	j := service.JudgeConfig{}
+	if judge != nil {
+		j = *judge
+	}
+	p := service.ProposerConfig{}
+	if proposer != nil {
+		p = *proposer
+	}
+	return service.BuildEvalRuntime(h.Goal, h.Store, t, j, p)
+}
+
 func (h *Handlers) requireEvalRuntime() (*service.EvalService, service.CaseExecutor, service.CaseJudge, error) {
 	es, err := h.requireEval()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if h.EvalExec == nil || h.EvalExec.Executor == nil {
+	rt := h.currentEvalRuntime(context.Background())
+	if rt == nil || rt.Executor == nil {
 		return nil, nil, nil, errEvalNotConfigured("an executor")
 	}
-	if h.EvalExec.Judge == nil {
+	if rt.Judge == nil {
 		return nil, nil, nil, errEvalNotConfigured("a judge")
 	}
-	return es, h.EvalExec.Executor, h.EvalExec.Judge, nil
+	return es, rt.Executor, rt.Judge, nil
 }
 
 // requireEvalJudge is the narrower gate for re-judging: it replays stored
@@ -42,10 +79,11 @@ func (h *Handlers) requireEvalJudge() (*service.EvalService, service.CaseJudge, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if h.EvalExec == nil || h.EvalExec.Judge == nil {
+	rt := h.currentEvalRuntime(context.Background())
+	if rt == nil || rt.Judge == nil {
 		return nil, nil, errEvalNotConfigured("a judge")
 	}
-	return es, h.EvalExec.Judge, nil
+	return es, rt.Judge, nil
 }
 
 type evalNotConfigured struct{ what string }
@@ -62,7 +100,7 @@ func (h *Handlers) listEvalSuites(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, nil, err)
 		return
 	}
-	suites, err := es.ListSuites(r.Context(), r.URL.Query().Get("domain_id"))
+	suites, err := es.ListSuites(r.Context(), r.URL.Query().Get("domain_id"), r.URL.Query().Get("squad_id"))
 	writeJSON(w, suites, err)
 }
 
@@ -234,7 +272,8 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, nil, err)
 		return
 	}
-	if h.EvalExec == nil || h.EvalExec.Proposer == nil {
+	rt := h.currentEvalRuntime(r.Context())
+	if rt == nil || rt.Proposer == nil {
 		writeErr(w, http.StatusConflict, errEvalNotConfigured("a proposer"))
 		return
 	}
@@ -249,39 +288,118 @@ func (h *Handlers) proposeEvalPatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("base_version_id is required"))
 		return
 	}
-	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, h.EvalExec.Proposer)
+	staged, err := es.ProposeAndStage(r.Context(), r.PathValue("id"), body.BaseVersionID, rt.Proposer)
 	writeJSON(w, staged, err)
 }
 
 func (h *Handlers) trainingStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, h.evalTrainingStatus(r.Context()), nil)
+}
+
+func (h *Handlers) evalTrainingStatus(ctx context.Context) map[string]any {
 	out := map[string]any{}
-	if h.Training == nil {
+	training, judge, proposer, loaded := h.currentEvalConfigs(ctx)
+	if !loaded || training == nil {
 		out["executor"] = map[string]any{"configured": false, "reason": "training config is not loaded"}
 	} else {
+		name := h.agentName(ctx, training.AssigneeID)
 		out["executor"] = map[string]any{
-			"configured":    h.Training.Configured(),
-			"reason":        h.Training.MissingReason(),
-			"budget_usd":    h.Training.CaseBudget,
-			"assignee_type": h.Training.AssigneeType,
+			"configured":    training.Configured(),
+			"reason":        training.MissingReason(),
+			"budget_usd":    training.CaseBudget,
+			"assignee_type": training.AssigneeType,
+			"assignee_id":   training.AssigneeID,
+			"assignee_name": name,
 		}
 	}
-	if h.Judge == nil {
+	if !loaded || judge == nil {
 		out["judge"] = map[string]any{"configured": false, "reason": "judge config is not loaded"}
 	} else {
 		out["judge"] = map[string]any{
-			"configured": h.Judge.Configured(), "reason": h.Judge.MissingReason(),
-			"budget_usd": h.Judge.BudgetUSD, "timeout_seconds": h.Judge.Timeout.Seconds(),
+			"configured": judge.Configured(), "reason": judge.MissingReason(),
+			"budget_usd": judge.BudgetUSD, "timeout_seconds": judge.Timeout.Seconds(),
+			"assignee_type": judge.AssigneeType, "assignee_id": judge.AssigneeID,
+			"assignee_name": h.agentName(ctx, judge.AssigneeID),
 		}
 	}
-	if h.Proposer == nil {
+	if !loaded || proposer == nil {
 		out["proposer"] = map[string]any{"configured": false, "reason": "proposer config is not loaded"}
 	} else {
 		out["proposer"] = map[string]any{
-			"configured": h.Proposer.Configured(), "reason": h.Proposer.MissingReason(),
-			"budget_usd": h.Proposer.BudgetUSD, "timeout_seconds": h.Proposer.Timeout.Seconds(),
+			"configured": proposer.Configured(), "reason": proposer.MissingReason(),
+			"budget_usd": proposer.BudgetUSD, "timeout_seconds": proposer.Timeout.Seconds(),
+			"assignee_type": proposer.AssigneeType, "assignee_id": proposer.AssigneeID,
+			"assignee_name": h.agentName(ctx, proposer.AssigneeID),
 		}
 	}
-	writeJSON(w, out, nil)
+	return out
+}
+
+func (h *Handlers) agentName(ctx context.Context, id string) string {
+	if id == "" || h.Agent == nil {
+		return ""
+	}
+	a, err := h.Agent.Get(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return a.Name
+}
+
+// saveTrainingConfig is the quick-setup path: all three role ids are required,
+// but they are deliberately allowed to be the same agent. The UI recommends
+// distinct identities (proposer == judge becomes self-grading), while the
+// platform no longer hard-rejects a shared agent.
+func (h *Handlers) saveTrainingConfig(w http.ResponseWriter, r *http.Request) {
+	if h.Settings == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("settings are not configured"))
+		return
+	}
+	if h.Agent == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("agent service is not configured"))
+		return
+	}
+	var body struct {
+		ExecutorAgentID string `json:"executor_agent_id"`
+		JudgeAgentID    string `json:"judge_agent_id"`
+		ProposerAgentID string `json:"proposer_agent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid training config payload: %w", err))
+		return
+	}
+	fields := []struct {
+		name string
+		id   string
+	}{
+		{"executor_agent_id", body.ExecutorAgentID},
+		{"judge_agent_id", body.JudgeAgentID},
+		{"proposer_agent_id", body.ProposerAgentID},
+	}
+	for _, f := range fields {
+		if strings.TrimSpace(f.id) == "" {
+			writeErr(w, http.StatusBadRequest, service.NewFieldRequiredError(f.name))
+			return
+		}
+		if _, err := h.Agent.Get(r.Context(), f.id); err != nil {
+			writeErr(w, http.StatusBadRequest, service.NewValidationError(fmt.Sprintf("%s references an unknown agent", f.name)))
+			return
+		}
+	}
+	for _, kv := range [][2]string{
+		{service.TrainingAssigneeTypeSetting, "agent"},
+		{service.TrainingAssigneeIDSetting, strings.TrimSpace(body.ExecutorAgentID)},
+		{service.JudgeAssigneeTypeSetting, "agent"},
+		{service.JudgeAssigneeIDSetting, strings.TrimSpace(body.JudgeAgentID)},
+		{service.ProposerAssigneeTypeSetting, "agent"},
+		{service.ProposerAssigneeIDSetting, strings.TrimSpace(body.ProposerAgentID)},
+	} {
+		if err := h.Settings.Set(r.Context(), kv[0], kv[1]); err != nil {
+			writeJSON(w, nil, err)
+			return
+		}
+	}
+	writeJSON(w, h.evalTrainingStatus(r.Context()), nil)
 }
 
 // parseInt avoids importing strconv twice in this file's callers.

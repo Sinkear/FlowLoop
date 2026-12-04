@@ -1003,6 +1003,9 @@ CREATE INDEX IF NOT EXISTS idx_env_change_env ON env_change(env_id, started_at);
 CREATE TABLE IF NOT EXISTS eval_suite (
     id            TEXT PRIMARY KEY,
     domain_id     TEXT NOT NULL REFERENCES domain(id),
+    -- Owning squad (Phase E follow-up): a suite follows the squad that owns
+    -- the pinned workflow. Empty is reserved for legacy global workflows.
+    squad_id      TEXT NOT NULL DEFAULT '',
     blueprint_id  TEXT NOT NULL DEFAULT '',      -- '' = suite is not tied to one workflow
     blueprint_version_id TEXT NOT NULL DEFAULT '', -- the version this suite is built and measured against
     version       INTEGER NOT NULL DEFAULT 1,

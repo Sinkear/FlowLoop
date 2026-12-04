@@ -327,7 +327,7 @@
 
 <div class="callout emerald">
   <span class="t">当前实现边界（务必区分设计与现状）</span>
-  DESIGN.md §5 描述的「自然语言验收策略 → 编译成机器检查 + 卡点规则」子系统的代码已退役（<code>compiled checks/gates retired</code>）：当前唯一的验收模式是上面的 HITL / HOOTL 二值；<code>verification_strength</code>、<code>checks</code>、<code>setup</code> 命令执行均不再运行。蓝图与 RSI 的 Phase A–D + §14 已落地；<b>Phase E 已落地 P1 的数据模型与训练闭环核心（评测集 / case 双向校验 / 训练轮 / 补丁流水线 / 规则检查器 / replay 与 live 执行器），HTTP/UI 与 best checkpoint 仍在路线图上</b>。详见第 7 章与第 19–21 章。
+  DESIGN.md §5 描述的「自然语言验收策略 → 编译成机器检查 + 卡点规则」子系统的代码已退役（<code>compiled checks/gates retired</code>）：当前唯一的验收模式是上面的 HITL / HOOTL 二值；<code>verification_strength</code>、<code>checks</code>、<code>setup</code> 命令执行均不再运行。蓝图与 RSI 的 Phase A–D + §14 已落地；<b>Phase E 已落地 P1 的数据模型与训练闭环核心（评测集 / case 双向校验 / 训练轮 / 补丁流水线 / 规则检查器 / replay 与 live 执行器），HTTP/UI 已接入（评测集管理、按工作流的训练首页与深链），best checkpoint 仍在路线图上</b>。详见第 7 章与第 19–21 章。
 </div>
 
 <h2 id="ch2"><span class="no">2</span>快速开始</h2>
@@ -661,11 +661,11 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 
 <p><b>对话式创建</b>：选择类型并说一句话，管家（steward）通过 <code>workloop create</code> 落库；没有在线机器时同一页可退回手动表单。会话状态放在模块级 store，切页不丢现场。<b>聊天工作台</b>可 @ 多个智能体共享上下文；未 @ 时由管家回应。</p>
 
-<p><b>RSI / 训练</b>：<code>/training</code> 列表按状态与 7/30 天筛选，<code>/training/{id}</code> 看单次会话、发现与轮次；没有独立的 <code>/rsi</code> 页面。<b>设置</b>：平台参数不在全局设置页，而在 IM / 项目等对应页面；<code>/settings</code> 只管浏览器主题（Studio Paper / Terminal Studio）与本机缓存。</p>
+<p><b>RSI / 训练</b>：<code>/training</code> 以<b>工作流</b>为粒度成卡，而不是按单次任务平铺。每张卡先展示该工作流全部评测集版本（不受时间窗限制），再按 7/30/90/365 天展示轮次；每轮使用同一条六步流水线「评测集 → 发起任务 → 执行进度 → 迭代发现 → 采纳 → 下一轮」，各步可直达任务、会话、提案或评测集。只有评测集、尚未训练的工作流也会成卡。<code>/training/eval?domain_id=…&amp;suite=…</code> 可深链到具体评测集版本，<code>/training/{id}</code> 看单次会话、发现与轮次；没有独立的 <code>/rsi</code> 页面。<b>设置</b>：平台参数不在全局设置页，而在 IM / 项目等对应页面；<code>/settings</code> 只管浏览器主题（Studio Paper / Terminal Studio）与本机缓存。</p>
 
 <div class="callout">
   <span class="t">实时性与边界</span>
-  Web 只通过同源 <code>/ws</code> 订阅事件（断线自动重连），不轮询核心状态；跨机部署时需要前置反代把 <code>/backend</code>、<code>/ws</code>、<code>/webhooks</code> 转到 daemon。Web 不是权限边界——它的所有请求最终由 daemon 鉴权（见第 11 章）。<b>Phase E</b> 的评测集/AB 采纳界面尚未实现（服务层已有，HTTP/UI 未接），<code>/training</code> 目前只呈现已产生的 RSI 数据。
+  Web 只通过同源 <code>/ws</code> 订阅事件（断线自动重连），不轮询核心状态；跨机部署时需要前置反代把 <code>/backend</code>、<code>/ws</code>、<code>/webhooks</code> 转到 daemon。Web 不是权限边界——它的所有请求最终由 daemon 鉴权（见第 11 章）。<b>Phase E</b> 的评测集管理（<code>/training/eval</code>）、按工作流的训练首页、评测集深链与轮次/提案跳转已接入；<code>/training/{id}</code> 仍看单次会话、发现与轮次。
 </div>
 
 <h2 id="ch11"><span class="no">11</span>权限、安全与隔离</h2>
@@ -815,7 +815,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th>层</th><th>回答的问题</th><th>结构化载体</th><th>与其它层的连接</th></tr></thead>
   <tbody>
-    <tr><td><b>项目（domain）</b></td><td>任务属于哪条业务线、按什么策略验收</td><td>domain 表 + 验收级别（hitl / hootl）</td><td>goal.domain_id；评测集（<code>eval_suite.domain_id</code>）挂在这一层</td></tr>
+    <tr><td><b>项目（domain）</b></td><td>任务属于哪条业务线、按什么策略验收</td><td>domain 表 + 验收级别（hitl / hootl）</td><td>goal.domain_id；评测集主归属在 <code>eval_suite.squad_id</code>，<code>domain_id</code> 只决定用例在哪套代码与验收环境下执行</td></tr>
     <tr><td><b>小队（squad）</b></td><td>有哪些岗位、谁能干什么活</td><td>squad_role 注册表（角色词+岗位说明书）+ 成员名册</td><td>蓝本节点写 <code>capability:角色词</code> 引用它；goal.assignee_type='squad'</td></tr>
     <tr><td><b>蓝本（blueprint）</b></td><td>按什么顺序、什么分支、什么人工卡点去执行</td><td>blueprint_version（JSON 规范图，版本不可变）</td><td>goal.blueprint_version_id 钉住某个已发布版本</td></tr>
   </tbody>
@@ -1315,7 +1315,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
 <table>
   <thead><tr><th style="width:20%">对象</th><th style="width:40%">内容</th><th>关键约束</th></tr></thead>
   <tbody>
-    <tr><td><code>eval_suite</code></td><td>一个项目下、钉住某蓝图版本的一组题；有 <code>version</code>、<code>status</code>（draft/frozen/retired）、<code>content_hash</code></td><td>只有 <code>frozen</code> 能被训练引用；内容完全相同的新套件会被拒（「byte-identical … reuse that version」），否则历史分数不可比</td></tr>
+    <tr><td><code>eval_suite</code></td><td>一支小队下、钉住该队某蓝图版本的一组题；<code>squad_id</code> 派生自钉住的工作流，<code>domain_id</code> 只决定执行项目；有 <code>version</code>、<code>status</code>（draft/frozen/retired）、<code>content_hash</code></td><td>只有 <code>frozen</code> 能被训练引用；内容完全相同的新套件会被拒（「byte-identical … reuse that version」），否则历史分数不可比</td></tr>
     <tr><td><code>eval_case</code></td><td>一道题：title、prompt、附件、领域标签、<code>smoke</code>、<code>holdout</code></td><td>必须先过双向校验才是 <code>validated</code>；<code>rejected</code> 保留原因但不进冻结集</td></tr>
     <tr><td><code>eval_point</code></td><td>评分点：<code>kind</code>＝functional／constraint／efficiency；<code>text</code>；<code>mandatory</code>；<code>check_kind</code>＝rule／judge／both；<code>check_ref</code>；<code>evidence_hint</code></td><td>至少一个 <b>mandatory functional</b> 点，否则冻结被拒（否则准入会默认全过）</td></tr>
     <tr><td><code>eval_run</code></td><td>一次执行证据：suite/case/version/phase(smoke|full)/repeat/seed/status/cost/result/judge</td><td>同一 (suite, case, version, phase=full) 的基线结果可复用，省预算</td></tr>
@@ -1469,11 +1469,13 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
     <tr><td><code>rsi.max_patches_per_round</code></td><td>2</td><td>每轮候选数（1 主 + 至多 1 备）；1–3，越界回落 2</td></tr>
     <tr><td><code>rsi.training_assignee_type</code> / <code>_id</code></td><td>agent / —</td><td>LiveExecutor 用哪个执行者跑评测 goal；缺 id 则训练端点 409</td></tr>
     <tr><td><code>rsi.case_budget_usd</code></td><td>1.0</td><td>单题预算；无上限的 executor 直接拒绝</td></tr>
-    <tr><td><code>rsi.judge_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>判读 agent 的身份与限制；与 proposer <b>刻意分开</b>（同一 agent 既提案又判读＝自评）</td></tr>
-    <tr><td><code>rsi.proposer_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>提案 agent；缺配置时 propose 端点 409</td></tr>
+    <tr><td><code>rsi.judge_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>判读 agent 的身份与限制；<b>建议与 proposer 使用不同 agent</b>（同一身份既提案又判读＝自评），平台允许复用但 UI 会提示</td></tr>
+    <tr><td><code>rsi.proposer_assignee_type</code> / <code>_id</code> / <code>_budget_usd</code> / <code>_timeout_seconds</code></td><td>agent / — / 1.0 / 600</td><td>提案 agent；缺配置时 propose 端点 409。三个角色可共用同一 agent 先跑通，但建议配成三个不同身份</td></tr>
     <tr><td><code>rsi.smoke_cases</code> / <code>rsi.min_pairs</code></td><td>3 / 5</td><td><b>已知缺口</b>：默认值与 1–10／≥5 的钳制写在 <code>RoundConfig.resolved()</code>，但尚未从 app_settings 读取；改这两个值目前要改代码</td></tr>
   </tbody>
 </table>
+
+<p style="color:var(--muted);font-size:13px">评测集页的「快速配置」通过 <code>PUT /eval/training</code> 一次写入 executor / judge / proposer 三对 assignee 键。服务端每次请求重读 <code>app_settings</code> 并即时构建 runtime，因此保存后无需重启 daemon；三个 id 允许相同，但页面会明确提示自评偏置并优先提供「一键填入三个不同 agent」。</p>
 
 <h4>19.14.2 常见拒绝与它的真实含义</h4>
 <table>
@@ -1591,6 +1593,7 @@ npm run build &amp;&amp; npm start        # 默认 127.0.0.1:47814</code></pre>
   <li><code>rsi.max_auto_rounds</code>（默认 10，0＝关闭自动产出）限制的是<b>机器自动开新工件的笔</b>：涌现草稿按项目计，翻译器按 distinct blueprint 计。</li>
   <li><b>分析永不被封</b>：finding、报告、指标照常产出；<b>人工作业永不在内</b>：人批多少提案、发多少版本都不限。</li>
   <li>训练侧还有两道成本闸：<code>rsi.max_training_runs</code>（探针并发，默认 1，且让位生产）与 <code>rsi.case_budget_usd</code>（单题预算）。评测基线行按 (suite, case, version, full) 复用，避免重复烧钱。</li>
+  <li>成本接口的时长聚合在 SQLite 侧显式 <code>CAST(ROUND(SUM(julianday(finished_at)-julianday(started_at))*86400000) AS INTEGER)</code>：<code>julianday</code> 运算返回 REAL，不能直接扫进 Go 的 <code>int64</code>；毫秒口径不变，只做四舍五入，空时间戳仍由 <code>NULLIF</code> 跳过。</li>
 </ul>
 
 <h3>21.3 采纳收敛：从 A/B 到准入</h3>
@@ -1956,6 +1959,7 @@ lane_count = 1 → lane_imbalance = 1.00（永远不触发）</code></pre>
     <tr><td>2026-11-23</td><td>11.4–11.6 时间四件套、并行/派发、等待与质量指标（墙钟、并行加速、串行损失、分派失衡等）</td><td>代码：<code>workflow.go:197-671</code>、<code>rsi_analyze.go:33-44</code></td></tr>
     <tr><td>2026-11-23</td><td>11.7–11.10 阈值表、五步分析法、场景 A 读数演算、口径与坑</td><td>同上 ＋ 场景 A 设计推演（示意数字）</td></tr>
     <tr><td>2026-12-02</td><td>19 全章重写（RSI 闭环 12 节）、20–21 重写、24.1/24.3/24.5–24.7/24.9–24.10 口径修正、新增 24.11 评测词条</td><td>代码：<code>eval.go</code>、<code>eval_training.go</code>、<code>eval_admission.go</code>、<code>eval_patch.go</code>、<code>eval_judge_agent.go</code>、<code>eval_proposer_agent.go</code>、<code>rsi_analyze.go</code>、<code>rsi_translate.go</code>；设计：<code>docs/design/RSI-SCOPE-2026-12.md</code></td></tr>
+    <tr><td>2026-12-04</td><td>训练页改为按工作流成卡、评测集上首页并支持深链；评测集绑定小队、三角色快速配置即时生效；成本接口时长聚合显式整数化</td><td>代码：<code>web/app/training/page.tsx</code>、<code>web/app/training/eval/page.tsx</code>、<code>internal/service/usage.go</code>、<code>internal/service/eval.go</code>、<code>internal/server/handler/eval.go</code></td></tr>
   </tbody>
 </table>
 
@@ -2106,7 +2110,7 @@ lane_count = 1 → lane_imbalance = 1.00（永远不触发）</code></pre>
 <p style="color:var(--muted);font-size:13px;margin-top:18px">注：外部链接为写作时可达的一手页面（论文走 arXiv、产品走官方文档）；若某条链接日后失效，用标题 + 年份在 arXiv / 官方 docs 里检索即可定位。<b>本文只引用来源，不替来源背书</b>——取舍理由是正文第 1–24 章讲的工程约束。</p>
 
 <footer>
-  WorkLoop 项目规范与详细说明 · Phase A–D + §14 全量落地 · Phase E P1 已接入 · 更新于 2026-12-02<br>
+  WorkLoop 项目规范与详细说明 · Phase A–D + §14 全量落地 · Phase E P1 已接入 · 更新于 2026-12-04<br>
   维护约定：任何行为/架构/流程/接口/配置/运维变更，必须在同一 PR 同步更新本文档对应章节。文档地图与分工见 <a href="#ch12">第 12 章</a>；蓝图设计依据见 <code>BLUEPRINT-PROPOSAL.md</code>（§1–§14，含全部 schema 与决策记录）。案例数字为演示数据，非实测。
 </footer>
 

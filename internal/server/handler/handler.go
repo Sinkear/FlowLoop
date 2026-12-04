@@ -18,9 +18,13 @@ import (
 	"github.com/Sinkear/workloop/internal/logging"
 	"github.com/Sinkear/workloop/internal/notify"
 	"github.com/Sinkear/workloop/internal/service"
+	"github.com/Sinkear/workloop/internal/store"
 )
 
 type Handlers struct {
+	// Store backs read-only checks that do not belong to one service (eval
+	// config resolution / agent existence). Optional in tests.
+	Store    *store.Store
 	Runtime  *service.RuntimeService
 	Agent    *service.AgentService
 	Goal     *service.GoalService
@@ -164,6 +168,7 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /eval/constraints", h.addEvalConstraint)
 	mux.HandleFunc("POST /eval/cases/{id}/validate", h.validateEvalCase)
 	mux.HandleFunc("GET /eval/training", h.trainingStatus)
+	mux.HandleFunc("PUT /eval/training", h.saveTrainingConfig)
 
 	// RSI (训练分析): sessions, findings, overview.
 	// Loop 工作台 training tab: the six-stage training lifecycle per task.
@@ -224,6 +229,7 @@ func (h *Handlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /squads/{id}/roles", h.listSquadRoles)
 	mux.HandleFunc("POST /squads/{id}/roles", h.registerSquadRole)
 	mux.HandleFunc("DELETE /squads/{id}/roles/{name}", h.removeSquadRole)
+	mux.HandleFunc("GET /squads/{id}/projects", h.listSquadProjects)
 	mux.HandleFunc("GET /squad-roles", h.listAllSquadRoles)
 
 	mux.HandleFunc("GET /schedules", h.listSchedules)

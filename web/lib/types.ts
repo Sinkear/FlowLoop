@@ -1322,6 +1322,7 @@ export type EvalCase = {
 export type EvalSuite = {
   id: string;
   domain_id: string;
+  squad_id: string;
   blueprint_id: string;
   blueprint_version_id: string;
   version: number;
@@ -1331,6 +1332,28 @@ export type EvalSuite = {
   content_hash: string;
   created_at: string;
   frozen_at: string;
+};
+
+export type EvalTrainingRole = {
+  configured: boolean;
+  reason: string;
+  budget_usd: number;
+  timeout_seconds?: number;
+  assignee_type: string;
+  assignee_id: string;
+  assignee_name: string;
+};
+
+export type EvalTrainingStatus = {
+  executor: EvalTrainingRole;
+  judge: EvalTrainingRole;
+  proposer: EvalTrainingRole;
+};
+
+export type EvalTrainingConfigInput = {
+  executor_agent_id: string;
+  judge_agent_id: string;
+  proposer_agent_id: string;
 };
 export type StagedPatch = {
   role: "main" | "backup";
@@ -1363,6 +1386,7 @@ export type EvalRun = {
 // 下一轮。后端 /training/lifecycle 一次返回这些 join 结果，前端只做展示。
 export interface LoopSuite {
   id: string;
+  squad_id: string;
   version: number;
   status: "draft" | "frozen" | "retired";
   case_count: number;

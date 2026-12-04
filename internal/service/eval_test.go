@@ -110,6 +110,79 @@ func TestCreateSuiteVersions(t *testing.T) {
 	}
 }
 
+func TestListSuitesAllDomains(t *testing.T) {
+	es, firstDomain := evalCluster(t)
+	secondDomain := seedLevelDomain(t, es.st, "p-eval-2", AcceptanceHITL)
+	ctx := context.Background()
+	if _, err := es.CreateSuite(ctx, EvalSuite{DomainID: firstDomain, BlueprintVersionID: "bv-test"}); err != nil {
+		t.Fatalf("create first suite: %v", err)
+	}
+	if _, err := es.CreateSuite(ctx, EvalSuite{DomainID: secondDomain, BlueprintVersionID: "bv-test"}); err != nil {
+		t.Fatalf("create second suite: %v", err)
+	}
+
+	all, err := es.ListSuites(ctx, "", "")
+	if err != nil {
+		t.Fatalf("list all suites: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("all suites = %d, want 2", len(all))
+	}
+
+	one, err := es.ListSuites(ctx, firstDomain, "")
+	if err != nil {
+		t.Fatalf("list project suites: %v", err)
+	}
+	if len(one) != 1 || one[0].DomainID != firstDomain {
+		t.Fatalf("project suites = %+v", one)
+	}
+}
+
+func TestCreateSuiteBindsOwningSquad(t *testing.T) {
+	es, dom := evalCluster(t)
+	ctx := context.Background()
+	leader := seedAgent(t, es.st, "suite-leader")
+	squadID := "sq-eval"
+	if _, err := es.st.DB().Exec(
+		`INSERT INTO squad (id,name,leader_id,created_at) VALUES (?,?,?,?)`,
+		squadID, "suite-squad", leader, nowRFC3339()); err != nil {
+		t.Fatalf("seed squad: %v", err)
+	}
+	// evalCluster's bv-test belongs to bp-bv-test; make that workflow
+	// squad-owned so the suite can inherit both squad and project.
+	if _, err := es.st.DB().Exec(`UPDATE blueprint SET squad_id=? WHERE id='bp-bv-test'`, squadID); err != nil {
+		t.Fatalf("bind blueprint: %v", err)
+	}
+	if _, err := es.st.DB().Exec(
+		`INSERT INTO project_squad (domain_id,squad_id,created_at) VALUES (?,?,?)`,
+		dom, squadID, nowRFC3339()); err != nil {
+		t.Fatalf("seed project squad: %v", err)
+	}
+
+	su, err := es.CreateSuite(ctx, EvalSuite{
+		// domain omitted on purpose: one squad project resolves it.
+		BlueprintVersionID: "bv-test",
+		SquadID:            squadID,
+	})
+	if err != nil {
+		t.Fatalf("create suite: %v", err)
+	}
+	if su.SquadID != squadID || su.DomainID != dom {
+		t.Fatalf("suite binding = squad %q domain %q, want %q / %q", su.SquadID, su.DomainID, squadID, dom)
+	}
+
+	bySquad, err := es.ListSuites(ctx, "", squadID)
+	if err != nil {
+		t.Fatalf("list by squad: %v", err)
+	}
+	if len(bySquad) != 1 || bySquad[0].ID != su.ID {
+		t.Fatalf("squad suites = %+v", bySquad)
+	}
+	if _, err := es.CreateSuite(ctx, EvalSuite{DomainID: dom, BlueprintVersionID: "bv-test", SquadID: "sq-other"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("a suite must not claim a workflow owned by another squad, got %v", err)
+	}
+}
+
 func TestValidateCaseTwoSided(t *testing.T) {
 	es, dom := evalCluster(t)
 	ctx := context.Background()

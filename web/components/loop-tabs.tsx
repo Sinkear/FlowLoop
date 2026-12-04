@@ -1,6 +1,6 @@
 "use client";
 
-// Loop 工作台的三个分页：消息中心 / 训练 / 成本。
+// Loop 工作台的三个分页：消息中心 / Loop / 成本。
 // 它们是同一件事的三个观察面（要我拍板什么 → 闭环跑到哪 → 花了多少），
 // 所以用页内分页而不是三个平级导航项。导航里的下拉列表与这里指向同一组
 // 路由，高亮口径也一致：/training 下的详情页仍算「训练」。
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/dashboard", label: "消息中心", icon: Inbox },
-  { href: "/training", label: "训练", icon: Dumbbell },
+  { href: "/training", label: "Loop", icon: Dumbbell },
   { href: "/costs", label: "成本", icon: Coins },
 ] as const;
 

@@ -63,6 +63,7 @@ const (
 type EvalSuite struct {
 	ID                 string `json:"id"`
 	DomainID           string `json:"domain_id"`
+	SquadID            string `json:"squad_id"`
 	BlueprintID        string `json:"blueprint_id"`
 	BlueprintVersionID string `json:"blueprint_version_id"`
 	Version            int    `json:"version"`
@@ -184,30 +185,17 @@ func NewEvalService(st *store.Store, bus *events.Bus) *EvalService {
 
 // CreateSuite opens a new draft. Version 0 means "next version for this
 // (domain, blueprint)" — the first is 1; a change after freezing opens 2.
+//
+// A suite follows the squad that owns its pinned workflow. Callers may pass
+// squad_id explicitly (the UI does) to make the binding visible in the API;
+// the server still derives it from the workflow and refuses a mismatch. When
+// the caller omits domain_id, a squad with exactly one project fills it in.
 func (s *EvalService) CreateSuite(ctx context.Context, su EvalSuite) (*EvalSuite, error) {
-	if su.DomainID == "" {
-		return nil, NewFieldRequiredError("domain_id")
-	}
 	if su.Source == "" {
 		su.Source = "conversation"
 	}
 	if su.Source != "conversation" && su.Source != "history" {
 		return nil, NewValidationError("source must be conversation or history")
-	}
-	if err := mustExist(ctx, s.st, `SELECT COUNT(*) FROM domain WHERE id=?`, su.DomainID, "domain"); err != nil {
-		return nil, err
-	}
-	if su.BlueprintID != "" {
-		if err := mustExist(ctx, s.st, `SELECT COUNT(*) FROM blueprint WHERE id=?`, su.BlueprintID, "blueprint"); err != nil {
-			return nil, err
-		}
-	}
-	if su.Version <= 0 {
-		next, err := s.nextSuiteVersion(ctx, su.DomainID, su.BlueprintID)
-		if err != nil {
-			return nil, err
-		}
-		su.Version = next
 	}
 	// Validating a cascade against "whatever is published now" would make the
 	// same rubric pass today and fail tomorrow. A suite pins the version it is
@@ -216,11 +204,13 @@ func (s *EvalService) CreateSuite(ctx context.Context, su EvalSuite) (*EvalSuite
 		return nil, NewFieldRequiredError("blueprint_version_id")
 	}
 	// The pin must exist (otherwise the suite is born dead) and, when a
-	// blueprint id was given, belong to it. The version's own blueprint is
-	// derived so the two columns cannot disagree.
-	var pinnedBlueprint string
+	// blueprint id was given, belong to it. The version's own blueprint and
+	// owning squad are derived so those columns cannot disagree.
+	var pinnedBlueprint, pinnedSquad string
 	if err := s.st.DB().QueryRowContext(ctx,
-		`SELECT blueprint_id FROM blueprint_version WHERE id=?`, su.BlueprintVersionID).Scan(&pinnedBlueprint); err != nil {
+		`SELECT bv.blueprint_id, COALESCE(b.squad_id,'')
+		   FROM blueprint_version bv JOIN blueprint b ON b.id=bv.blueprint_id
+		  WHERE bv.id=?`, su.BlueprintVersionID).Scan(&pinnedBlueprint, &pinnedSquad); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, NewValidationError(fmt.Sprintf("blueprint version %q does not exist", su.BlueprintVersionID))
 		}
@@ -231,6 +221,40 @@ func (s *EvalService) CreateSuite(ctx context.Context, su EvalSuite) (*EvalSuite
 			"blueprint version %s belongs to blueprint %s, not %s", su.BlueprintVersionID, pinnedBlueprint, su.BlueprintID))
 	}
 	su.BlueprintID = pinnedBlueprint
+	if su.SquadID != "" && su.SquadID != pinnedSquad {
+		if pinnedSquad == "" {
+			return nil, NewValidationError(fmt.Sprintf(
+				"blueprint %s has no owning squad; bind it to a squad before creating an eval suite", su.BlueprintID))
+		}
+		return nil, NewValidationError(fmt.Sprintf(
+			"blueprint version %s belongs to squad %s, not %s", su.BlueprintVersionID, pinnedSquad, su.SquadID))
+	}
+	su.SquadID = pinnedSquad
+	if su.SquadID != "" {
+		if err := mustExist(ctx, s.st, `SELECT COUNT(*) FROM squad WHERE id=?`, su.SquadID, "squad"); err != nil {
+			return nil, err
+		}
+	}
+	if su.DomainID == "" {
+		dom, err := s.resolveSquadProject(ctx, su.SquadID)
+		if err != nil {
+			return nil, err
+		}
+		su.DomainID = dom
+	}
+	if su.DomainID == "" {
+		return nil, NewFieldRequiredError("domain_id")
+	}
+	if err := mustExist(ctx, s.st, `SELECT COUNT(*) FROM domain WHERE id=?`, su.DomainID, "domain"); err != nil {
+		return nil, err
+	}
+	if su.Version <= 0 {
+		next, err := s.nextSuiteVersion(ctx, su.DomainID, su.BlueprintID)
+		if err != nil {
+			return nil, err
+		}
+		su.Version = next
+	}
 	su.ID = newID()
 	su.Status = SuiteDraft
 	su.CaseCount = 0
@@ -241,9 +265,9 @@ func (s *EvalService) CreateSuite(ctx context.Context, su EvalSuite) (*EvalSuite
 	// second caller (three attempts is far beyond any real contention).
 	for attempt := 0; ; attempt++ {
 		_, err := s.st.DB().ExecContext(ctx,
-			`INSERT INTO eval_suite (id,domain_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at)
-			 VALUES (?,?,?,?,?,?,?,0,'',?,'')`,
-			su.ID, su.DomainID, su.BlueprintID, su.BlueprintVersionID, su.Version, su.Source, su.Status, su.CreatedAt)
+			`INSERT INTO eval_suite (id,domain_id,squad_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at)
+			 VALUES (?,?,?,?,?,?,?,?,0,'',?,'')`,
+			su.ID, su.DomainID, su.SquadID, su.BlueprintID, su.BlueprintVersionID, su.Version, su.Source, su.Status, su.CreatedAt)
 		if err == nil {
 			return &su, nil
 		}
@@ -258,13 +282,42 @@ func (s *EvalService) CreateSuite(ctx context.Context, su EvalSuite) (*EvalSuite
 	}
 }
 
+// resolveSquadProject returns the squad's project when the membership is
+// unambiguous. Zero or multiple projects require the caller to choose.
+func (s *EvalService) resolveSquadProject(ctx context.Context, squadID string) (string, error) {
+	if squadID == "" {
+		return "", nil
+	}
+	rows, err := s.st.DB().QueryContext(ctx,
+		`SELECT domain_id FROM project_squad WHERE squad_id=? ORDER BY created_at LIMIT 2`, squadID)
+	if err != nil {
+		return "", fmt.Errorf("resolve squad project: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		out = append(out, id)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if len(out) == 1 {
+		return out[0], nil
+	}
+	return "", nil
+}
+
 // GetSuite loads a suite with its cases (drafts included, points attached).
 func (s *EvalService) GetSuite(ctx context.Context, id string) (*EvalSuite, error) {
 	var su EvalSuite
 	err := s.st.DB().QueryRowContext(ctx,
-		`SELECT id,domain_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at
+		`SELECT id,domain_id,squad_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at
 		 FROM eval_suite WHERE id=?`, id).Scan(
-		&su.ID, &su.DomainID, &su.BlueprintID, &su.BlueprintVersionID, &su.Version, &su.Source, &su.Status,
+		&su.ID, &su.DomainID, &su.SquadID, &su.BlueprintID, &su.BlueprintVersionID, &su.Version, &su.Source, &su.Status,
 		&su.CaseCount, &su.ContentHash, &su.CreatedAt, &su.FrozenAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -275,11 +328,27 @@ func (s *EvalService) GetSuite(ctx context.Context, id string) (*EvalSuite, erro
 	return &su, nil
 }
 
-// ListSuites returns a project's suites, newest first.
-func (s *EvalService) ListSuites(ctx context.Context, domainID string) ([]EvalSuite, error) {
-	rows, err := s.st.DB().QueryContext(ctx,
-		`SELECT id,domain_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at
-		 FROM eval_suite WHERE domain_id=? ORDER BY version DESC, created_at DESC`, domainID)
+// ListSuites returns suites newest first. Empty filters mean "all", matching
+// the eval page's default view (no project/squad gate). squadID is the primary
+// grouping axis; domainID remains an optional project filter.
+func (s *EvalService) ListSuites(ctx context.Context, domainID, squadID string) ([]EvalSuite, error) {
+	q := `SELECT id,domain_id,squad_id,blueprint_id,blueprint_version_id,version,source,status,case_count,content_hash,created_at,frozen_at
+	        FROM eval_suite`
+	args := []any{}
+	var where []string
+	if domainID != "" {
+		where = append(where, "domain_id=?")
+		args = append(args, domainID)
+	}
+	if squadID != "" {
+		where = append(where, "squad_id=?")
+		args = append(args, squadID)
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	q += ` ORDER BY created_at DESC, version DESC`
+	rows, err := s.st.DB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list eval suites: %w", err)
 	}
@@ -287,7 +356,7 @@ func (s *EvalService) ListSuites(ctx context.Context, domainID string) ([]EvalSu
 	out := []EvalSuite{}
 	for rows.Next() {
 		var su EvalSuite
-		if err := rows.Scan(&su.ID, &su.DomainID, &su.BlueprintID, &su.BlueprintVersionID, &su.Version, &su.Source,
+		if err := rows.Scan(&su.ID, &su.DomainID, &su.SquadID, &su.BlueprintID, &su.BlueprintVersionID, &su.Version, &su.Source,
 			&su.Status, &su.CaseCount, &su.ContentHash, &su.CreatedAt, &su.FrozenAt); err != nil {
 			return nil, fmt.Errorf("scan eval suite: %w", err)
 		}

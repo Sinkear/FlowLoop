@@ -24,6 +24,17 @@ const (
 	defaultTrainingCaseBudget   = 1.0
 )
 
+// Exported setting names let the HTTP quick-setup write the same keys the
+// resolver reads (and keeps handler/config drift visible in one place).
+const (
+	TrainingAssigneeTypeSetting = trainingAssigneeTypeKey
+	TrainingAssigneeIDSetting   = trainingAssigneeIDKey
+	JudgeAssigneeTypeSetting    = judgeAssigneeTypeKey
+	JudgeAssigneeIDSetting      = judgeAssigneeIDKey
+	ProposerAssigneeTypeSetting = proposerAssigneeTypeKey
+	ProposerAssigneeIDSetting   = proposerAssigneeIDKey
+)
+
 // TrainingConfig is the resolved probe configuration.
 type TrainingConfig struct {
 	AssigneeType string
@@ -274,4 +285,28 @@ func NewAgentProposer(goals *GoalService, st *store.Store, cfg ProposerConfig) *
 		Goals: goals, Store: st, Title: "rsi:propose",
 		Spec: JudgeSpec{AssigneeType: cfg.AssigneeType, AssigneeID: cfg.AssigneeID, BudgetUSD: cfg.BudgetUSD, Timeout: cfg.Timeout},
 	}}
+}
+
+// BuildEvalRuntime assembles the three optional eval roles from resolved
+// settings. Handlers call it per request so a just-saved quick configuration
+// takes effect without restarting the daemon. nil means execution endpoints
+// stay at 409; read/edit endpoints keep working.
+func BuildEvalRuntime(goals *GoalService, st *store.Store, training TrainingConfig, judge JudgeConfig, proposer ProposerConfig) *EvalRuntime {
+	if goals == nil || st == nil {
+		return nil
+	}
+	rt := &EvalRuntime{}
+	if training.Configured() {
+		rt.Executor = NewTrainingExecutor(goals, st, training)
+	}
+	if judge.Configured() {
+		rt.Judge = NewAgentJudge(goals, st, judge)
+	}
+	if proposer.Configured() {
+		rt.Proposer = NewAgentProposer(goals, st, proposer)
+	}
+	if rt.Executor == nil && rt.Judge == nil && rt.Proposer == nil {
+		return nil
+	}
+	return rt
 }

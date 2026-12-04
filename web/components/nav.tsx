@@ -53,7 +53,7 @@ type NavItem = {
 // 有没有撑满」。所以它们是同一个导航项下的分页，而不是平级入口。
 const LOOP_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "消息中心", icon: Inbox },
-  { href: "/training", label: "训练", icon: Dumbbell },
+  { href: "/training", label: "Loop", icon: Dumbbell },
   { href: "/costs", label: "成本", icon: Coins },
 ];
 
@@ -180,7 +180,7 @@ export function Nav() {
             title="Loop 工作台"
             items={[
               { href: "/dashboard", label: "消息中心", badge: unseenCount },
-              { href: "/training", label: "训练" },
+              { href: "/training", label: "Loop" },
               { href: "/costs", label: "成本" },
             ]}
             onNavigate={() => setMobileOpen(false)}

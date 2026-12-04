@@ -22,6 +22,10 @@ func TestProjectSquadMembershipIndependentOfConnection(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list membership = %v, %v", list, err)
 	}
+	bySquad, err := ps.ListBySquad(ctx, squadID)
+	if err != nil || len(bySquad) != 1 || bySquad[0].DomainID != domainID {
+		t.Fatalf("list by squad = %v, %v", bySquad, err)
+	}
 
 	// Idempotent: adding twice does not duplicate.
 	if _, err := ps.Add(ctx, domainID, squadID); err != nil {

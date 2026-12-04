@@ -16,6 +16,15 @@ func (h *Handlers) listProjectSquads(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out, err)
 }
 
+func (h *Handlers) listSquadProjects(w http.ResponseWriter, r *http.Request) {
+	if h.ProjectSquad == nil {
+		writeErr(w, http.StatusServiceUnavailable, service.NewValidationError("project squad service not configured"))
+		return
+	}
+	out, err := h.ProjectSquad.ListBySquad(r.Context(), r.PathValue("id"))
+	writeJSON(w, out, err)
+}
+
 func (h *Handlers) addProjectSquad(w http.ResponseWriter, r *http.Request) {
 	if h.ProjectSquad == nil {
 		writeErr(w, http.StatusServiceUnavailable, service.NewValidationError("project squad service not configured"))

@@ -133,6 +133,66 @@ func TestEvalHTTPRoutes(t *testing.T) {
 	}
 }
 
+func TestSaveTrainingConfigAllowsSharedAgent(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := "2026-01-01T00:00:00Z"
+	if _, err := st.DB().Exec(`INSERT INTO runtime (id,name,created_at) VALUES ('rt-eval','rt-eval',?)`, now); err != nil {
+		t.Fatalf("seed runtime: %v", err)
+	}
+	for _, id := range []string{"a-exec", "a-judge", "a-prop"} {
+		if _, err := st.DB().Exec(
+			`INSERT INTO agent (id,name,runtime_id,created_at) VALUES (?,?, 'rt-eval',?)`,
+			id, id, now); err != nil {
+			t.Fatalf("seed agent %s: %v", id, err)
+		}
+	}
+
+	bus := events.NewBus()
+	h := &Handlers{
+		Store:    st,
+		Agent:    service.NewAgentService(st, bus),
+		Goal:     service.NewGoalService(st, bus),
+		Settings: service.NewSettingsService(st),
+		Eval:     service.NewEvalService(st, bus),
+	}
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	req := httptest.NewRequest(http.MethodPut, "/eval/training",
+		strings.NewReader(`{"executor_agent_id":"a-exec","judge_agent_id":"a-exec","proposer_agent_id":"a-exec"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save shared agent config: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/eval/training", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("training status: %d %s", rec.Code, rec.Body.String())
+	}
+	var status map[string]map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	for _, role := range []string{"executor", "judge", "proposer"} {
+		if status[role]["configured"] != true {
+			t.Fatalf("%s should be configured after save: %+v", role, status[role])
+		}
+		if status[role]["assignee_id"] != "a-exec" {
+			t.Fatalf("%s assignee = %+v", role, status[role])
+		}
+		if status[role]["assignee_name"] != "a-exec" {
+			t.Fatalf("%s name = %+v", role, status[role])
+		}
+	}
+}
+
 type acceptJudge struct{}
 
 func (acceptJudge) JudgeCase(_ context.Context, _ service.CaseInput, _ string, points []service.EvalPoint) ([]service.PointVerdict, error) {

@@ -355,6 +355,8 @@ export const setDomainWebhookSecret = (id: string, secret: string) =>
 // ── ProjectSquad（小队加入项目：不依赖仓库/webhook） ──
 export const listProjectSquads = (domainId: string) =>
   api<ProjectSquad[]>(`/domains/${domainId}/squads`);
+export const listSquadProjects = (squadId: string) =>
+  api<ProjectSquad[]>(`/squads/${squadId}/projects`);
 export const addProjectSquad = (domainId: string, squadId: string) =>
   api<ProjectSquad>(`/domains/${domainId}/squads`, {
     method: "POST",
@@ -551,13 +553,17 @@ export const listBlueprints = (squadId?: string, domainId?: string) => {
 // ── Phase E 评测集（API 在 internal/server/handler/eval.go）────────────
 // 读接口在 daemon 上永远可用；执行接口（validate/rounds/rejudge）需要
 // executor + judge，未配置时服务端 409 并说明缺哪一半。
-export const listEvalSuites = (domainId?: string) =>
-  api<import("./types").EvalSuite[]>(
-    domainId ? `/eval/suites?domain_id=${encodeURIComponent(domainId)}` : "/eval/suites",
-  );
+export const listEvalSuites = (domainId?: string, squadId?: string) => {
+  const params = new URLSearchParams();
+  if (domainId) params.set("domain_id", domainId);
+  if (squadId) params.set("squad_id", squadId);
+  const query = params.toString();
+  return api<import("./types").EvalSuite[]>(`/eval/suites${query ? `?${query}` : ""}`);
+};
 
 export const createEvalSuite = (body: {
   domain_id: string;
+  squad_id?: string;
   blueprint_version_id: string;
   blueprint_id?: string;
   source?: "conversation" | "history";
@@ -596,11 +602,13 @@ export const listEvalRuns = (suiteId: string, limit = 200) =>
   api<import("./types").EvalRun[]>(`/eval/suites/${suiteId}/runs?limit=${limit}`);
 
 export const getEvalTrainingStatus = () =>
-  api<{
-    executor: { configured: boolean; reason: string; budget_usd: number; assignee_type: string };
-    judge: { configured: boolean; reason: string; budget_usd: number; timeout_seconds: number };
-    proposer: { configured: boolean; reason: string; budget_usd: number; timeout_seconds: number };
-  }>("/eval/training");
+  api<import("./types").EvalTrainingStatus>("/eval/training");
+
+export const saveEvalTrainingConfig = (body: import("./types").EvalTrainingConfigInput) =>
+  api<import("./types").EvalTrainingStatus>("/eval/training", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
 
 // proposer 出的是一个闭枚举 patch 对象，平台校验后落成草稿版本；发布仍归人。
 export const proposeEvalPatch = (suiteId: string, baseVersionId: string) =>

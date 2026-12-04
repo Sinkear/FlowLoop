@@ -99,6 +99,7 @@ import {
   setDomainWebhookSecret,
   listConnections,
   listProjectSquads,
+  listSquadProjects,
   addProjectSquad,
   removeProjectSquad,
   createSquadConnection,
@@ -150,6 +151,7 @@ import {
   freezeEvalSuite,
   listEvalRuns,
   getEvalTrainingStatus,
+  saveEvalTrainingConfig,
   proposeEvalPatch,
 } from "./api";
 import { useWSEvent } from "./ws";
@@ -207,6 +209,7 @@ export const qk = {
   domainWebhook: (id: string) => ["domainWebhook", id] as const,
   connections: ["connections"] as const,
   projectSquads: (domainId: string) => ["project-squads", domainId] as const,
+  squadProjects: (squadId: string) => ["squad-projects", squadId] as const,
   connectionsBySquad: (squadId: string) => ["connections", { squad_id: squadId }] as const,
   connectionWebhook: (id: string) => ["connectionWebhook", id] as const,
   im: ["im"] as const,
@@ -949,6 +952,13 @@ export function useProjectSquads(domainId: string) {
     enabled: !!domainId,
   });
 }
+export function useSquadProjects(squadId?: string) {
+  return useQuery({
+    queryKey: qk.squadProjects(squadId ?? ""),
+    queryFn: () => listSquadProjects(squadId!),
+    enabled: !!squadId,
+  });
+}
 export function useAddProjectSquad() {
   const qc = useQueryClient();
   return useMutation({
@@ -1586,10 +1596,10 @@ export function useBlueprintAB(blueprintId: string | null, goalA: string | null,
 }
 
 // ── Phase E 评测集：suite 是版本化的（冻结后不可改），因此 key 带 id。
-export function useEvalSuites(domainId?: string) {
+export function useEvalSuites(domainId?: string, squadId?: string) {
   return useQuery({
-    queryKey: ["eval-suites", domainId ?? ""],
-    queryFn: () => listEvalSuites(domainId),
+    queryKey: ["eval-suites", domainId ?? "", squadId ?? ""],
+    queryFn: () => listEvalSuites(domainId, squadId),
   });
 }
 
@@ -1611,6 +1621,16 @@ export function useEvalRuns(suiteId?: string) {
 
 export function useEvalTrainingStatus() {
   return useQuery({ queryKey: ["eval-training"], queryFn: getEvalTrainingStatus });
+}
+
+export function useSaveEvalTrainingConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: saveEvalTrainingConfig,
+    onSuccess: (data) => {
+      qc.setQueryData(["eval-training"], data);
+    },
+  });
 }
 
 export function useCreateEvalSuite() {

@@ -78,7 +78,7 @@ SELECT g.id, g.title, g.status, g.execution_mode, g.domain_id, g.created_at,
        COALESCE(a.cost, 0), COALESCE(a.cur, ''), COALESCE(a.ctx_used, 0),
        COALESCE(a.ctx_size, 0), COALESCE(a.ctx_ratio, 0), COALESCE(a.sessions, 0),
        (SELECT COUNT(*) FROM run r WHERE r.goal_id = g.id),
-       (SELECT COALESCE(SUM((julianday(NULLIF(r.finished_at, '')) - julianday(NULLIF(r.started_at, ''))) * 86400000), 0)
+       (SELECT CAST(ROUND(COALESCE(SUM((julianday(NULLIF(r.finished_at, '')) - julianday(NULLIF(r.started_at, ''))) * 86400000), 0)) AS INTEGER)
           FROM run r WHERE r.goal_id = g.id)
   FROM goal g LEFT JOIN agg a ON a.goal_id = g.id
  WHERE julianday(g.created_at) >= julianday(?)

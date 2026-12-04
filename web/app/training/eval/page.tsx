@@ -8,19 +8,27 @@
 // 版面：左「版本列表」右「版本详情」的主从结构。评测集天然是多版本对象，
 // 上下堆叠会让「我在看哪个版本」和「还有哪些版本」抢同一块注意力。
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowUpRight,
+  Bot,
   CheckCircle2,
   FlaskConical,
   ListChecks,
   Play,
   Plus,
+  Search,
+  Settings2,
   Snowflake,
   Sparkles,
+  Users,
 } from "lucide-react";
 import {
   Button,
+  Dialog,
   Empty,
   Field,
   PageBody,
@@ -32,6 +40,9 @@ import {
 } from "@/components/ui";
 import {
   useAddEvalCase,
+  useAgents,
+  useBlueprint,
+  useBlueprints,
   useCreateEvalSuite,
   useDomains,
   useEvalRuns,
@@ -40,9 +51,20 @@ import {
   useEvalTrainingStatus,
   useFreezeEvalSuite,
   useProposeEvalPatch,
+  useSaveEvalTrainingConfig,
+  useSquadProjects,
+  useSquads,
 } from "@/lib/queries";
 import { cn, relTime } from "@/lib/utils";
-import type { EvalCase, EvalRun, EvalSuite } from "@/lib/types";
+import type {
+  Blueprint,
+  Domain,
+  EvalCase,
+  EvalRun,
+  EvalSuite,
+  EvalTrainingStatus,
+  Squad,
+} from "@/lib/types";
 
 const SUITE_STATUS: Record<string, { label: string; tone: Tone }> = {
   draft: { label: "草稿", tone: "neutral" },
@@ -133,68 +155,247 @@ function shortId(id: string) {
   return id ? `${id.slice(0, 8)}…` : "—";
 }
 
-// ── 新建版本 ──
-function NewSuiteForm({ domainId }: { domainId: string }) {
-  const [open, setOpen] = useState(false);
-  const [versionID, setVersionID] = useState("");
+// ── 新建评测集：小队 → 工作流 → 钉住版本 → 执行项目 ──
+function CreateSuiteDialog({
+  initialSquadId,
+  onClose,
+  onCreated,
+}: {
+  initialSquadId?: string;
+  onClose: () => void;
+  onCreated: (suite: EvalSuite) => void;
+}) {
+  const squads = useSquads();
+  const domains = useDomains();
+  const blueprints = useBlueprints();
+  const [squadId, setSquadId] = useState(initialSquadId ?? "");
+  const [workflowId, setWorkflowId] = useState("");
+  const [versionId, setVersionId] = useState("");
+  const [domainId, setDomainId] = useState("");
   const [source, setSource] = useState<"conversation" | "history">("conversation");
   const create = useCreateEvalSuite();
+  const projects = useSquadProjects(squadId || undefined);
+  const workflow = useBlueprint(workflowId);
 
-  if (!open) {
-    return (
-      <Button variant="ghost" className="w-full justify-start gap-1.5 text-xs" onClick={() => setOpen(true)}>
-        <Plus className="h-3.5 w-3.5" />
-        新建版本
-      </Button>
-    );
-  }
+  const squadList = squads.data ?? [];
+  const workflows = useMemo(
+    () => (blueprints.data ?? []).filter((b) => b.squad_id === squadId),
+    [blueprints.data, squadId],
+  );
+  const published = useMemo(
+    () =>
+      (workflow.data?.versions ?? [])
+        .filter((v) => v.status === "published")
+        .slice()
+        .sort((a, b) => b.version - a.version),
+    [workflow.data],
+  );
+  const projectIds = useMemo(
+    () => new Set((projects.data ?? []).map((p) => p.domain_id)),
+    [projects.data],
+  );
+  const projectOptions = useMemo(
+    () =>
+      projectIds.size
+        ? (domains.data ?? []).filter((d) => projectIds.has(d.id))
+        : (domains.data ?? []),
+    [domains.data, projectIds],
+  );
+
+  useEffect(() => {
+    if (!squadId && squadList.length) setSquadId(initialSquadId || squadList[0].id);
+  }, [initialSquadId, squadId, squadList]);
+
+  useEffect(() => {
+    if (!workflowId && workflows.length) setWorkflowId(workflows[0].id);
+  }, [workflowId, workflows]);
+
+  useEffect(() => {
+    if (!published.length) {
+      if (versionId) setVersionId("");
+      return;
+    }
+    if (!published.some((v) => v.id === versionId)) setVersionId(published[0].id);
+  }, [published, versionId]);
+
+  useEffect(() => {
+    if (!squadId || !projects.isFetched || domainId) return;
+    if ((projects.data?.length ?? 0) === 1) setDomainId(projects.data![0].domain_id);
+  }, [domainId, projects.data, projects.isFetched, squadId]);
+
+  const chooseSquad = (id: string) => {
+    setSquadId(id);
+    setWorkflowId("");
+    setVersionId("");
+    setDomainId("");
+  };
+
+  const noSquads = squads.isFetched && squadList.length === 0;
+  const noWorkflows = !!squadId && blueprints.isFetched && workflows.length === 0;
+  const noPublished = !!workflowId && workflow.isFetched && published.length === 0;
 
   return (
-    <div className="grid gap-2.5 border-t border-line p-3">
-      <p className="text-xs leading-relaxed text-ink-3">
-        一个评测集就是一个不可变版本：钉住一个工作流版本，之后加用例、冻结，内容再也改不了；要改就再开一个版本。
-      </p>
-      <Field label="钉住的工作流版本 id">
-        <input
-          className={inputCls}
-          placeholder="blueprint version id"
-          value={versionID}
-          onChange={(e) => setVersionID(e.target.value)}
-        />
-      </Field>
-      <Field label="来源">
-        <select
-          className={inputCls}
-          value={source}
-          onChange={(e) => setSource(e.target.value as "conversation" | "history")}
-        >
-          <option value="conversation">对话式生成</option>
-          <option value="history">历史任务反向生成</option>
-        </select>
-      </Field>
-      <ErrorNote error={create.error} />
-      <div className="flex items-center gap-2">
-        <Button
-          disabled={!domainId || !versionID || create.isPending}
-          onClick={() =>
-            create.mutate(
-              { domain_id: domainId, blueprint_version_id: versionID, source },
-              {
-                onSuccess: () => {
-                  setVersionID("");
-                  setOpen(false);
+    <Dialog
+      title="新建评测集"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            disabled={!squadId || !workflowId || !versionId || !domainId || create.isPending || noSquads}
+            onClick={() =>
+              create.mutate(
+                {
+                  domain_id: domainId,
+                  squad_id: squadId,
+                  blueprint_version_id: versionId,
+                  source,
                 },
-              },
-            )
-          }
-        >
-          新建评测集
-        </Button>
-        <Button variant="ghost" onClick={() => setOpen(false)}>
-          取消
-        </Button>
-      </div>
-    </div>
+                { onSuccess: onCreated },
+              )
+            }
+          >
+            {create.isPending ? "创建中…" : "创建评测集"}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-ink-2">
+        评测集跟着<b>小队</b>和<b>工作流</b>走：先选小队，再钉住该队一个已发布的工作流版本。冻结后内容不可改，要改就开下一个版本。
+      </p>
+
+      {noSquads ? (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
+          <p className="text-sm font-medium text-amber-200">还没有小队</p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-200/80">
+            评测集必须归属一支小队。先创建小队并添加执行成员，再回来建评测集。
+          </p>
+          <Link href="/squads" className="mt-3 inline-flex items-center gap-1 text-xs text-amber-200 hover:text-amber-100">
+            去小队页
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="小队" hint="评测集绑定到这支小队，后续按小队聚合查看。">
+              <select className={inputCls} value={squadId} onChange={(e) => chooseSquad(e.target.value)}>
+                <option value="">选择小队…</option>
+                {squadList.map((sq) => (
+                  <option key={sq.id} value={sq.id}>
+                    {sq.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="工作流" hint="只能选本队工作流；版本必须已发布。">
+              <select
+                className={inputCls}
+                value={workflowId}
+                onChange={(e) => {
+                  setWorkflowId(e.target.value);
+                  setVersionId("");
+                }}
+                disabled={!squadId}
+              >
+                <option value="">{squadId ? "选择工作流…" : "先选小队"}</option>
+                {workflows.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.latest_version_id ? "" : "（无已发布版本）"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="钉住版本" hint="同题实验只比较这个版本及其候选补丁。">
+              <select
+                className={inputCls}
+                value={versionId}
+                onChange={(e) => setVersionId(e.target.value)}
+                disabled={!workflowId || published.length === 0}
+              >
+                <option value="">
+                  {workflow.isLoading ? "读取版本…" : published.length ? "选择版本…" : "没有已发布版本"}
+                </option>
+                {published.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    v{v.version} · {v.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="执行项目"
+              hint={
+                (projects.data?.length ?? 0) === 1
+                  ? "小队只有一个项目，已自动带入。"
+                  : (projects.data?.length ?? 0) === 0
+                    ? "小队还没加入项目；先选一个执行环境，建议随后把小队加入该项目。"
+                    : "小队关联多个项目，请选择本次评测在哪个项目执行。"
+              }
+            >
+              <select className={inputCls} value={domainId} onChange={(e) => setDomainId(e.target.value)}>
+                <option value="">选择项目…</option>
+                {projectOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          {noWorkflows ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+              这支小队还没有工作流。评测集需要钉住一个工作流版本。
+              <Link
+                href={`/workflows/new?squad=${encodeURIComponent(squadId)}`}
+                className="ml-2 inline-flex items-center gap-1 underline underline-offset-2"
+              >
+                新建工作流
+                <ArrowUpRight className="h-3 w-3" />
+              </Link>
+            </div>
+          ) : null}
+          {noPublished ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+              这个工作流还没有已发布版本。先发布一个版本，评测才能钉住可复现的基线。
+              <Link
+                href={`/workflows/${encodeURIComponent(workflowId)}`}
+                className="ml-2 inline-flex items-center gap-1 underline underline-offset-2"
+              >
+                打开工作流
+                <ArrowUpRight className="h-3 w-3" />
+              </Link>
+            </div>
+          ) : null}
+
+          <Field label="来源" hint="对话式生成读工作流与历史对话；历史反向生成从已通过的任务抽题。">
+            <select
+              className={inputCls}
+              value={source}
+              onChange={(e) => setSource(e.target.value as "conversation" | "history")}
+            >
+              <option value="conversation">对话式生成</option>
+              <option value="history">历史任务反向生成</option>
+            </select>
+          </Field>
+
+          <div className="rounded-lg border border-line bg-surface-2/50 px-3.5 py-2.5 text-xs text-ink-3">
+            {squadList.find((s) => s.id === squadId)?.name || "未选小队"}
+            {" · "}
+            {workflows.find((b) => b.id === workflowId)?.name || "未选工作流"}
+            {" · "}
+            {published.find((v) => v.id === versionId) ? `v${published.find((v) => v.id === versionId)!.version}` : "未选版本"}
+            {" · "}
+            {domains.data?.find((d) => d.id === domainId)?.name || "未选项目"}
+          </div>
+        </>
+      )}
+      <ErrorNote error={create.error} />
+    </Dialog>
   );
 }
 
@@ -390,7 +591,17 @@ function RunsTable({ runs, cases }: { runs: EvalRun[]; cases: EvalCase[] }) {
 }
 
 // ── 版本详情 ──
-function SuiteDetail({ suiteId }: { suiteId: string }) {
+function SuiteDetail({
+  suiteId,
+  squadName,
+  workflowName,
+  domainName,
+}: {
+  suiteId: string;
+  squadName?: string;
+  workflowName?: string;
+  domainName?: string;
+}) {
   const { data, isLoading } = useEvalSuite(suiteId);
   const runs = useEvalRuns(suiteId);
   const freeze = useFreezeEvalSuite();
@@ -417,7 +628,7 @@ function SuiteDetail({ suiteId }: { suiteId: string }) {
   return (
     <div className="grid gap-5">
       <SectionCard
-        title={`v${suite.version} · 评测集`}
+        title={`${workflowName || suite.blueprint_id || "工作流"} · v${suite.version}`}
         action={
           suite.status === "draft" ? (
             <Button disabled={freeze.isPending} onClick={() => freeze.mutate(suite.id)} className="gap-1.5">
@@ -433,22 +644,43 @@ function SuiteDetail({ suiteId }: { suiteId: string }) {
         }
       >
         <div className="grid gap-4 p-4">
-          <div className="grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-2">
+          <div className="grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex items-center gap-2">
-              <span className="w-20 shrink-0 text-xs text-ink-3">来源</span>
-              <span className="text-ink-2">{suite.source === "history" ? "历史任务反向生成" : "对话式生成"}</span>
+              <span className="w-20 shrink-0 text-xs text-ink-3">小队</span>
+              <span className="truncate text-ink-2">{squadName || "未绑定小队"}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-20 shrink-0 text-xs text-ink-3">工作流</span>
+              {suite.blueprint_id ? (
+                <Link
+                  href={`/workflows/${suite.blueprint_id}`}
+                  className="truncate text-ink-2 hover:text-accent"
+                >
+                  {workflowName || shortId(suite.blueprint_id)}
+                </Link>
+              ) : (
+                <span className="text-ink-3">—</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-20 shrink-0 text-xs text-ink-3">执行项目</span>
+              <span className="truncate text-ink-2">{domainName || shortId(suite.domain_id)}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-20 shrink-0 text-xs text-ink-3">钉住版本</span>
               <Mono>{suite.blueprint_version_id}</Mono>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-20 shrink-0 text-xs text-ink-3">内容指纹</span>
-              {suite.content_hash ? <Mono>{suite.content_hash.slice(0, 12)}…</Mono> : <span className="text-ink-3">冻结时计算</span>}
+              <span className="w-20 shrink-0 text-xs text-ink-3">来源</span>
+              <span className="text-ink-2">{suite.source === "history" ? "历史任务反向生成" : "对话式生成"}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-20 shrink-0 text-xs text-ink-3">用例</span>
               <span className="text-ink-2">{suite.case_count} 条</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-20 shrink-0 text-xs text-ink-3">内容指纹</span>
+              {suite.content_hash ? <Mono>{suite.content_hash.slice(0, 12)}…</Mono> : <span className="text-ink-3">冻结时计算</span>}
             </div>
             <div className="flex items-center gap-2">
               <span className="w-20 shrink-0 text-xs text-ink-3">创建</span>
@@ -516,211 +748,576 @@ function SuiteDetail({ suiteId }: { suiteId: string }) {
   );
 }
 
-// ── 训练配置 ──
-function TrainingConfigCard() {
-  const training = useEvalTrainingStatus();
-  const unavailable = training.isError ? "状态接口不可用：daemon 可能还是旧版本（缺 /eval/training）" : "读取中…";
-  const roles = [
-    { key: "executor", label: "执行器", hint: "真跑用例，预算硬上限" },
-    { key: "judge", label: "判读者", hint: "只看任务 + 产物 + rubric" },
-    { key: "proposer", label: "提案者", hint: "只看工作流与失败用例标题" },
-  ] as const;
+// ── 评测角色配置：允许同一 agent 兼任，但明确建议三角色分开 ──
+const EVAL_ROLES = [
+  { key: "executor", label: "执行器", hint: "真跑用例；预算按题封顶" },
+  { key: "judge", label: "判读者", hint: "只看任务、产物与评分点" },
+  { key: "proposer", label: "提案者", hint: "只看工作流与失败用例标题" },
+] as const;
 
-  const rows = training.data;
-  const known = !!rows;
-  const ready = roles.filter((r) => rows?.[r.key]?.configured).length;
+function sharedAgentCount(status?: EvalTrainingStatus) {
+  const ids = EVAL_ROLES.map((r) => status?.[r.key]?.assignee_id).filter(Boolean) as string[];
+  return new Set(ids).size;
+}
+
+function EvalConfigDialog({ status, onClose }: { status?: EvalTrainingStatus; onClose: () => void }) {
+  const agents = useAgents();
+  const save = useSaveEvalTrainingConfig();
+  const choices = (agents.data ?? []).filter((a) => a.type !== "steward");
+  const [executorID, setExecutorID] = useState(status?.executor.assignee_id ?? "");
+  const [judgeID, setJudgeID] = useState(status?.judge.assignee_id ?? "");
+  const [proposerID, setProposerID] = useState(status?.proposer.assignee_id ?? "");
+  const selected = [executorID, judgeID, proposerID];
+  const unique = new Set(selected.filter(Boolean)).size;
+  const sameAgent = selected.every(Boolean) && unique < 3;
+  const canSave = selected.every(Boolean) && !save.isPending;
 
   return (
-    <SectionCard
-      title="训练配置"
-      action={<Pill tone={!known ? "muted" : ready === 3 ? "ok" : "warn"} mono>{known ? `${ready}/3 就绪` : "—"}</Pill>}
+    <Dialog
+      title="配置评测角色"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            disabled={!canSave}
+            onClick={() =>
+              save.mutate(
+                {
+                  executor_agent_id: executorID,
+                  judge_agent_id: judgeID,
+                  proposer_agent_id: proposerID,
+                },
+                { onSuccess: onClose },
+              )
+            }
+          >
+            {save.isPending ? "保存中…" : "保存并启用"}
+          </Button>
+        </>
+      }
     >
-      <div className="grid gap-px bg-line sm:grid-cols-3">
-        {roles.map((role) => {
-          const r = rows?.[role.key];
-          const configured = !!r?.configured;
-          return (
-            <div key={role.key} className="bg-surface-1 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-ink">{role.label}</span>
-                <Pill tone={configured ? "ok" : "warn"}>{configured ? "已配置" : "未配置"}</Pill>
-              </div>
-              <p className="mt-1 text-xs text-ink-3">{role.hint}</p>
-              {configured ? (
-                <p className="mt-2 font-mono text-[11px] text-ink-3">
-                  预算 ${r.budget_usd.toFixed(2)}
-                  {"timeout_seconds" in r && r.timeout_seconds ? ` · 超时 ${r.timeout_seconds}s` : ""}
-                </p>
-              ) : (
-                <p className="mt-2 break-words text-xs leading-relaxed text-amber-300">{r?.reason || unavailable}</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <p className="border-t border-line px-4 py-3 text-xs leading-relaxed text-ink-3">
-        三方身份必须分开：同一个 agent 既提案又判读会变成自评。缺任何一方时对应端点返回 409 并点名缺哪个键；读与编辑不受影响。
+      <p className="text-sm leading-relaxed text-ink-2">
+        三个角色现在<b>可以选同一个 agent</b>，平台不再硬性拦截；但强烈建议配成三个不同 agent——提案者与判读者重合会变成自评，结论容易失真。
       </p>
-    </SectionCard>
+      {choices.length >= 3 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2/40 px-3 py-2 text-xs text-ink-3">
+          <span>建议直接使用三名不同 agent。</span>
+          <Button
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              setExecutorID(choices[0].id);
+              setJudgeID(choices[1].id);
+              setProposerID(choices[2].id);
+            }}
+          >
+            一键填入三个不同 agent
+          </Button>
+        </div>
+      ) : null}
+      {choices.length > 0 && choices.length < 3 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <span>
+            当前只有 {choices.length} 个可用 agent。可以先复用同一身份把链路跑通，建议之后补齐到三名不同 agent。
+          </span>
+          <Link href="/agents" className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-amber-100">
+            去创建 agent
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
+        </div>
+      ) : null}
+      {choices.length === 0 ? (
+        <Empty icon={<Bot className="h-5 w-5" />}>
+          还没有可用的 agent。先创建一个 agent 并绑定 runtime，再回来配置评测角色。
+          <Link href="/agents" className="mt-2 block text-accent hover:text-accent-dim">
+            去创建 agent
+          </Link>
+        </Empty>
+      ) : (
+        <div className="grid gap-3">
+          {EVAL_ROLES.map((role) => {
+            const value =
+              role.key === "executor" ? executorID : role.key === "judge" ? judgeID : proposerID;
+            const setValue =
+              role.key === "executor" ? setExecutorID : role.key === "judge" ? setJudgeID : setProposerID;
+            return (
+              <Field key={role.key} label={role.label} hint={role.hint}>
+                <select className={inputCls} value={value} onChange={(e) => setValue(e.target.value)}>
+                  <option value="">选择 agent…</option>
+                  {choices.map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.name}
+                      {agent.model ? ` · ${agent.model}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            );
+          })}
+        </div>
+      )}
+      {sameAgent ? (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+          当前只用了 {unique} 个不同 agent。可以保存，但判读与提案共享身份会削弱独立性。
+        </p>
+      ) : unique === 3 ? (
+        <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          三个角色已使用不同 agent，判读与提案相互独立。
+        </p>
+      ) : null}
+      <ErrorNote error={save.error} />
+    </Dialog>
+  );
+}
+
+function TrainingConfigCard({
+  status,
+  error,
+}: {
+  status?: EvalTrainingStatus;
+  error: unknown;
+}) {
+  const [configOpen, setConfigOpen] = useState(false);
+  const known = !!status;
+  const ready = EVAL_ROLES.filter((r) => status?.[r.key]?.configured).length;
+  const unique = sharedAgentCount(status);
+
+  return (
+    <>
+      <SectionCard
+        title="评测角色"
+        action={
+          <div className="flex items-center gap-2">
+            <Pill tone={!known ? "muted" : ready === 3 ? "ok" : "warn"} mono>
+              {known ? `${ready}/3 就绪` : "—"}
+            </Pill>
+            <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setConfigOpen(true)}>
+              <Settings2 className="h-3.5 w-3.5" />
+              快速配置
+            </Button>
+          </div>
+        }
+      >
+        <div className="grid gap-px bg-line sm:grid-cols-3">
+          {EVAL_ROLES.map((role) => {
+            const r = status?.[role.key];
+            const configured = !!r?.configured;
+            return (
+              <div key={role.key} className="bg-surface-1 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-ink">{role.label}</span>
+                  <Pill tone={configured ? "ok" : "warn"}>{configured ? "已配置" : "未配置"}</Pill>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-ink-3">{role.hint}</p>
+                <p className="mt-2 truncate text-xs font-medium text-ink-2" title={r?.assignee_name || r?.assignee_id}>
+                  {r?.assignee_name || (r?.assignee_id ? r.assignee_id.slice(0, 8) : "尚未选择 agent")}
+                </p>
+                {configured ? (
+                  <p className="mt-1 font-mono text-[10px] text-ink-3">
+                    预算 ${r.budget_usd.toFixed(2)}
+                    {r.timeout_seconds ? ` · 超时 ${r.timeout_seconds}s` : ""}
+                  </p>
+                ) : error ? (
+                  <p className="mt-2 break-words text-[11px] leading-relaxed text-red-300">
+                    状态读取失败：{String(error)}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <p className="border-t border-line px-4 py-2.5 text-xs leading-relaxed text-ink-3">
+          {ready === 3 && unique === 3
+            ? "三角色已使用不同 agent；执行、判读、提案彼此独立。"
+            : ready === 3
+              ? `三角色已就绪，但只用了 ${unique} 个不同 agent。建议换成三个不同 agent，避免自评偏置。`
+              : `还差 ${3 - ready} 个角色。点“快速配置”一次选好执行器、判读者与提案者；未配齐时执行类端点会返回 409。`}
+        </p>
+      </SectionCard>
+      {configOpen ? <EvalConfigDialog status={status} onClose={() => setConfigOpen(false)} /> : null}
+    </>
   );
 }
 
 export function EvalSuitesPanel({
-  embedded = false,
-  domainId: externalDomainId,
-  onDomainChange,
+  initialDomainId = "",
+  initialSquadId = "",
+  initialSuiteId = "",
 }: {
-  embedded?: boolean;
-  domainId?: string;
-  onDomainChange?: (id: string) => void;
+  initialDomainId?: string;
+  initialSquadId?: string;
+  initialSuiteId?: string;
 }) {
   const domains = useDomains();
-  const [localDomainId, setLocalDomainId] = useState("");
-  const domainId = externalDomainId !== undefined ? externalDomainId : localDomainId;
-  const chooseDomain = (id: string) => {
-    if (externalDomainId !== undefined) onDomainChange?.(id);
-    else setLocalDomainId(id);
-    setSelected("");
-  };
-  const suites = useEvalSuites(domainId || undefined);
-  const [selected, setSelected] = useState("");
+  const squads = useSquads();
+  const blueprints = useBlueprints();
   const training = useEvalTrainingStatus();
+  const [domainId, setDomainId] = useState(initialDomainId);
+  const [squadId, setSquadId] = useState(initialSquadId);
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState(initialSuiteId);
+  const [createOpen, setCreateOpen] = useState(false);
+  const pendingSelection = useRef(initialSuiteId);
+  const suites = useEvalSuites(domainId || undefined, squadId || undefined);
 
   const list = useMemo(() => suites.data ?? [], [suites.data]);
+  const squadNames = useMemo(
+    () => new Map((squads.data ?? []).map((s: Squad) => [s.id, s.name])),
+    [squads.data],
+  );
+  const domainNames = useMemo(
+    () => new Map((domains.data ?? []).map((d: Domain) => [d.id, d.name])),
+    [domains.data],
+  );
+  const workflowNames = useMemo(
+    () => new Map((blueprints.data ?? []).map((b: Blueprint) => [b.id, b.name])),
+    [blueprints.data],
+  );
+
+  const groups = useMemo(() => {
+    const bySquad = new Map<string, { id: string; name: string; suites: EvalSuite[] }>();
+    for (const suite of list) {
+      const id = suite.squad_id || "";
+      let group = bySquad.get(id);
+      if (!group) {
+        group = {
+          id,
+          name: squadNames.get(id) || (id ? `小队 ${shortId(id)}` : "未绑定小队（旧数据）"),
+          suites: [],
+        };
+        bySquad.set(id, group);
+      }
+      group.suites.push(suite);
+    }
+    return [...bySquad.values()];
+  }, [list, squadNames]);
+
+  const filteredGroups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        suites: group.suites.filter((suite) =>
+          [
+            group.name,
+            workflowNames.get(suite.blueprint_id) || "",
+            domainNames.get(suite.domain_id) || "",
+            `v${suite.version}`,
+            suite.status,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(needle),
+        ),
+      }))
+      .filter((group) => group.suites.length > 0);
+  }, [domainNames, groups, q, workflowNames]);
+
+  const filteredList = useMemo(
+    () => filteredGroups.flatMap((group) => group.suites),
+    [filteredGroups],
+  );
+  const selectedSuite = useMemo(
+    () => list.find((suite) => suite.id === selected),
+    [list, selected],
+  );
+
+  useEffect(() => {
+    if (!suites.isFetched) return;
+    const pending = pendingSelection.current;
+    if (pending) {
+      if (filteredList.some((suite) => suite.id === pending)) {
+        setSelected(pending);
+        pendingSelection.current = "";
+        return;
+      }
+      if (filteredList.length === 0) return;
+      pendingSelection.current = "";
+    }
+    if (!filteredList.length) {
+      setSelected("");
+      return;
+    }
+    setSelected((current) =>
+      filteredList.some((suite) => suite.id === current) ? current : filteredList[0].id,
+    );
+  }, [filteredList, suites.isFetched]);
+
   const frozenCount = list.filter((s) => s.status === "frozen").length;
   const caseTotal = list.reduce((n, s) => n + s.case_count, 0);
-  const configured = ["executor", "judge", "proposer"].filter((k) => training.data?.[k as "executor" | "judge" | "proposer"]?.configured).length;
-  const trainingKnown = !!training.data;
+  const squadTotal = new Set(list.map((s) => s.squad_id).filter(Boolean)).size;
+  const workflowTotal = new Set(list.map((s) => s.blueprint_id).filter(Boolean)).size;
+  const filtersActive = !!squadId || !!domainId || !!q.trim();
+  const readyRoles = EVAL_ROLES.filter((r) => training.data?.[r.key]?.configured).length;
 
-  // 换项目/首次加载后自动选中第一个版本，避免右侧长期空着。
-  useEffect(() => {
-    if (list.length && !list.some((s) => s.id === selected)) setSelected(list[0].id);
-    if (!list.length && selected) setSelected("");
-  }, [list, selected]);
-  // 外部项目切换时清空选中，避免右侧停在上一个项目的版本上。
-  useEffect(() => { setSelected(""); }, [domainId]);
+  const onCreated = (suite: EvalSuite) => {
+    setCreateOpen(false);
+    setQ("");
+    setSquadId("");
+    setDomainId("");
+    setSelected(suite.id);
+    pendingSelection.current = suite.id;
+  };
 
   return (
-    <PageBody className={embedded ? "max-w-none space-y-5 px-0 py-0" : "space-y-5"}>
-      {embedded ? null : (
+    <PageBody className="space-y-5">
       <PageHeader
         title="评测集"
-        desc="冻结的用例集 + 配对比较。评分点只给 pass / fail / unknown，没有合成分数；一个版本一个内容指纹。"
+        desc="评测集跟着小队和工作流走：进入页面直接看全部版本，不再先选项目。冻结后同题配对，评分点只有 pass / fail / unknown。"
         action={
-          <select
-            className={cn(inputCls, "h-9 w-60 cursor-pointer")}
-            value={domainId}
-            onChange={(e) => chooseDomain(e.target.value)}
-          >
-            <option value="">选择项目…</option>
-            {(domains.data ?? []).map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}（{d.acceptance_level || "hitl"}）
-              </option>
-            ))}
-          </select>
+          <Button onClick={() => setCreateOpen(true)} className="gap-1.5">
+            <Plus className="h-3.5 w-3.5" />
+            新建评测集
+          </Button>
         }
       />
-      )}
 
-      {domainId ? (
       <StatStrip
         items={[
           {
             label: "评测集版本",
-            value: list.length,
-            hint: list.length ? `${frozenCount} 个已冻结` : domainId ? "该项目还没有评测集" : "先选一个项目",
+            value: suites.isLoading && !list.length ? "—" : list.length,
+            hint: list.length ? `${frozenCount} 个已冻结` : "还没有评测集",
           },
-          { label: "已冻结", value: frozenCount, tone: frozenCount ? "info" : "muted", hint: "冻结后不可改，改内容 = 开新版本" },
-          { label: "用例合计", value: caseTotal, hint: "跨版本累加，含草稿版" },
           {
-            label: "训练配置",
-            value: trainingKnown ? `${configured}/3` : "—",
-            tone: !trainingKnown ? "muted" : configured === 3 ? "ok" : "warn",
-            hint: !trainingKnown ? "状态接口不可用" : configured === 3 ? "三方就绪" : "缺一方时执行类端点 409",
+            label: "覆盖小队 / 工作流",
+            value: `${squadTotal} / ${workflowTotal}`,
+            hint: "按小队与工作流归属统计",
+          },
+          {
+            label: "用例合计",
+            value: caseTotal,
+            hint: "跨版本累加，含草稿版",
+          },
+          {
+            label: "评测角色",
+            value: `${readyRoles}/3`,
+            tone: readyRoles === 3 ? "ok" : "warn",
+            hint: readyRoles === 3 ? "执行 / 判读 / 提案已就绪" : "未配齐时执行类端点 409",
           },
         ]}
       />
-      ) : null}
 
-      {!domainId ? (
+      <TrainingConfigCard status={training.data} error={training.error} />
+
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-1 p-2.5 shadow-xs">
+        <select
+          className={cn(inputCls, "h-8 w-44 cursor-pointer text-xs")}
+          value={squadId}
+          onChange={(e) => {
+            setSquadId(e.target.value);
+            setSelected("");
+          }}
+        >
+          <option value="">全部小队</option>
+          {(squads.data ?? []).map((squad) => (
+            <option key={squad.id} value={squad.id}>
+              {squad.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className={cn(inputCls, "h-8 w-44 cursor-pointer text-xs")}
+          value={domainId}
+          onChange={(e) => {
+            setDomainId(e.target.value);
+            setSelected("");
+          }}
+        >
+          <option value="">全部项目</option>
+          {(domains.data ?? []).map((domain) => (
+            <option key={domain.id} value={domain.id}>
+              {domain.name}
+            </option>
+          ))}
+        </select>
+        <label className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+          <input
+            className={cn(inputCls, "h-8 w-64 pl-7 text-xs")}
+            placeholder="搜小队、工作流或版本…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </label>
+        {filtersActive ? (
+          <Button
+            variant="ghost"
+            className="h-8 px-2 text-xs"
+            onClick={() => {
+              setSquadId("");
+              setDomainId("");
+              setQ("");
+              setSelected("");
+            }}
+          >
+            清除筛选
+          </Button>
+        ) : null}
+        <span className="ml-auto text-[11px] text-ink-3">
+          {filteredList.length} 个版本 · {filteredGroups.length} 支小队
+        </span>
+      </div>
+
+      {suites.isError ? (
         <SectionCard title="评测集">
-          <Empty icon={<FlaskConical className="h-5 w-5" />}>
-            先选一个项目。评测集属于项目：它钉住该项目的一个工作流版本，用例与评分点都在项目级复用。
+          <div className="px-4 py-6 text-sm text-err">评测集读取失败：{String(suites.error)}</div>
+        </SectionCard>
+      ) : suites.isLoading && !list.length ? (
+        <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-96 w-full" />
+        </div>
+      ) : list.length === 0 ? (
+        <SectionCard title="从工作流建立第一套判据">
+          <div className="grid gap-4 p-5 md:grid-cols-3">
+            {[
+              ["01", "选小队", "评测集先归属小队，再沿用该队的工作流与执行成员。"],
+              ["02", "钉住工作流版本", "选择一个已发布版本，基线固定，跨版本分数才不可比。"],
+              ["03", "加用例并冻结", "至少一条双向校验通过的用例；冻结后只读，改动开 v+1。"],
+            ].map(([no, title, body]) => (
+              <div key={no} className="rounded-lg border border-line bg-surface-2/30 p-4">
+                <span className="font-mono text-[11px] text-accent">{no}</span>
+                <p className="mt-2 text-sm font-medium text-ink">{title}</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-3">{body}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
+            <p className="text-xs text-ink-3">
+              小队和工作流决定评测集身份；项目只决定用例在哪套代码与验收环境下执行。
+            </p>
+            <Button onClick={() => setCreateOpen(true)} className="gap-1.5">
+              <Plus className="h-3.5 w-3.5" />
+              新建评测集
+            </Button>
+          </div>
+        </SectionCard>
+      ) : filteredList.length === 0 ? (
+        <SectionCard title="没有匹配的评测集">
+          <Empty icon={<Search className="h-5 w-5" />}>
+            当前筛选下没有小队、工作流或版本。清除筛选后查看全部评测集。
           </Empty>
         </SectionCard>
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <SectionCard title="版本" count={list.length} bodyClassName="p-0">
-            {suites.isLoading ? (
-              <div className="grid gap-2 p-3">
-                {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="h-14 w-full" />
-                ))}
-              </div>
-            ) : list.length === 0 ? (
-              <Empty icon={<FlaskConical className="h-5 w-5" />}>
-                该项目还没有评测集。新建一个版本，钉住一个工作流版本后开始加用例。
-              </Empty>
-            ) : (
-              <div>
-                {list.map((s) => {
-                  const active = s.id === selected;
-                  return (
-                    <button
-                      key={s.id}
-                      onClick={() => setSelected(s.id)}
-                      className={cn(
-                        "flex w-full items-start gap-3 border-l-2 px-3.5 py-3 text-left transition-colors",
-                        active
-                          ? "border-accent bg-surface-2"
-                          : "border-transparent hover:border-line-strong hover:bg-surface-2/60",
-                      )}
-                    >
-                      <span
+        <div className="grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <SectionCard title="小队与工作流" count={filteredList.length} bodyClassName="p-0">
+            <div className="divide-y divide-line">
+              {filteredGroups.map((group) => (
+                <div key={group.id || "legacy"}>
+                  <div className="flex items-center gap-2 bg-surface-2/45 px-4 py-2">
+                    <Users className="h-3.5 w-3.5 text-ink-3" />
+                    <span className="min-w-0 truncate text-xs font-medium text-ink-2">{group.name}</span>
+                    <span className="ml-auto font-mono text-[10px] text-ink-3">{group.suites.length} 版本</span>
+                  </div>
+                  {group.suites.map((suite) => {
+                    const active = suite.id === selected;
+                    const workflowName =
+                      workflowNames.get(suite.blueprint_id) || `工作流 ${shortId(suite.blueprint_id)}`;
+                    return (
+                      <button
+                        key={suite.id}
+                        type="button"
+                        onClick={() => setSelected(suite.id)}
                         className={cn(
-                          "mt-0.5 flex h-7 min-w-[42px] items-center justify-center rounded-md border font-mono text-xs",
-                          active ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface-2 text-ink-2",
+                          "flex w-full items-start gap-3 border-l-2 px-4 py-3 text-left transition-colors",
+                          active
+                            ? "border-accent bg-surface-2"
+                            : "border-transparent hover:border-line-strong hover:bg-surface-2/60",
                         )}
                       >
-                        v{s.version}
-                      </span>
-                      <span className="min-w-0 flex-1 space-y-1">
-                        <span className="flex items-center gap-1.5">
-                          <StatusPill map={SUITE_STATUS} status={s.status} />
-                          <span className="font-mono text-[10px] text-ink-3">{s.case_count} 用例</span>
+                        <span
+                          className={cn(
+                            "mt-0.5 flex h-7 min-w-[42px] shrink-0 items-center justify-center rounded-md border font-mono text-xs",
+                            active
+                              ? "border-accent/40 bg-accent/10 text-accent"
+                              : "border-line bg-surface-2 text-ink-2",
+                          )}
+                        >
+                          v{suite.version}
                         </span>
-                        <span className="block truncate font-mono text-[10px] text-ink-3">
-                          钉 {shortId(s.blueprint_version_id)}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-medium text-ink">{workflowName}</span>
+                            <StatusPill map={SUITE_STATUS} status={suite.status} />
+                          </span>
+                          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-ink-3">
+                            <span>{suite.case_count} 用例</span>
+                            <span>·</span>
+                            <span className="truncate">{domainNames.get(suite.domain_id) || shortId(suite.domain_id)}</span>
+                            <span>·</span>
+                            <span>{relTime(suite.created_at)}</span>
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
             <div className="border-t border-line p-2">
-              <NewSuiteForm domainId={domainId} />
+              <Button variant="ghost" className="w-full justify-start gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-3.5 w-3.5" />
+                新建评测集
+              </Button>
             </div>
           </SectionCard>
 
-          {selected ? (
-            <SuiteDetail key={selected} suiteId={selected} />
-          ) : list.length > 0 ? (
+          {selectedSuite ? (
+            <SuiteDetail
+              key={selectedSuite.id}
+              suiteId={selectedSuite.id}
+              squadName={squadNames.get(selectedSuite.squad_id)}
+              workflowName={workflowNames.get(selectedSuite.blueprint_id)}
+              domainName={domainNames.get(selectedSuite.domain_id)}
+            />
+          ) : (
             <SectionCard title="版本详情">
               <Empty icon={<FlaskConical className="h-5 w-5" />}>
                 从左侧选择一个版本，查看它的用例、评分点与运行记录。
               </Empty>
             </SectionCard>
-          ) : null}
+          )}
         </div>
       )}
 
-      <TrainingConfigCard />
+      {createOpen ? (
+        <CreateSuiteDialog
+          initialSquadId={squadId}
+          onClose={() => setCreateOpen(false)}
+          onCreated={onCreated}
+        />
+      ) : null}
     </PageBody>
   );
 }
 
+function EvalSuitesPageInner() {
+  const params = useSearchParams();
+  return (
+    <EvalSuitesPanel
+      initialDomainId={params.get("domain_id") ?? ""}
+      initialSquadId={params.get("squad_id") ?? ""}
+      initialSuiteId={params.get("suite") ?? ""}
+    />
+  );
+}
+
 export default function EvalSuitesPage() {
-  return <EvalSuitesPanel />;
+  return (
+    <Suspense
+      fallback={
+        <PageBody>
+          <Skeleton className="h-12 w-64" />
+          <Skeleton className="h-24 w-full" />
+        </PageBody>
+      }
+    >
+      <EvalSuitesPageInner />
+    </Suspense>
+  );
 }

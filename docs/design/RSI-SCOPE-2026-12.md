@@ -108,7 +108,7 @@ ValidateAgainstAcceptance(spec, acceptanceLevel) []string
 ### 3.1 数据模型（新增 4 表 + 2 处加列）
 
 ```
-eval_suite   id, domain_id, blueprint_id?, version, source(conversation|history),
+eval_suite   id, domain_id, squad_id, blueprint_id?, version, source(conversation|history),
              status(draft|frozen|retired), case_count, content_hash, created_at, frozen_at
 eval_case    id, suite_id, title, prompt, attachments_json, domain_tags_json,
              smoke(0/1), holdout(0/1), status(draft|validated|rejected),
@@ -126,7 +126,7 @@ constraint   id, domain_id, text, check_ref, enforced(0/1),
 - `rsi_round`：`suite_version`、`quality_delta_json`、`convergence_state(none|structural|quality|converged)`、`rejected_novel_count`；
 - `training_session`：`eval_suite_id`、`round_no`、`patch_status(none|smoke|full|admitted|rejected)`。
 
-`eval_suite.content_hash` 与 `blueprint_version.content_hash` 同构：冻结后不可改，改 = 新 version。
+`eval_suite.content_hash` 与 `blueprint_version.content_hash` 同构：冻结后不可改，改 = 新 version。评测集归属小队（`squad_id` 由钉住的工作流派生并校验），`domain_id` 只决定用例在哪里执行；建集时省略 `domain_id` 且小队只有一个项目会自动带入。
 
 ### 3.2 建集流程（对话式）
 
@@ -228,19 +228,20 @@ escalate = any(unknown) ∨ any(constraint unenforced)
 >       - 坑：cap 必须在 `BeginTx` **之前**读取——store 是单连接 sqlite，事务内再查询会自己等自己的连接（与审计 drift 那次同一类死锁）。
 >       - 坑：`goal.source_ref` 与 `connection_id` 联合唯一，所以探针标记必须带后缀（`rsi:training:<version>:<nonce>`），否则同一版本第二次探针直接撞唯一键。
 >     - **P1 阶段 4c 交付状态（2026-12-01）**：HTTP 面 + 界面 + 训练配置。
-      - `internal/server/handler/eval.go`（12 条路由：`/eval/suites` CRUD 读、`/eval/suites/{id}/cases`、`freeze`、`runs`、`rounds`、`rejudge`、`/eval/constraints`、`/eval/cases/{id}/validate`、`/eval/training`）。读与编辑永远可用；执行类端点缺 executor/judge 时返回 **409 并点名缺哪一半**；执行器只来自 daemon 配置，客户端不能注入（`runEvalRound` 解码到匿名 wire 结构）。
+      - `internal/server/handler/eval.go`（13 条路由：`/eval/suites` CRUD 读、`/eval/suites/{id}/cases`、`freeze`、`runs`、`rounds`、`rejudge`、`/eval/constraints`、`/eval/cases/{id}/validate`、`GET/PUT /eval/training`）。读与编辑永远可用；执行类端点缺 executor/judge 时返回 **409 并点名缺哪一半**；执行器只来自 daemon 配置，客户端不能注入（`runEvalRound` 解码到匿名 wire 结构）。
       - 训练配置：`rsi.training_assignee_type`（默认 agent）、`rsi.training_assignee_id`、`rsi.case_budget_usd`（默认 1.0）。`LoadTrainingConfig` 把"没配"与"配错"分开：缺 identity/预算 → `MissingReason()` 直接写进日志与 `GET /eval/training`；预算解析失败标 -1（不回落默认，打错字不能继承预算）。
       - 界面：`/training/eval`（套件列表/详情、用例与评分点、运行记录、冻结；训练配置缺失原因显示在页头）。
       - **未完成：judge provider**。仓库内没有任何 LLM 客户端（`internal/` 下 grep 不到 anthropic/openai/chat.completions），因此 `rejudge`/`rounds`/`validate` 目前 409。接 ACP agent 或引入 provider 是 P1 收尾的最后一块；在此之前 A6 的双向校验只能靠 `CaseJudge` 的测试替身验证行为。
-    - **P1 阶段 4d 交付状态（2026-12-01）**：judge + proposer 都接到 agent 通道，且身份分离。
+    - **P1 阶段 4d 交付状态（2026-12-01）**：judge + proposer 都接到 agent 通道；默认建议身份分离。
       - `internal/service/eval_judge_agent.go`：`AgentJudge` 实现 `CaseJudge`，judge prompt **只含**「任务原文 + 产物 + rubric(id/kind/text/evidence)」，不含提案理由、重测计划、历史分数、工作流 diff（`JudgePrompt` 的结构决定了泄漏不可能发生）。输出 `JudgeOutput`（无分数/无总分），`unknown` 保留为 unknown 由准入层按 fail-closed 处理；未知 point_id 直接报错；空产物报错。
       - 判读走 **goal 流水线**（`GoalJudgeInvoker`）：建 `source_ref=rsi:judge:<nonce>` 的 goal → Activate → 轮询到终态 → 取全部 run 的 `result_summary`。这样判读与执行同一套身份/模型/机器路由；`review` 态直接报错（判读不能等人），超时报错带最后状态。
       - 案件所属项目经 context 传递（`WithEvalDomain`），保证判读 goal 建在被判项目的验收级别下（否则 hootl 项目会继承默认 hitl）。轮次/校验/重判三处调用都盖章。
       - `internal/service/eval_proposer_agent.go`：`AgentProposer` + `AskPrompt`；proposer 只看到 spec graph 与**失败用例标题**（标题可见、rubric 不可见——避免对评分点过拟合）；回包严格解析（未知字段/空 ops/缺 expected_effect/缺 retest_plan/未知 op 全部拒），然后 `StageCandidate` 走 V1–V6 + V7 落草稿。`POST /eval/suites/{id}/propose` 暴露该流程。
-      - 配置：`rsi.proposer_assignee_type/id/budget_usd/timeout_seconds` 与 `rsi.judge_*` **两套独立键**（同一 agent 既提案又判读 = 自评）。`GET /eval/training` 改为三方状态（executor/judge/proposer），各自给出缺失原因。
+      - 配置：`rsi.proposer_assignee_type/id/budget_usd/timeout_seconds` 与 `rsi.judge_*` **两套独立键**（同一 agent 既提案又判读 = 自评，建议避免）。`GET /eval/training` 返回三方状态（executor/judge/proposer），各自给出缺失原因；`PUT /eval/training` 支持一次写入三个 agent，故意不硬拦相同 id——先跑通链路，再由 UI 提示补齐不同身份。
       - 队列隔离扩展到判读 goal（`rsi:judge:` 与 `rsi:training:` 同属二等公民，共享 `rsi.max_training_runs` 上限并让位生产）。
       - 界面：`/training/eval` 增加「让 agent 提案」（冻结套件可用）与三方配置状态；提案结果直接显示预期效果/重测计划。
     - **界面改版（2026-12-03）**：`/training/eval` 从"上下堆叠的单列"改为「左版本列表 + 右版本详情」主从布局；状态统一为描边 Pill（草稿/已冻结/已校验/校验未过），版本列表带选中态与钉住版本摘要；用例改成卡片行（评分点、mandatory、规则引用各自成 chip），被拒用例的 `validation_json` 折进 `<details>`；运行记录改为右对齐成本/时间的表格；训练配置改为三栏（各自显示就绪/缺失原因），接口不可用时显示「—」而不是伪装成 0/3。
+    - **评测集归属与配置（2026-12-04）**：进入 `/training/eval` 默认展示全部小队/版本，不再先选项目；新建套件按「小队 → 本队工作流 → 已发布版本 → 执行项目」组织，`squad_id` 随钉住工作流落库（`domain_id` 可从小队唯一项目自动带入）。「快速配置」允许三角色复用同一 agent，但提供「一键填入三个不同 agent」并在复用或未配齐时给出明确指引；配置即时重建 eval runtime，无需重启。
     - 待做（阶段 5 候选）：UI 里的跑轮/漂移视图（需先有可用 judge agent）、proposer 的多轮对话式收敛、A12–A14 反刷分三件。
 
 ### 3.7 配置项（`app_settings`，非法值回落默认并记日志）

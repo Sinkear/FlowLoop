@@ -35,6 +35,7 @@ type TrainingLoop struct {
 
 type LoopSuite struct {
 	ID                 string `json:"id"`
+	SquadID            string `json:"squad_id"`
 	Version            int    `json:"version"`
 	Status             string `json:"status"`
 	CaseCount          int    `json:"case_count"`
@@ -185,7 +186,7 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	// Suites keyed by the workflow version they pin. A suite belongs to the
 	// round that trained against that exact version; pick the newest suite.
 	suiteByVersion := map[string]*LoopSuite{}
-	suiteRows, err := s.st.DB().QueryContext(ctx, `SELECT id, version, status, case_count, blueprint_version_id, frozen_at
+	suiteRows, err := s.st.DB().QueryContext(ctx, `SELECT id, squad_id, version, status, case_count, blueprint_version_id, frozen_at
 	    FROM eval_suite ORDER BY version ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("query eval suites: %w", err)
@@ -193,7 +194,7 @@ func (s *RSIService) Lifecycle(ctx context.Context, domainID string, days int) (
 	suiteByID := map[string]*LoopSuite{}
 	for suiteRows.Next() {
 		var su LoopSuite
-		if err := suiteRows.Scan(&su.ID, &su.Version, &su.Status, &su.CaseCount, &su.BlueprintVersionID, &su.FrozenAt); err != nil {
+		if err := suiteRows.Scan(&su.ID, &su.SquadID, &su.Version, &su.Status, &su.CaseCount, &su.BlueprintVersionID, &su.FrozenAt); err != nil {
 			suiteRows.Close()
 			return nil, err
 		}

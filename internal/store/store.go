@@ -167,6 +167,11 @@ func Open(path string) (*Store, error) {
 		// The tables live in schema.sql; an old DB keeps its rows and gains
 		// these columns with empty defaults.
 		`ALTER TABLE eval_suite ADD COLUMN blueprint_version_id TEXT NOT NULL DEFAULT ''`,
+		// Phase E follow-up: suites follow the squad that owns the pinned
+		// workflow. The column + index live in the migration so an old DB gains
+		// the column before the index is created.
+		`ALTER TABLE eval_suite ADD COLUMN squad_id TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_eval_suite_squad ON eval_suite(squad_id, created_at)`,
 		`ALTER TABLE training_session ADD COLUMN eval_suite_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE training_session ADD COLUMN round_no INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE training_session ADD COLUMN patch_status TEXT NOT NULL DEFAULT 'none'`,
@@ -385,6 +390,11 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
+	if err := backfillEvalSuiteSquads(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("backfill eval suite squads: %w", err)
+	}
+
 	return &Store{db: db}, nil
 }
 
@@ -409,6 +419,17 @@ func backfillProjectSquads(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// backfillEvalSuiteSquads binds pre-existing suites to the squad that owns
+// their pinned workflow. Empty legacy workflows keep squad_id='' and remain
+// readable, but new suites are created from a squad-owned workflow.
+func backfillEvalSuiteSquads(db *sql.DB) error {
+	_, err := db.Exec(`
+		UPDATE eval_suite
+		   SET squad_id = COALESCE((SELECT b.squad_id FROM blueprint b WHERE b.id = eval_suite.blueprint_id), '')
+		 WHERE squad_id = ''`)
+	return err
 }
 
 // migrateBlueprintOwnership rebuilds the blueprint table once, adding
